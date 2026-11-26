@@ -84,11 +84,11 @@ public static class ModVideoBack
     {
         ModBase.RunInUi(() =>
         {
-            if (ModMain.frmMain.VideoBack.Source is not null && !isMinimized)
+            if (ModMain.frmMain?.VideoBack is { Source: not null } videoBack && !isMinimized)
                 if (!IsGaming || ForcePlay)
                     try
                     {
-                        ModMain.frmMain.VideoBack.Play();
+                        videoBack.Play();
                         ModBase.Log("[UI] 已开始视频背景播放");
                     }
                     catch (Exception ex)
@@ -105,11 +105,10 @@ public static class ModVideoBack
     {
         ModBase.RunInUi(() =>
         {
+            if (ModMain.frmMain?.VideoBack is null) return;
             try
             {
-                ModMain.frmMain.VideoBack.Source = null;
-                ModMain.frmMain.VideoBack.Stop();
-                ModMain.frmMain.VideoBack.Position = TimeSpan.Zero;
+                ModMain.frmMain.ReleaseVideoBack();
                 ModBase.Log("[UI] 已停止视频背景播放");
             }
             catch (Exception ex)
@@ -128,28 +127,28 @@ public static class ModVideoBack
         // 游戏启动后暂停
         ModBase.RunInUi(() =>
         {
+            if (ModMain.frmMain?.VideoBack is not { Source: not null } videoBack) return;
             if (isMinimized)
             {
-                if (ModMain.frmMain.VideoBack.Source is not null)
-                    try
-                    {
-                        ModMain.frmMain.VideoBack.Pause();
-                        ModBase.Log("[UI] 已暂停视频背景播放");
-                    }
-                    catch (Exception ex)
-                    {
-                        ModBase.Log(ex, "[UI] 暂停视频背景播放失败");
-                    }
+                try
+                {
+                    videoBack.Pause();
+                    ModBase.Log("[UI] 已暂停视频背景播放");
+                }
+                catch (Exception ex)
+                {
+                    ModBase.Log(ex, "[UI] 暂停视频背景播放失败");
+                }
             }
             else if (ForcePlay)
             {
             }
-            else if (ModMain.frmMain.VideoBack.Source is not null)
+            else
             {
                 try
                 {
                     if (ModMain.frmSetupUI is not null) ModMain.frmSetupUI.BtnBackgroundRefresh.IsEnabled = false;
-                    ModMain.frmMain.VideoBack.Pause();
+                    videoBack.Pause();
                     ModBase.Log("[UI] 已暂停视频背景播放");
                 }
                 catch (Exception ex)

@@ -23,6 +23,7 @@ public class BlurBorder : Border
     private static bool _IsZero(double value) => Math.Abs(value) < 10.0 * DoubleEpsilon;
 
     private readonly Stack<UIElement> _panelStack = new();
+    private UIElement? _layoutUpdatedSource;
 
     /// <summary>
     /// A geometry to clip the content of this border correctly
@@ -102,19 +103,23 @@ public class BlurBorder : Border
     /// <inheritdoc/>
     protected override void OnVisualParentChanged(DependencyObject oldParentObject)
     {
-        if (oldParentObject is UIElement oldParent)
+        if (_layoutUpdatedSource is not null)
         {
-            oldParent.LayoutUpdated -= ParentLayoutUpdated;
+            _layoutUpdatedSource.LayoutUpdated -= ParentLayoutUpdated;
+            _layoutUpdatedSource = null;
         }
 
-        if (Parent is UIElement newParent)
+        if ((Parent as UIElement ?? VisualTreeHelper.GetParent(this) as UIElement) is { } newParent)
         {
+            _layoutUpdatedSource = newParent;
             newParent.LayoutUpdated += ParentLayoutUpdated;
         }
     }
 
     private void ParentLayoutUpdated(object? sender, EventArgs e)
     {
+        if (BlurRadius <= 0 || Opacity <= 0 || !IsVisible) return;
+
         // cannot use 'InvalidateVisual' here, because it will cause infinite loop
 
         BackgroundPresenter.ForceRender(this);
@@ -272,6 +277,10 @@ public class BlurBorder : Border
 
     private static void OnRenderPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
+        if (d is BlurBorder blur && (blur.BlurRadius <= 0 || blur.Opacity <= 0 || !blur.IsVisible))
+        {
+            return;
+        }
         if (d is UIElement element)
         {
             BackgroundPresenter.ForceRender(element);

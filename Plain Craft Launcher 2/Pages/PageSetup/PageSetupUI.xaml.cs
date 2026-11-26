@@ -285,6 +285,34 @@ public partial class PageSetupUI
         }
     }
 
+    private static readonly EventHandler<ExceptionRoutedEventArgs> _VideoFailedHandler = OnVideoBackMediaFailed;
+
+    private static void OnVideoBackMediaFailed(object? sender, ExceptionRoutedEventArgs e)
+    {
+        var videoEx = e.ErrorException;
+        var videoAddress = (sender as MediaElement)?.Source?.ToString() ?? ModMain.frmMain?.VideoBack?.Source?.ToString();
+        if (!string.IsNullOrEmpty(videoAddress))
+        {
+            ModVideoBack.VideoStop();
+
+            if (videoEx.Message.Contains("0xC00D109B"))
+                ModBase.Log(
+                    $"""
+                     刷新背景内容失败，该视频文件可能并非 H.264（AVC）格式。
+                     你可以尝试使用视频转码工具打开视频文件并设定目标格式为 H.264（AVC），然后转码该视频。
+                     文件：{videoAddress}
+                     """,
+                    ModBase.LogLevel.Msgbox,
+                    userSummary: Lang.Text("Setup.Ui.Error.BackgroundVideoUnsupported"));
+            else
+                ModBase.Log(
+                    videoEx,
+                    $"刷新背景内容失败（{videoAddress}）",
+                    ModBase.LogLevel.Msgbox,
+                    userSummary: Lang.Text("Setup.Ui.Error.OperationFailed"));
+        }
+    }
+
     /// <summary>
     ///     刷新背景图片及设置页 UI。
     /// </summary>
@@ -301,34 +329,10 @@ public partial class PageSetupUI
                       file.Extension.Equals(".db", StringComparison.OrdinalIgnoreCase))).Select(file => file.FullName)
                 .ToList();
 
-            // 视频加载异常处理
-
-            EventHandler<ExceptionRoutedEventArgs> videoHandler = (sender, e) =>
+            if (ModMain.frmMain.VideoBack is { } existingVideo)
             {
-                var videoEx = e.ErrorException;
-                var videoAddress = ModMain.frmMain.VideoBack.Source.ToString();
-                if (ModMain.frmMain.VideoBack.Source is not null)
-                {
-                    ModVideoBack.VideoStop();
-
-                    if (videoEx.Message.Contains("0xC00D109B"))
-                        ModBase.Log(
-                            $"""
-                             刷新背景内容失败，该视频文件可能并非 H.264（AVC）格式。
-                             你可以尝试使用视频转码工具打开视频文件并设定目标格式为 H.264（AVC），然后转码该视频。
-                             文件：{videoAddress}
-                             """,
-                            ModBase.LogLevel.Msgbox,
-                            userSummary: Lang.Text("Setup.Ui.Error.BackgroundVideoUnsupported"));
-                    else
-                        ModBase.Log(
-                            videoEx,
-                            $"刷新背景内容失败（{videoAddress}）",
-                            ModBase.LogLevel.Msgbox,
-                            userSummary: Lang.Text("Setup.Ui.Error.OperationFailed"));
-                }
-            };
-            ModMain.frmMain.VideoBack.MediaFailed -= videoHandler;
+                existingVideo.MediaFailed -= _VideoFailedHandler;
+            }
             ModVideoBack.GamingStateChanged -= ModVideoBack.OnGamingStateChanged;
             ModVideoBack.ForcePlayChanged -= ModVideoBack.OnForcePlayChanged;
             ModVideoBack.GamingStateChanged += ModVideoBack.OnGamingStateChanged;
@@ -377,12 +381,14 @@ public partial class PageSetupUI
                     {
                         try
                         {
-                            ModMain.frmMain.VideoBack.MediaFailed += videoHandler;
+                            var videoBack = ModMain.frmMain.EnsureVideoBack();
+                            videoBack.MediaFailed -= _VideoFailedHandler;
+                            videoBack.MediaFailed += _VideoFailedHandler;
                             ModBase.Log(ex, "[UI] 加载背景图片失败" + address);
                             if (ModBase.modeDebug)
                                 HintService.Hint(Lang.Text("Setup.Ui.Background.ImageLoadFailed", address));
                             ModMain.frmMain.ImgBack.Visibility = Visibility.Visible;
-                            ModMain.frmMain.VideoBack.Source = new Uri(address, UriKind.Absolute);
+                            videoBack.Source = new Uri(address, UriKind.Absolute);
                             ModVideoBack.VideoPlay();
                             if (isHint)
                             HintService.Hint(Lang.Text("Setup.Ui.Background.Refresh.Success", ModBase.GetFileNameFromPath(address)), HintType.Success,

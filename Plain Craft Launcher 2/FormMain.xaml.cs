@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel;
 using System.IO;
 using System.Net;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -72,6 +73,39 @@ public partial class FormMain
     private readonly DragHelper _helper = new();
     private readonly WebUiController _webUi = new();
     internal WebUiController WebUi => _webUi;
+    private CancellationTokenSource? _backgroundTrimCts;
+    public MediaElement? VideoBack { get; private set; }
+
+    public MediaElement EnsureVideoBack()
+    {
+        if (VideoBack is not null) return VideoBack;
+        var video = new MediaElement
+        {
+            LoadedBehavior = MediaState.Manual,
+            UnloadedBehavior = MediaState.Stop,
+            Stretch = Stretch.UniformToFill,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Visible,
+            Volume = 0,
+            Width = PanMain?.Width ?? Width,
+            Height = PanBack is not null ? PanBack.ActualHeight + 0.001d : Height
+        };
+        video.MediaEnded += VideoEnded;
+        ImgBack.Children.Add(video);
+        VideoBack = video;
+        return video;
+    }
+
+    public void ReleaseVideoBack()
+    {
+        if (VideoBack is not { } video) return;
+        video.MediaEnded -= VideoEnded;
+        video.Stop();
+        video.Source = null;
+        video.Close();
+        ImgBack.Children.Remove(video);
+        VideoBack = null;
+    }
 
 
     public FormMain()
@@ -549,10 +583,11 @@ public partial class FormMain
         {
             if (_isClosing) return;
             _isClosing = true;
+            _backgroundTrimCts?.Cancel();
+            _backgroundTrimCts?.Dispose();
+            _backgroundTrimCts = null;
             // 清理视频背景
-            VideoBack.Stop();
-            VideoBack.Source = null;
-            VideoBack.Close();
+            ReleaseVideoBack();
             IsHitTestVisible = false;
             PlayWindowShutdownAnimation(isUpdating);
 
@@ -633,8 +668,11 @@ public partial class FormMain
             else
                 PanMain.Height = formHeight;
 
-            VideoBack.Width = PanMain.Width;
-            VideoBack.Height = formHeight;
+            if (VideoBack is { } video)
+            {
+                video.Width = PanMain.Width;
+                video.Height = formHeight;
+            }
         }
 
         if (WindowState == WindowState.Maximized)
@@ -1279,6 +1317,7 @@ public partial class FormMain
                 ShowInTaskbar = false;
                 Visibility = Visibility.Hidden;
                 ModBase.Log("[System] 窗口已隐藏，位置：(" + Left + "," + Top + ")");
+                OnWindowBackgroundStateChanged(true);
             }
             else
             {
@@ -1286,6 +1325,7 @@ public partial class FormMain
                 if (Left < -2000)
                     Left += 10000d;
                 ShowWindowToTop();
+                OnWindowBackgroundStateChanged(false);
             }
         }
     }
@@ -1319,10 +1359,41 @@ public partial class FormMain
     }
 
     // 背景视频循环播放
-    private void VideoEnded(object sender, RoutedEventArgs e)
+    private void VideoEnded(object? sender, RoutedEventArgs e)
     {
-        VideoBack.Position = TimeSpan.Zero;
-        VideoBack.Play();
+        if (VideoBack is not { } video) return;
+        video.Position = TimeSpan.Zero;
+        video.Play();
+    }
+
+    // 最小化或隐藏后台状态同步与温和内存整理
+    private void OnWindowBackgroundStateChanged(bool isBackground)
+    {
+        _webUi.OnHostVisibilityChanged(isBackground);
+        _backgroundTrimCts?.Cancel();
+        _backgroundTrimCts?.Dispose();
+        _backgroundTrimCts = null;
+
+        if (!isBackground || _isClosing) return;
+
+        var cts = new CancellationTokenSource();
+        _backgroundTrimCts = cts;
+        var token = cts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(5000, token);
+                if (token.IsCancellationRequested || _isClosing) return;
+                var stillBackground = Dispatcher.Invoke(() =>
+                    !_isClosing && (WindowState == WindowState.Minimized || Hidden));
+                if (!stillBackground) return;
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);
+            }
+            catch (OperationCanceledException) { }
+            catch { }
+        }, token);
     }
 
     // 最小化时暂停背景视频
@@ -1334,12 +1405,14 @@ public partial class FormMain
             {
                 ModVideoBack.isMinimized = true;
                 ModVideoBack.VideoPause();
+                OnWindowBackgroundStateChanged(true);
                 break;
             }
             case WindowState.Normal:
             {
                 ModVideoBack.isMinimized = false;
                 ModVideoBack.VideoPlay();
+                OnWindowBackgroundStateChanged(Hidden);
                 break;
             }
         }

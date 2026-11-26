@@ -24,10 +24,13 @@ internal sealed partial class WebUiController : IDisposable
     private DispatcherTimer? _timer;
     private Task? _initializing;
     private DependencyPropertyDescriptor? _modalVisibility;
+    private CancellationTokenSource? _suspendCts;
     private int _generation;
     private bool _ready;
     private bool _revealed;
     private bool _disposed;
+    private bool _suspended;
+    private bool _hostBackground;
     private string _runtimeVersion = "";
     private bool _bundledRuntime;
     private string _lastSnapshot = "";
@@ -59,6 +62,7 @@ internal sealed partial class WebUiController : IDisposable
         var replay = _ready;
         _form = form;
         IsPresented = true;
+        EnsureActiveMemoryState();
         form.SetBrowseVisible(true);
         if (_view is null && _initializing is { IsCompleted: true }) _initializing = null;
         _initializing ??= InitializeAsync(form);
@@ -190,11 +194,25 @@ internal sealed partial class WebUiController : IDisposable
         else _loading.Dismiss(Show);
     }
 
+    public void OnHostVisibilityChanged(bool isBackground)
+    {
+        if (_disposed) return;
+        if (_form?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+        {
+            PostUi(() => OnHostVisibilityChanged(isBackground));
+            return;
+        }
+        _hostBackground = isBackground;
+        if (isBackground) EnterLowMemoryState();
+        else if (IsPresented) EnsureActiveMemoryState();
+    }
+
     public void Hide()
     {
         IsPresented = false;
         _form?.SetBrowseVisible(false);
         UpdatePresentation();
+        EnterLowMemoryState();
         if (_form is { } form && form.PanMsgBackground.Visibility != Visibility.Visible)
             System.Windows.Input.Keyboard.Focus(form.PanMain);
     }
@@ -207,6 +225,7 @@ internal sealed partial class WebUiController : IDisposable
         var visible = IsPresented && _form.PanMsgBackground.Visibility != Visibility.Visible;
         // 加载期间保持 Hidden：WebView 照常初始化和布局，但不遮住下方的骨架
         _view.Visibility = !visible ? Visibility.Collapsed : _revealed ? Visibility.Visible : Visibility.Hidden;
+        if (visible && !_hostBackground) EnsureActiveMemoryState();
         if (!_ready || !_revealed || _lastPresentation == visible || _view.CoreWebView2 is not { } core) return;
         try
         {
@@ -214,6 +233,63 @@ internal sealed partial class WebUiController : IDisposable
             _lastPresentation = visible;
         }
         catch (Exception ex) { ModBase.Log(ex, "同步浏览页可见状态失败", ModBase.LogLevel.Debug); }
+    }
+
+    private void CancelPendingSuspend()
+    {
+        _suspendCts?.Cancel();
+        _suspendCts?.Dispose();
+        _suspendCts = null;
+    }
+
+    private void EnsureActiveMemoryState()
+    {
+        CancelPendingSuspend();
+        if (_disposed || !_ready || _view?.CoreWebView2 is not { } core) return;
+        try
+        {
+            if (_suspended)
+            {
+                core.Resume();
+                _suspended = false;
+            }
+            core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+            if (_timer is not null && !_timer.IsEnabled) _timer.Start();
+        }
+        catch (Exception ex) { ModBase.Log(ex, "恢复浏览页运行状态失败", ModBase.LogLevel.Debug); }
+    }
+
+    private void EnterLowMemoryState()
+    {
+        CancelPendingSuspend();
+        if (_disposed || !_ready || _view?.CoreWebView2 is not { } core) return;
+        _timer?.Stop();
+        try
+        {
+            core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+        }
+        catch (Exception ex) { ModBase.Log(ex, "切换浏览页低内存模式失败", ModBase.LogLevel.Debug); }
+
+        var cts = new CancellationTokenSource();
+        _suspendCts = cts;
+        var generation = _generation;
+        var token = cts.Token;
+        _ = ScheduleSuspendAsync(core, generation, token);
+    }
+
+    private async Task ScheduleSuspendAsync(CoreWebView2 core, int generation, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(15), token);
+            if (token.IsCancellationRequested || _disposed || generation != _generation || _form is null) return;
+            await SwitchToUiAsync(_form.Dispatcher);
+            if (token.IsCancellationRequested || _disposed || generation != _generation || !_ready) return;
+            if ((IsPresented && !_hostBackground) || _view?.Visibility != Visibility.Collapsed || _view.CoreWebView2 != core) return;
+            _suspended = await core.TrySuspendAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { ModBase.Log(ex, "挂起浏览页进程失败", ModBase.LogLevel.Debug); }
     }
 
     private async void OnTick(object? sender, EventArgs e)
@@ -390,6 +466,8 @@ internal sealed partial class WebUiController : IDisposable
     private void ReleaseView()
     {
         ++_generation;
+        CancelPendingSuspend();
+        _suspended = false;
         _ready = false;
         _revealed = false;
         _lastSnapshot = "";
@@ -410,6 +488,8 @@ internal sealed partial class WebUiController : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        CancelPendingSuspend();
+        _suspended = false;
         _mcmodLifetime.Cancel();
         _mcmodHttp.Dispose();
         _quarkListHttp.Dispose();

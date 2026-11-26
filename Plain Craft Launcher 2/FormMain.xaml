@@ -122,11 +122,7 @@
                 </Grid.ColumnDefinitions>
                 <local:HybridSidebar x:Name="HybridSidebarView" Grid.RowSpan="2" NavigationRequested="HybridNavigation_Requested" />
                 <Canvas x:Name="ImgBack" IsHitTestVisible="False" Grid.Row="1" Grid.Column="1"
-                        RenderOptions.BitmapScalingMode="LowQuality">
-                    <MediaElement x:Name="VideoBack" LoadedBehavior="Manual" UnloadedBehavior="Stop"
-                                  Stretch="UniformToFill" IsHitTestVisible="False" Visibility="Visible"
-                                  MediaEnded="VideoEnded" Volume="0" />
-                </Canvas>
+                        RenderOptions.BitmapScalingMode="LowQuality" />
                 <local:AnimatedBackgroundGrid Grid.Row="0" Grid.Column="1" x:Name="PanTitle" Height="54"
                                               MouseLeftButtonDown="FormDragMove"
                                               WindowChrome.IsHitTestVisibleInChrome="True"

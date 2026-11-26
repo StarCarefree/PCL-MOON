@@ -40,6 +40,7 @@ namespace PCL.Core.UI
 
         private delegate void GetContentBoundsDelegate(VisualBrush visualBrush, out Rect bounds);
         private readonly Stack<UIElement> _parentStack = new();
+        private UIElement? _layoutUpdatedSource;
 
         public static void ForceRender(UIElement target)
         {
@@ -74,19 +75,23 @@ namespace PCL.Core.UI
         /// <inheritdoc/>
         protected override void OnVisualParentChanged(DependencyObject oldParentObject)
         {
-            if (oldParentObject is UIElement oldParent)
+            if (_layoutUpdatedSource is not null)
             {
-                oldParent.LayoutUpdated -= ParentLayoutUpdated;
+                _layoutUpdatedSource.LayoutUpdated -= ParentLayoutUpdated;
+                _layoutUpdatedSource = null;
             }
 
-            if (Parent is UIElement newParent)
+            if ((Parent as UIElement ?? VisualTreeHelper.GetParent(this) as UIElement) is { } newParent)
             {
+                _layoutUpdatedSource = newParent;
                 newParent.LayoutUpdated += ParentLayoutUpdated;
             }
         }
 
         private void ParentLayoutUpdated(object? sender, EventArgs e)
         {
+            if (Opacity <= 0 || !IsVisible) return;
+
             // cannot use 'InvalidateVisual' here, because it will cause infinite loop
 
             ForceRender(this);

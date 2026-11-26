@@ -16,7 +16,7 @@ public class MyBitmap
 {
     // 使用缓存
     private static readonly ConcurrentDictionary<string, BitmapSource> _BuiltinSources = new();
-    private BitmapSource? _builtinSource;
+    private BitmapSource? _imageSource;
     private Bitmap? _pic;
 
     /// <summary>
@@ -26,15 +26,26 @@ public class MyBitmap
     {
         get
         {
-            if (_pic is null && _builtinSource is not null)
-                _pic = new MyBitmap((ImageSource)_builtinSource).pic;
+            if (_pic is null && _imageSource is not null)
+                _pic = new MyBitmap((ImageSource)_imageSource).pic;
             return _pic!;
         }
         set
         {
             _pic = value;
-            _builtinSource = null;
+            _imageSource = null;
         }
+    }
+
+    private static BitmapImage LoadFrozenBitmapImage(Stream stream)
+    {
+        var bmp = new BitmapImage();
+        bmp.BeginInit();
+        bmp.StreamSource = stream;
+        bmp.CacheOption = BitmapCacheOption.OnLoad;
+        bmp.EndInit();
+        bmp.Freeze();
+        return bmp;
     }
 
     // 构造函数
@@ -52,9 +63,30 @@ public class MyBitmap
                     filePathOrResourceName.Replace("pack://application:,,,/images/", ModBase.pathImage);
                 if (filePathOrResourceName.StartsWithF(ModBase.pathImage))
                 {
-                    _builtinSource = _BuiltinSources.GetOrAdd(filePathOrResourceName,
-                        static key => (BitmapSource)(ImageSource)new MyBitmap(
-                            (ImageSource)new ImageSourceConverter().ConvertFromString(key)));
+                    _imageSource = _BuiltinSources.GetOrAdd(filePathOrResourceName, static key =>
+                    {
+                        try
+                        {
+                            var bmp = new BitmapImage();
+                            bmp.BeginInit();
+                            bmp.UriSource = new Uri(key, UriKind.Absolute);
+                            bmp.CacheOption = BitmapCacheOption.OnLoad;
+                            bmp.EndInit();
+                            bmp.Freeze();
+                            return bmp;
+                        }
+                        catch
+                        {
+                            var converted = (ImageSource)new ImageSourceConverter().ConvertFromString(key)!;
+                            if (converted is BitmapSource bs)
+                            {
+                                if (!bs.IsFrozen && bs.CanFreeze) bs.Freeze();
+                                return bs;
+                            }
+
+                            return (BitmapSource)(ImageSource)new MyBitmap(converted);
+                        }
+                    });
                 }
                 else
                 {
@@ -67,12 +99,21 @@ public class MyBitmap
                             // 调用 WIC 转换，需要系统内置 WebP 组件，专治各种精简系统
                             using (var ms = picStream.FromWebpToPng())
                             {
-                                pic = new Bitmap(ms);
+                                _imageSource = LoadFrozenBitmapImage(ms);
                             }
                         }
                         else
                         {
-                            pic = new Bitmap(picStream);
+                            picStream.Seek(0L, SeekOrigin.Begin);
+                            try
+                            {
+                                _imageSource = LoadFrozenBitmapImage(picStream);
+                            }
+                            catch
+                            {
+                                picStream.Seek(0L, SeekOrigin.Begin);
+                                pic = new Bitmap(picStream);
+                            }
                         }
                     }
                 }
@@ -153,8 +194,8 @@ public class MyBitmap
     {
         if (image is null)
             return null;
-        if (image._pic is null && image._builtinSource is not null)
-            return image._builtinSource;
+        if (image._pic is null && image._imageSource is not null)
+            return image._imageSource;
         var bitmapPic = image.pic;
         var rect = new Rectangle(0, 0, bitmapPic.Width, bitmapPic.Height);
         var bitmapData = bitmapPic.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
@@ -197,7 +238,7 @@ public class MyBitmap
     {
         if (image is null)
             return null;
-        return new ImageBrush(new MyBitmap(image.pic));
+        return new ImageBrush((ImageSource)image);
     }
 
     /// <summary>
