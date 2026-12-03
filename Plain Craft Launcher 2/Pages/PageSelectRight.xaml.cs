@@ -6,12 +6,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Microsoft.VisualBasic;
-using Microsoft.VisualBasic.FileIO;
 using PCL.Core.App;
 using PCL.Core.App.Configuration;
-using PCL.Core.App.Configuration.Storage;
-using FileSystem = Microsoft.VisualBasic.FileIO.FileSystem;
 using PCL.Core.App.Localization;
 using PCL.Core.UI;
 using PCL.Core.Minecraft;
@@ -574,91 +570,27 @@ public partial class PageSelectRight
     // 修改此代码时，同时修改 PageInstanceOverall 中的代码
     public static void DeleteVersion(MyListItem item, McInstance mcInstance)
     {
-        try
-        {
-            var isShiftPressed = Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift);
-            var isHintIndie = mcInstance.state != McInstanceState.Error &&
-                              (mcInstance.PathIndie ?? "") != (ModFolder.mcFolderSelected ?? "");
-            var confirmMsg = isShiftPressed
-                ? Lang.Text("Select.Instance.Delete.ConfirmPermanentMessage", mcInstance.Name)
-                : Lang.Text("Select.Instance.Delete.ConfirmMessage", mcInstance.Name);
-            var confirmFullMsg = confirmMsg +
-                                 (isHintIndie ? "\r\n" + Lang.Text("Select.Instance.Delete.IsolatedWarning") : "");
-            switch (ModMain.MyMsgBox(confirmFullMsg, Lang.Text("Select.Instance.Delete.ConfirmTitle"),
-                        button2: Lang.Text("Common.Action.Cancel"), isWarn: true))
-            {
-                case 1:
-                {
-                    ModBase.IniClearCache(Path.Combine(mcInstance.PathIndie, "options.txt"));
-                    ((DynamicCacheConfigStorage)ConfigService.GetProvider(ConfigSource.GameInstance)).InvalidateCache(
-                        mcInstance.PathInstance);
-                    if (isShiftPressed)
-                    {
-                        ModBase.DeleteDirectory(mcInstance.PathInstance);
-                        HintService.Hint(Lang.Text("Select.Instance.Delete.PermanentSuccess", mcInstance.Name),
-                            HintType.Success);
-                    }
-                    else
-                    {
-                        FileSystem.DeleteDirectory(mcInstance.PathInstance, UIOption.AllDialogs,
-                            RecycleOption.SendToRecycleBin);
-                        HintService.Hint(Lang.Text("Select.Instance.Delete.RecycleBinSuccess", mcInstance.Name),
-                            HintType.Success);
-                    }
+        var isShiftPressed = Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift);
+        var isHintIndie = mcInstance.state != McInstanceState.Error &&
+                          (mcInstance.PathIndie ?? "") != (ModFolder.mcFolderSelected ?? "");
+        var confirmMsg = isShiftPressed
+            ? Lang.Text("Select.Instance.Delete.ConfirmPermanentMessage", mcInstance.Name)
+            : Lang.Text("Select.Instance.Delete.ConfirmMessage", mcInstance.Name);
+        var confirmFullMsg = confirmMsg +
+                             (isHintIndie ? "\r\n" + Lang.Text("Select.Instance.Delete.IsolatedWarning") : "");
 
-                    break;
-                }
-                case 2:
-                {
-                    return;
-                }
-            }
-
-            // 从 UI 中移除
-            if (mcInstance.displayType == McInstanceCardType.Hidden || !mcInstance.IsStar)
-            {
-                // 仅出现在当前卡片
-                var parent = (StackPanel)item.Parent;
-                if (parent.Children.Count > 2) // 当前的项目与一个占位符
-                {
-                    // 删除后还有剩
-                    var card = (MyCard)parent.Parent;
-                    card.Title = card.Title.Replace(Lang.Number(parent.Children.Count - 1, "N0"),
-                        Lang.Number(parent.Children.Count - 2, "N0")); // 有一个占位符
-                    parent.Children.Remove(item);
-                    if (ModInstanceList.McMcInstanceSelected is not null && (mcInstance.PathInstance ?? "") ==
-                        (ModInstanceList.McMcInstanceSelected.PathInstance ?? ""))
-                        // 删除当前实例就更改选择
-                        ModInstanceList.McMcInstanceSelected = (McInstance)((MyListItem)parent.Children[0]).Tag;
-                    ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, ModFolder.mcFolderSelected,
-                        ModLoader.LoaderFolderRunType.UpdateOnly, 1, @"versions\");
-                }
-                else
-                {
-                    // 删除后没剩了
-                    ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, ModFolder.mcFolderSelected,
-                        ModLoader.LoaderFolderRunType.ForceRun, 1, @"versions\");
-                }
-            }
-            else
-            {
-                // 同时出现在当前卡片与收藏夹
-                ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, ModFolder.mcFolderSelected,
-                    ModLoader.LoaderFolderRunType.ForceRun, 1, @"versions\");
-            }
-        }
-        catch (OperationCanceledException ex)
-        {
-            ModBase.Log(ex, $"删除实例 {mcInstance.Name} 被主动取消");
-        }
-        catch (Exception ex)
-        {
-            ModBase.Log(
-                ex,
-                Lang.Text("Select.Instance.Error.Delete", mcInstance.Name),
-                ModBase.LogLevel.Msgbox,
-                userSummary: Lang.Text("Select.Instance.Error.Delete", mcInstance.Name));
-        }
+        InstanceDeletionService.RequestDelete(
+            mcInstance,
+            isShiftPressed,
+            new InstanceDeleteDialogOptions(
+                ConfirmMessage: confirmFullMsg,
+                ConfirmTitle: Lang.Text("Select.Instance.Delete.ConfirmTitle"),
+                IsWarn: true,
+                PermanentSuccessKey: "Select.Instance.Delete.PermanentSuccess",
+                RecycleBinSuccessKey: "Select.Instance.Delete.RecycleBinSuccess",
+                ErrorSummaryKey: "Select.Instance.Error.Delete",
+                FormatErrorSummaryWithName: true),
+            onAcceptedUi: () => item.IsEnabled = false);
     }
 
     public void BtnEmptyDownload_Loaded()

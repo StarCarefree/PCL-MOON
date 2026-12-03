@@ -1020,6 +1020,16 @@ Additionally, the PCL-MOON launcher files cannot be included in the modpack when
     <sys:String x:Key="Instance.Left.Settings">Settings</sys:String>
     <sys:String x:Key="Instance.Left.Shaders">Shaders</sys:String>
 
+    <!-- Instance.Delete -->
+
+    <sys:String x:Key="Instance.Delete.AlreadyDeleting">Instance {0} is already being deleted, please wait!</sys:String>
+    <sys:String x:Key="Instance.Delete.Cancelled">Cancelled deleting instance {0}.</sys:String>
+    <sys:String x:Key="Instance.Delete.Deleting">Deleting instance {0} in the background...</sys:String>
+    <sys:String x:Key="Instance.Delete.RunningCannotDelete">Instance {0} is currently launching or running and cannot be deleted!</sys:String>
+    <sys:String x:Key="Instance.Delete.Task.Permanent">Permanently delete instance folder</sys:String>
+    <sys:String x:Key="Instance.Delete.Task.RecycleBin">Move instance to recycle bin</sys:String>
+    <sys:String x:Key="Instance.Delete.Task.Title">Delete Instance: {0}</sys:String>
+
     <!-- Instance.Overall -->
 
     <sys:String x:Key="Instance.Overall.Category.AprilFools">April Fools'</sys:String>

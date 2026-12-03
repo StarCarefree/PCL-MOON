@@ -6,8 +6,10 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using PCL.Core.App;
 using PCL.Core.App.Localization;
+using PCL.Core.Minecraft;
 using PCL.Core.Minecraft.Profile;
 using PCL.Core.Minecraft.Profile.Models;
+using PCL.Core.UI;
 using PCL.Core.Utils;
 using PCL.Network;
 
@@ -388,6 +390,11 @@ public partial class PageLaunchLeft
         if (ModInstanceList.McMcInstanceSelected is { } launching && ModLaunch.IsInstanceLaunching(launching))
             return;
         if (ModInstanceList.McMcInstanceSelected is null) return;
+        if (InstanceDeletionTracker.Shared.IsDeleting(ModInstanceList.McMcInstanceSelected.PathInstance))
+        {
+            HintService.Hint(Lang.Text("Instance.Delete.AlreadyDeleting", ModInstanceList.McMcInstanceSelected.Name), HintType.Error);
+            return;
+        }
         ModInstanceList.McMcInstanceSelected.Load();
         PageInstanceLeft.McInstance = ModInstanceList.McMcInstanceSelected;
         if (File.Exists(ModInstanceList.McMcInstanceSelected.PathInstance + ".pclignore"))

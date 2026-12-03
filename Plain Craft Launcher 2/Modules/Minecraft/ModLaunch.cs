@@ -467,6 +467,11 @@ public static partial class ModLaunch
             HintService.Hint(Lang.Text("Minecraft.Launch.Precheck.NoInstance"), HintType.Error);
             return false;
         }
+        if (InstanceDeletionTracker.Shared.IsDeleting(instance.PathInstance))
+        {
+            HintService.Hint(Lang.Text("Instance.Delete.AlreadyDeleting", instance.Name), HintType.Error);
+            return false;
+        }
         if (IsInstanceLaunching(instance))
         {
             HintService.Hint(Lang.Text("Minecraft.Launch.Error.AlreadyLaunching"), HintType.Error);

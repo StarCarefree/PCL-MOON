@@ -1018,6 +1018,16 @@ PCL-MOON 将会重新联网下载该实例所需的文件，并重新安装模�
     <sys:String x:Key="Instance.Left.Settings">设置</sys:String>
     <sys:String x:Key="Instance.Left.Shaders">光影包</sys:String>
 
+    <!-- Instance.Delete -->
+
+    <sys:String x:Key="Instance.Delete.AlreadyDeleting">L'instance {0} est déjà en cours de suppression, veuillez patienter !</sys:String>
+    <sys:String x:Key="Instance.Delete.Cancelled">Suppression de l'instance {0} annulée.</sys:String>
+    <sys:String x:Key="Instance.Delete.Deleting">Suppression de l'instance {0} en arrière-plan...</sys:String>
+    <sys:String x:Key="Instance.Delete.RunningCannotDelete">L'instance {0} est en cours de lancement ou d'exécution et ne peut pas être supprimée !</sys:String>
+    <sys:String x:Key="Instance.Delete.Task.Permanent">Supprimer définitivement le dossier de l'instance</sys:String>
+    <sys:String x:Key="Instance.Delete.Task.RecycleBin">Déplacer l'instance vers la corbeille</sys:String>
+    <sys:String x:Key="Instance.Delete.Task.Title">Supprimer l'instance : {0}</sys:String>
+
     <!-- Instance.Overall -->
 
     <sys:String x:Key="Instance.Overall.Category.AprilFools">愚人节版本</sys:String>

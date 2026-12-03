@@ -8,7 +8,9 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using PCL.Core.App;
 using PCL.Core.App.Localization;
+using PCL.Core.Minecraft;
 using PCL.Core.Minecraft.Profile;
+using PCL.Core.UI;
 
 namespace PCL;
 
@@ -321,6 +323,11 @@ public partial class FormMain
     private void OpenVersionSettings(McInstance instance)
     {
         if (ModLaunch.IsInstanceLaunching(instance)) return;
+        if (InstanceDeletionTracker.Shared.IsDeleting(instance.PathInstance))
+        {
+            HintService.Hint(Lang.Text("Instance.Delete.AlreadyDeleting", instance.Name), HintType.Error);
+            return;
+        }
         _webUi.Hide();
         instance.Load();
         PageInstanceLeft.McInstance = instance;

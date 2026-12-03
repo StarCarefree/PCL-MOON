@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using PCL.Core.App;
 using PCL.Core.App.Localization;
+using PCL.Core.Minecraft;
 using PCL.Core.UI;
 using PCL.Core.Utils;
 using PCL.Core.Utils.Exts;
@@ -81,7 +82,11 @@ public static class ModInstanceList
                 try
                 {
                     foreach (var folder in new DirectoryInfo(versionsPath).GetDirectories())
+                    {
+                        if (InstanceDeletionTracker.Shared.IsDeleting(folder.FullName))
+                            continue;
                         folderList.Add(folder.Name);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -202,6 +207,11 @@ public static class ModInstanceList
                     if (string.IsNullOrEmpty(folder))
                         continue;
                     var versionFolder = $@"{path}versions\{folder}\";
+                    if (InstanceDeletionTracker.Shared.IsDeleting(versionFolder))
+                    {
+                        ModBase.Log("[Minecraft] 跳过正在删除的项目：" + versionFolder);
+                        continue;
+                    }
                     if (File.Exists(versionFolder + ".pclignore"))
                     {
                         if (_isFirstMcInstanceListLoad)
@@ -333,6 +343,11 @@ public static class ModInstanceList
             }
 
             var instanceFolder = folder.FullName + @"\";
+            if (InstanceDeletionTracker.Shared.IsDeleting(instanceFolder))
+            {
+                ModBase.Log("[Minecraft] 跳过正在删除的项目：" + instanceFolder);
+                continue;
+            }
             if (File.Exists(instanceFolder + ".pclignore"))
             {
                 if (_isFirstMcInstanceListLoad)

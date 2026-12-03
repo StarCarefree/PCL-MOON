@@ -208,7 +208,7 @@ internal sealed class LauncherLibrary : IDisposable
         _managed.Clear();
         foreach (var instance in Instances().OrderBy(i => File.GetLastWriteTimeUtc(Path.Combine(i.PathInstance, "PCL", "launcher-pack.json"))))
         {
-            if (!File.Exists(Path.Combine(instance.PathInstance, instance.Name + ".json")) || File.Exists(Path.Combine(instance.PathInstance, ".pclignore")) || ExternalPackCheckOnce.IsExcludedLocalVersion(instance.Name, instance.PathInstance)) continue;
+            if (!File.Exists(Path.Combine(instance.PathInstance, instance.Name + ".json")) || File.Exists(Path.Combine(instance.PathInstance, ".pclignore")) || ExternalPackCheckOnce.IsExcludedLocalVersion(instance.Name, instance.PathInstance) || InstanceDeletionTracker.Shared.IsDeleting(instance.PathInstance)) continue;
             try
             {
                 var marker = Path.Combine(instance.PathInstance, "PCL", "launcher-pack.json");

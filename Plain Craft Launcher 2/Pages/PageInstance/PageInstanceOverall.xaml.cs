@@ -4,11 +4,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using FluentValidation;
-using Microsoft.VisualBasic.FileIO;
 using PCL.Core.App;
 using PCL.Core.Minecraft.Profile;
 using PCL.Core.App.Configuration;
-using PCL.Core.App.Configuration.Storage;
 using PCL.Core.Minecraft;
 using PCL.Core.UI;
 using PCL.Core.Utils.Validate;
@@ -739,80 +737,38 @@ public partial class PageInstanceOverall
     // 修改此代码时，同时修改 PageSelectRight 中的代码
     private void BtnManageDelete_Click(object sender, MouseButtonEventArgs e)
     {
-        try
-        {
-            var isShiftPressed = Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift);
+        var targetInstance = PageInstanceLeft.McInstance;
+        if (targetInstance is null)
+            return;
 
-            var isIsolatedInstance =
-                PageInstanceLeft.McInstance.state != McInstanceState.Error &&
-                !string.Equals(
-                    PageInstanceLeft.McInstance.PathIndie,
-                    ModFolder.mcFolderSelected,
-                    StringComparison.OrdinalIgnoreCase
-                );
-
-            var confirmMessageKey = (isIsolatedInstance, isShiftPressed) switch
-            {
-                (true, true) => "Instance.Overall.Delete.ConfirmMessageIsolatedPermanent",
-                (true, false) => "Instance.Overall.Delete.ConfirmMessageIsolated",
-                (false, true) => "Instance.Overall.Delete.ConfirmMessagePermanent",
-                (false, false) => "Instance.Overall.Delete.ConfirmMessage"
-            };
-
-            var confirmResult = ModMain.MyMsgBox(
-                Lang.Text(confirmMessageKey, PageInstanceLeft.McInstance.Name),
-                Lang.Text("Instance.Overall.Delete.ConfirmTitle"),
-                button2: Lang.Text("Common.Action.Cancel"),
-                isWarn: isIsolatedInstance || isShiftPressed
+        var isShiftPressed = Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift);
+        var isIsolatedInstance =
+            targetInstance.state != McInstanceState.Error &&
+            !string.Equals(
+                targetInstance.PathIndie,
+                ModFolder.mcFolderSelected,
+                StringComparison.OrdinalIgnoreCase
             );
 
-            switch (confirmResult)
-            {
-                case 1:
-                {
-                    var instancePath = PageInstanceLeft.McInstance.PathInstance;
-                    var instanceName = PageInstanceLeft.McInstance.Name;
-                    ModBase.IniClearCache(Path.Combine(PageInstanceLeft.McInstance.PathIndie, "options.txt"));
-                    ((DynamicCacheConfigStorage)ConfigService.GetProvider(ConfigSource.GameInstance)).InvalidateCache(
-                        instancePath);
-                    if (isShiftPressed)
-                    {
-                        ModBase.DeleteDirectory(instancePath);
-                        HintService.Hint(Lang.Text("Instance.Overall.Delete.PermanentSuccess", instanceName),
-                            HintType.Success);
-                    }
-                    else
-                    {
-                        FileSystem.DeleteDirectory(instancePath, UIOption.OnlyErrorDialogs,
-                            RecycleOption.SendToRecycleBin);
-                        HintService.Hint(Lang.Text("Instance.Overall.Delete.RecycleBinSuccess", instanceName),
-                            HintType.Success);
-                    }
-
-                    break;
-                }
-                case 2:
-                {
-                    return;
-                }
-            }
-
-            ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, ModFolder.mcFolderSelected,
-                ModLoader.LoaderFolderRunType.ForceRun, 1, @"versions\");
-            ModMain.frmMain.PageBack();
-        }
-        catch (OperationCanceledException ex)
+        var confirmMessageKey = (isIsolatedInstance, isShiftPressed) switch
         {
-            ModBase.Log(ex, "删除实例 " + PageInstanceLeft.McInstance.Name + " 被主动取消");
-        }
-        catch (Exception ex)
-        {
-            ModBase.Log(
-                ex,
-                $"删除实例 {PageInstanceLeft.McInstance.Name} 失败",
-                ModBase.LogLevel.Msgbox,
-                userSummary: Lang.Text("Instance.Overall.Error.OperationFailed"));
-        }
+            (true, true) => "Instance.Overall.Delete.ConfirmMessageIsolatedPermanent",
+            (true, false) => "Instance.Overall.Delete.ConfirmMessageIsolated",
+            (false, true) => "Instance.Overall.Delete.ConfirmMessagePermanent",
+            (false, false) => "Instance.Overall.Delete.ConfirmMessage"
+        };
+
+        InstanceDeletionService.RequestDelete(
+            targetInstance,
+            isShiftPressed,
+            new InstanceDeleteDialogOptions(
+                ConfirmMessage: Lang.Text(confirmMessageKey, targetInstance.Name),
+                ConfirmTitle: Lang.Text("Instance.Overall.Delete.ConfirmTitle"),
+                IsWarn: isIsolatedInstance || isShiftPressed,
+                PermanentSuccessKey: "Instance.Overall.Delete.PermanentSuccess",
+                RecycleBinSuccessKey: "Instance.Overall.Delete.RecycleBinSuccess",
+                ErrorSummaryKey: "Instance.Overall.Error.OperationFailed"),
+            onAcceptedUi: () => ModMain.frmMain.PageBack());
     }
 
     // 修补核心

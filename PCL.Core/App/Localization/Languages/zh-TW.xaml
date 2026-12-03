@@ -1020,6 +1020,16 @@ PCL-MOON 將會重新連線下載該實例所需的檔案，並重新安裝模�
     <sys:String x:Key="Instance.Left.Settings">設定</sys:String>
     <sys:String x:Key="Instance.Left.Shaders">光影包</sys:String>
 
+    <!-- Instance.Delete -->
+
+    <sys:String x:Key="Instance.Delete.AlreadyDeleting">實例 {0} 正在刪除中，請稍候！</sys:String>
+    <sys:String x:Key="Instance.Delete.Cancelled">已取消刪除實例 {0}。</sys:String>
+    <sys:String x:Key="Instance.Delete.Deleting">正在背景刪除實例 {0}...</sys:String>
+    <sys:String x:Key="Instance.Delete.RunningCannotDelete">實例 {0} 正在啟動或執行中，無法刪除！</sys:String>
+    <sys:String x:Key="Instance.Delete.Task.Permanent">永久刪除實例資料夾</sys:String>
+    <sys:String x:Key="Instance.Delete.Task.RecycleBin">將實例移至資源回收筒</sys:String>
+    <sys:String x:Key="Instance.Delete.Task.Title">刪除實例：{0}</sys:String>
+
     <!-- Instance.Overall -->
 
     <sys:String x:Key="Instance.Overall.Category.AprilFools">愚人節實例</sys:String>
