@@ -56,6 +56,47 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Prepare error reporter
+        run: |
+          cat << 'PY' > "$RUNNER_TEMP/report_err.py"
+          import os, sys, xml.etree.ElementTree as ET
+
+          def esc(s):
+              return s.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+
+          title = sys.argv[1]
+          log_path = sys.argv[2]
+          trx_path = sys.argv[3] if len(sys.argv) > 3 else ""
+
+          emitted = 0
+          if trx_path and os.path.isfile(trx_path):
+              try:
+                  root = ET.parse(trx_path).getroot()
+                  for r in root.iter():
+                      if r.tag.endswith("UnitTestResult") and r.attrib.get("outcome") == "Failed":
+                          name = r.attrib.get("testName", "unknown")
+                          msg = ""
+                          stack = ""
+                          for child in r.iter():
+                              if child.tag.endswith("Message") and child.text:
+                                  msg = child.text.strip()
+                              elif child.tag.endswith("StackTrace") and child.text:
+                                  stack = child.text.strip()
+                          body = (msg + "\n" + stack[:600]).strip() or "Test failed"
+                          print(f"::error title={esc(title + ' :: ' + name)}::{esc(body)}")
+                          emitted += 1
+              except Exception as ex:
+                  print(f"::error title={esc(title)}::{esc('TRX parse error: ' + str(ex))}")
+
+          if emitted == 0 and os.path.isfile(log_path):
+              with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+                  lines = [ln.rstrip() for ln in f]
+              err_lines = [ln for ln in lines if any(k in ln for k in ("error ", "Error:", "Failed", "Exception", "Build FAILED"))]
+              picked = (err_lines[-15:] if err_lines else lines[-20:])
+              summary = "\n".join(picked) if picked else "Step failed with no log output"
+              print(f"::error title={esc(title)}::{esc(summary[:2000])}")
+          PY
+
       - name: Setup Rust macOS targets
         run: |
           rustc --version
@@ -67,11 +108,33 @@ jobs:
 
       - name: Run cross-platform unit tests
         run: |
-          dotnet test PCL.Core.CrossPlatform.Test/PCL.Core.CrossPlatform.Test.csproj -c Release -p:UseSharedCompilation=false
+          set +e
+          dotnet test PCL.Core.CrossPlatform.Test/PCL.Core.CrossPlatform.Test.csproj \
+            -c Release -p:UseSharedCompilation=false \
+            --results-directory "$RUNNER_TEMP/test-results" \
+            --logger "trx;LogFileName=core-crossplatform.trx" \
+            --logger "console;verbosity=normal" 2>&1 | tee "$RUNNER_TEMP/core-crossplatform.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [[ "$rc" -ne 0 ]]; then
+            python3 "$RUNNER_TEMP/report_err.py" "PCL.Core.CrossPlatform.Test" "$RUNNER_TEMP/core-crossplatform.log" "$RUNNER_TEMP/test-results/core-crossplatform.trx"
+            exit "$rc"
+          fi
 
       - name: Run PCL.Mac headless tests
         run: |
-          dotnet test PCL.Mac.Test/PCL.Mac.Test.csproj -c Release -p:UseSharedCompilation=false
+          set +e
+          dotnet test PCL.Mac.Test/PCL.Mac.Test.csproj \
+            -c Release -p:UseSharedCompilation=false \
+            --results-directory "$RUNNER_TEMP/test-results" \
+            --logger "trx;LogFileName=pcl-mac.trx" \
+            --logger "console;verbosity=normal" 2>&1 | tee "$RUNNER_TEMP/pcl-mac.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [[ "$rc" -ne 0 ]]; then
+            python3 "$RUNNER_TEMP/report_err.py" "PCL.Mac.Test" "$RUNNER_TEMP/pcl-mac.log" "$RUNNER_TEMP/test-results/pcl-mac.trx"
+            exit "$rc"
+          fi
 
       - name: Import Apple signing certificate (if configured)
         env:
@@ -112,8 +175,17 @@ jobs:
               EXTRA_ARGS+=(--notarize)
             fi
           fi
-          bash scripts/mac/publish-macos.sh --rid osx-arm64 --version "$APP_VERSION" --dmg ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
-          bash scripts/mac/publish-macos.sh --rid osx-x64 --version "$APP_VERSION" --dmg ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+          set +e
+          {
+            bash scripts/mac/publish-macos.sh --rid osx-arm64 --version "$APP_VERSION" --dmg ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} &&
+            bash scripts/mac/publish-macos.sh --rid osx-x64 --version "$APP_VERSION" --dmg ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+          } 2>&1 | tee "$RUNNER_TEMP/publish-macos.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [[ "$rc" -ne 0 ]]; then
+            python3 "$RUNNER_TEMP/report_err.py" "Publish macOS" "$RUNNER_TEMP/publish-macos.log"
+            exit "$rc"
+          fi
 
       - name: Cleanup temporary keychain
         if: always()
