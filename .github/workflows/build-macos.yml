@@ -39,15 +39,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
 
       - name: Setup Rust macOS targets
         run: |
+          rustc --version
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Build universal libpcl_native.dylib
@@ -63,35 +64,41 @@ jobs:
           dotnet test PCL.Mac.Test/PCL.Mac.Test.csproj -c Release -p:UseSharedCompilation=false
 
       - name: Import Apple signing certificate (if configured)
-        if: ${{ secrets.MACOS_CERT_P12 != '' && secrets.MACOS_CERT_PASSWORD != '' }}
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD || 'ci-temp-keychain' }}
+          KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
         run: |
+          if [[ -z "${MACOS_CERT_P12:-}" || -z "${MACOS_CERT_PASSWORD:-}" ]]; then
+            echo "No Apple signing certificate configured; skipping keychain import."
+            exit 0
+          fi
+          KC_PASS="${KEYCHAIN_PASSWORD:-ci-temp-keychain}"
           KEYCHAIN_PATH="$RUNNER_TEMP/pcl-build.keychain-db"
           CERT_PATH="$RUNNER_TEMP/cert.p12"
           echo "$MACOS_CERT_P12" | base64 --decode > "$CERT_PATH"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security create-keychain -p "$KC_PASS" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KC_PASS" "$KEYCHAIN_PATH"
           security import "$CERT_PATH" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KEYCHAIN_PATH"
           rm -f "$CERT_PATH"
 
       - name: Publish macOS bundles and DMGs
         env:
-          APP_VERSION: ${{ inputs.version || '0.1.0-mac' }}
+          APP_VERSION: ${{ github.event.inputs.version || '0.1.0-mac' }}
+          PCL_MS_CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          PCL_CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
           EXTRA_ARGS=()
-          if [[ -n "$MACOS_SIGN_IDENTITY" ]]; then
+          if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
             EXTRA_ARGS+=(--sign-identity "$MACOS_SIGN_IDENTITY")
-            if [[ -n "$APPLE_ID" && -n "$APPLE_TEAM_ID" && -n "$APPLE_APP_SPECIFIC_PASSWORD" ]]; then
+            if [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
               EXTRA_ARGS+=(--notarize)
             fi
           fi
@@ -106,7 +113,7 @@ jobs:
           fi
 
       - name: Upload macOS release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: pcl-moon-macos
           path: |
