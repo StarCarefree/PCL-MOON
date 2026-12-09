@@ -50,7 +50,7 @@ mkdir -p "$ICONSET_DIR" "$(dirname "$OUTPUT_ICNS")"
 render_size() {
   local px="$1"
   local name="$2"
-  sips -z "$px" "$px" "$INPUT_PNG" --out "$ICONSET_DIR/$name" >/dev/null
+  sips -s format png -z "$px" "$px" "$INPUT_PNG" --out "$ICONSET_DIR/$name" >/dev/null
 }
 
 render_size 16 "icon_16x16.png"

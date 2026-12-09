@@ -93,6 +93,7 @@ dotnet publish "$REPO_ROOT/PCL.Mac/PCL.Mac.csproj" \
   -p:UseSharedCompilation=false \
   -o "$PUBLISH_DIR"
 
+echo "[publish] Copying publish output to $MACOS_DIR..."
 cp -R "$PUBLISH_DIR"/. "$MACOS_DIR/"
 chmod +x "$MACOS_DIR/PCL.Mac"
 
@@ -114,9 +115,11 @@ done
 if [[ -n "$ICNS_PATH" && -f "$ICNS_PATH" ]]; then
   cp -f "$ICNS_PATH" "$RESOURCES_DIR/PCL-MOON.icns"
 elif [[ "$(uname -s)" == "Darwin" ]]; then
+  echo "[publish] Generating .icns icon..."
   bash "$SCRIPT_DIR/generate-icns.sh" --output "$RESOURCES_DIR/PCL-MOON.icns"
 fi
 
+echo "[publish] Writing Info.plist..."
 python3 - "$SCRIPT_DIR/Info.plist.template" "$CONTENTS_DIR/Info.plist" "$BUNDLE_VERSION" "$VERSION" <<'PY'
 import sys
 template_path, out_path, bundle_ver, short_ver = sys.argv[1:5]
@@ -141,19 +144,33 @@ if [[ -n "$SIGN_IDENTITY" ]]; then
   codesign --verify --deep --strict "$APP_BUNDLE"
 fi
 
+echo "[publish] Creating app archive..."
 ARCHIVE_TAR="$OUTPUT_ROOT/PCL-MOON-${VERSION}-${RID}.app.tar.gz"
 tar -C "$OUTPUT_ROOT/$RID" -czf "$ARCHIVE_TAR" "PCL-MOON.app"
 shasum -a 256 "$ARCHIVE_TAR" > "${ARCHIVE_TAR}.sha256"
 
 DMG_PATH=""
 if [[ "$CREATE_DMG" -eq 1 ]]; then
+  echo "[publish] Creating DMG..."
   DMG_STAGING="$(mktemp -d)"
   trap 'rm -rf "$DMG_STAGING"' EXIT
   cp -R "$APP_BUNDLE" "$DMG_STAGING/PCL-MOON.app"
   ln -s /Applications "$DMG_STAGING/Applications"
   DMG_PATH="$OUTPUT_ROOT/PCL-MOON-${VERSION}-${RID}.dmg"
-  rm -f "$DMG_PATH"
-  hdiutil create -volname "PCL-MOON" -srcfolder "$DMG_STAGING" -ov -format UDZO "$DMG_PATH"
+  DMG_OK=0
+  for attempt in 1 2 3; do
+    rm -f "$DMG_PATH"
+    if hdiutil create -volname "PCL-MOON" -fs HFS+ -srcfolder "$DMG_STAGING" -ov -format UDZO "$DMG_PATH"; then
+      DMG_OK=1
+      break
+    fi
+    echo "[publish] hdiutil attempt $attempt failed, retrying in 3s..." >&2
+    sleep 3
+  done
+  if [[ "$DMG_OK" -ne 1 ]]; then
+    echo "Error: hdiutil create failed after 3 attempts: $DMG_PATH" >&2
+    exit 1
+  fi
   if [[ -n "$SIGN_IDENTITY" ]]; then
     codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_PATH"
   fi

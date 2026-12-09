@@ -90,11 +90,10 @@ jobs:
 
           if emitted == 0 and os.path.isfile(log_path):
               with open(log_path, "r", encoding="utf-8", errors="replace") as f:
-                  lines = [ln.rstrip() for ln in f]
-              err_lines = [ln for ln in lines if any(k in ln for k in ("error ", "Error:", "Failed", "Exception", "Build FAILED"))]
-              picked = (err_lines[-15:] if err_lines else lines[-20:])
-              summary = "\n".join(picked) if picked else "Step failed with no log output"
-              print(f"::error title={esc(title)}::{esc(summary[:2000])}")
+                  lines = [ln.rstrip() for ln in f if "warning NU1510" not in ln]
+              tail_lines = lines[-30:]
+              summary = "\n".join(tail_lines) if tail_lines else "Step failed with no log output"
+              print(f"::error title={esc(title)}::{esc(summary[-2000:])}")
           PY
 
       - name: Setup Rust macOS targets
