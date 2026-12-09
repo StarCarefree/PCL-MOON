@@ -3984,4 +3984,7 @@ PCL-MOON 即將自動重啟……</sys:String>
     <sys:String x:Key="Hybrid.Account.Current">目前帳號</sys:String>
     <sys:String x:Key="Hybrid.Account.Delete">刪除</sys:String>
     <sys:String x:Key="Hybrid.Account.Back">返回</sys:String>
+    <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Title">圖形硬體加速算繪異常</sys:String>
+    <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Message">偵測到 WPF 硬體加速算繪執行緒意外中斷（UCEERR_RENDERTHREADFAILURE），通常由顯示卡驅動程式重設、顯示卡記憶體不足或全螢幕遊戲切換引起。&#xA;&#xA;正在執行的 Minecraft 不會受到影響。&#xA;點擊「是」將立即以軟體算繪模式重啟 PCL-MOON；點擊「否」關閉啟動器。&#xA;&#xA;如頻繁遇到此問題，請在「設定 → 雜項」中開啟「停用硬體加速」。</sys:String>
+    <sys:String x:Key="Main.Render.SoftwareFallbackHint">已以軟體算繪模式重啟；如頻繁遇到顯示卡算繪異常，可在「設定 → 雜項」中開啟「停用硬體加速」</sys:String>
 </ResourceDictionary>

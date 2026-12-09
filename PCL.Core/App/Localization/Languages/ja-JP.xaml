@@ -3956,4 +3956,7 @@ PCL-MOON 即将自动重启……</sys:String>
     <sys:String x:Key="Hybrid.Account.Current">当前账号</sys:String>
     <sys:String x:Key="Hybrid.Account.Delete">删除</sys:String>
     <sys:String x:Key="Hybrid.Account.Back">返回</sys:String>
+    <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Title">グラフィックハードウェアアクセラレーション描画エラー</sys:String>
+    <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Message">WPF ハードウェアアクセラレーションの描画スレッドが予期せず停止しました（UCEERR_RENDERTHREADFAILURE）。通常、GPU ドライバーのリセット、VRAM 不足、またはフルスクリーンゲームの切り替えによって発生します。&#xA;&#xA;実行中の Minecraft には影響しません。&#xA;「はい」をクリックするとソフトウェア描画モードで PCL-MOON を再起動します。「いいえ」をクリックするとランチャーを終了します。&#xA;&#xA;この問題が頻繁に発生する場合は、「設定 → その他」で「ハードウェアアクセラレーションを無効にする」を有効にしてください。</sys:String>
+    <sys:String x:Key="Main.Render.SoftwareFallbackHint">ソフトウェア描画モードで再起動しました。描画エラーが頻繁に発生する場合は、「設定 → その他」で「ハードウェアアクセラレーションを無効にする」を有効にしてください</sys:String>
 </ResourceDictionary>

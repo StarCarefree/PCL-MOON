@@ -11,6 +11,7 @@ using PCL.Core.App.Essentials;
 using PCL.Core.App.IoC;
 using PCL.Core.App.Localization;
 using PCL.Core.Logging;
+using PCL.Core.UI;
 using PCL.Core.UI.Controls;
 using PCL.Core.Utils;
 using PCL.Core.Utils.OS;
@@ -60,6 +61,9 @@ public partial class Application
             Directory.CreateDirectory(Path.Combine(ModBase.pathTemp, "Cache"));
             Directory.CreateDirectory(Path.Combine(ModBase.pathTemp, "Download"));
             Directory.CreateDirectory(ModBase.pathAppdata);
+
+            // 必须在任何 WPF 窗口（含闪屏与 ToolTip）创建前应用进程级软件渲染设置
+            WpfRenderGuard.ApplyConfiguredRenderMode(Config.System.DisableHardwareAcceleration);
 
             // 设置 ToolTipService 默认值
             ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(DependencyObject),

@@ -23,4 +23,7 @@
     <sys:String x:Key="Instance.Delete.Task.Permanent">Eliminar permanentemente la carpeta de la instancia</sys:String>
     <sys:String x:Key="Instance.Delete.Task.RecycleBin">Mover la instancia a la papelera de reciclaje</sys:String>
     <sys:String x:Key="Instance.Delete.Task.Title">Eliminar instancia: {0}</sys:String>
+    <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Title">Error de renderizado por aceleración de hardware</sys:String>
+    <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Message">El hilo de renderizado por hardware de WPF se detuvo inesperadamente (UCEERR_RENDERTHREADFAILURE). Esto suele deberse a un reinicio del controlador gráfico, falta de VRAM o al cambiar desde un juego en pantalla completa.&#xA;&#xA;Las instancias de Minecraft en ejecución no se verán afectadas.&#xA;Haz clic en Sí para reiniciar PCL-MOON en modo de renderizado por software, o en No para cerrar el lanzador.&#xA;&#xA;Si ocurre con frecuencia, activa «Desactivar aceleración de hardware» en Ajustes → Varios.</sys:String>
+    <sys:String x:Key="Main.Render.SoftwareFallbackHint">Se reinició en modo de renderizado por software. Si el error ocurre con frecuencia, activa «Desactivar aceleración de hardware» en Ajustes → Varios.</sys:String>
 </ResourceDictionary>

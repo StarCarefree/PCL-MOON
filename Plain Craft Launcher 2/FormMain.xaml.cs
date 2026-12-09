@@ -275,6 +275,8 @@ public partial class FormMain
         hwndSource.AddHook(WndProc);
 
         PlayWindowStartupAnimation();
+        if (WpfRenderGuard.IsSoftwareRenderForcedByArgs && !Config.System.DisableHardwareAcceleration)
+            HintService.Hint(Lang.Text("Main.Render.SoftwareFallbackHint"));
         // Timer 启动
         ModAnimation.AniStart();
         ModMain.TimerMainStart();
@@ -517,7 +519,7 @@ public partial class FormMain
     protected override void OnSourceInitialized(EventArgs e)
     {
         // 硬件加速
-        if (Config.System.DisableHardwareAcceleration)
+        if (Config.System.DisableHardwareAcceleration || WpfRenderGuard.IsSoftwareRenderActive)
         {
             var hwndSource = PresentationSource.FromVisual(this) as HwndSource;
             if (hwndSource is not null) hwndSource.CompositionTarget.RenderMode = RenderMode.SoftwareOnly;

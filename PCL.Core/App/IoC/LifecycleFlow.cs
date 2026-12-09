@@ -2,6 +2,9 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using PCL.Core.App.Localization;
+using PCL.Core.Logging;
+using PCL.Core.UI;
 
 namespace PCL.Core.App.IoC;
 
@@ -14,6 +17,7 @@ partial class Lifecycle
     private static bool _isWindowCreated = false;
 
     private static bool _hasRequestedStopLoading = false;
+    private static int _handlingFatalException;
 
     /// <summary>
     /// [请勿调用] 处理未捕获异常流程
@@ -21,7 +25,31 @@ partial class Lifecycle
     /// <param name="ex">异常对象</param>
     public static void OnException(object ex)
     {
-        Context.Fatal("未捕获的异常", ex as Exception);
+        var exception = ex as Exception;
+        if (Interlocked.Exchange(ref _handlingFatalException, 1) != 0)
+        {
+            Context.Warn("正在处理致命异常，忽略重复触发的未捕获异常", exception);
+            return;
+        }
+
+        if (WpfRenderGuard.ShouldOfferSoftwareRenderRestart(exception, WpfRenderGuard.IsSoftwareRenderActive))
+        {
+            Context.Fatal("检测到 WPF 硬件加速渲染线程异常", exception, ActionLevel.NormalLog);
+            var result = MessageBox.Show(
+                Lang.Text("SystemDialog.Fatal.RenderThreadFailure.Message"),
+                Lang.Text("SystemDialog.Fatal.RenderThreadFailure.Title"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (result == MessageBoxResult.Yes)
+            {
+                Context.Info("用户选择以软件渲染模式重启 PCL-MOON");
+                Context.RequestRestartOnExit(WpfRenderGuard.SoftwareRenderArgument);
+            }
+            _FatalExit();
+            return;
+        }
+
+        Context.Fatal("未捕获的异常", exception);
     }
 
     /// <summary>

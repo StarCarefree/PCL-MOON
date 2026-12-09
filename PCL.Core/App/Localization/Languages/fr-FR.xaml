@@ -3956,4 +3956,7 @@ PCL-MOON 即将自动重启……</sys:String>
     <sys:String x:Key="Hybrid.Account.Current">当前账号</sys:String>
     <sys:String x:Key="Hybrid.Account.Delete">删除</sys:String>
     <sys:String x:Key="Hybrid.Account.Back">返回</sys:String>
+    <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Title">Erreur de rendu matériel graphique</sys:String>
+    <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Message">Le thread de rendu matériel WPF s'est arrêté de manière inattendue (UCEERR_RENDERTHREADFAILURE). Cela est généralement dû à une réinitialisation du pilote graphique, à un manque de VRAM ou à un changement depuis un jeu en plein écran.&#xA;&#xA;Les instances Minecraft en cours ne seront pas affectées.&#xA;Cliquez sur Oui pour redémarrer PCL-MOON en mode rendu logiciel, ou sur Non pour fermer le lanceur.&#xA;&#xA;Si cela se produit fréquemment, activez « Désactiver l'accélération matérielle » dans Paramètres → Divers.</sys:String>
+    <sys:String x:Key="Main.Render.SoftwareFallbackHint">Redémarré en mode rendu logiciel. Si des erreurs de rendu surviennent fréquemment, activez « Désactiver l'accélération matérielle » dans Paramètres → Divers.</sys:String>
 </ResourceDictionary>

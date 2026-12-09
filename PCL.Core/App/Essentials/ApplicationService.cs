@@ -3,6 +3,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using PCL.Core.App.IoC;
+using PCL.Core.UI;
 
 namespace PCL.Core.App.Essentials;
 
@@ -16,8 +17,14 @@ public sealed partial class ApplicationService
     private static void _Start()
     {
         Context.Debug("正在初始化 WPF 应用程序容器");
+        WpfRenderGuard.ApplyConfiguredRenderMode(false);
         var app = Loading!.Invoke();
-        app.DispatcherUnhandledException += (_, e) => Lifecycle.OnException(e.Exception);
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            // 死渲染线程在致命弹窗的嵌套消息循环中可能重复抛错，标记已处理交由 Lifecycle 统一接管退出
+            e.Handled = true;
+            Lifecycle.OnException(e.Exception);
+        };
         app.Startup += (_, _) => Lifecycle.OnLoading();
         Lifecycle.CurrentApplication = app;
         Loading = null;

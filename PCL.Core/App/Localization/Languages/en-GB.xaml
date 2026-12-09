@@ -3980,4 +3980,7 @@ Please add the PCL-MOON folder to the exclusion list, or manually replace the cu
     <sys:String x:Key="Hybrid.Account.Current">Current</sys:String>
     <sys:String x:Key="Hybrid.Account.Delete">Delete</sys:String>
     <sys:String x:Key="Hybrid.Account.Back">Back</sys:String>
+    <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Title">Graphics Hardware Acceleration Error</sys:String>
+    <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Message">The WPF hardware-accelerated render thread stopped unexpectedly (UCEERR_RENDERTHREADFAILURE). This is usually caused by a graphics driver reset, low VRAM, or switching out of a fullscreen game.&#xA;&#xA;Running Minecraft instances will not be affected.&#xA;Click Yes to restart PCL-MOON in software rendering mode, or No to close the launcher.&#xA;&#xA;If this happens frequently, enable "Disable hardware acceleration" in Settings → Misc.</sys:String>
+    <sys:String x:Key="Main.Render.SoftwareFallbackHint">Restarted in software rendering mode. If graphics rendering errors occur frequently, enable "Disable hardware acceleration" in Settings → Misc.</sys:String>
 </ResourceDictionary>
