@@ -29,10 +29,20 @@ on:
         description: 'Release short version'
         required: false
         default: '0.1.0-mac'
+      runner:
+        description: 'macOS runner label'
+        required: false
+        default: 'macos-15-intel'
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-26-intel
+          - macos-latest
+          - macos-15
 
 jobs:
   build-and-package:
-    runs-on: macos-15
+    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
