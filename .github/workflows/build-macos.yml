@@ -32,7 +32,7 @@ on:
       runner:
         description: 'macOS runner label'
         required: false
-        default: 'macos-15-intel'
+        default: 'macos-15'
         type: choice
         options:
           - macos-15-intel
@@ -42,7 +42,7 @@ on:
 
 jobs:
   build-and-package:
-    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ github.event.inputs.runner || 'macos-15' }}
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
