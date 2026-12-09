@@ -9,7 +9,9 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using PCL.Core.App.Localization;
 using PCL.Core.Logging;
+#if WINDOWS
 using PCL.Core.UI;
+#endif
 
 namespace PCL.Core.App.Configuration.Storage;
 
@@ -75,12 +77,14 @@ public class FileConfigStorage : ConfigStorage
                 catch (Exception ex)
                 {
                     LogWrapper.Error(ex, "Config", "配置文件保存失败");
+#if WINDOWS
                     var summary = Lang.Text("Config.Error.SaveFailed.Message", File.FilePath);
                     var message = ExceptionDetails.Compose(summary, ex);
                     MsgBoxWrapper.Show(
                         message,
                         Lang.Text("Config.Error.SaveFailed.Title"),
                         MsgBoxTheme.Error);
+#endif
                 }
             }
         });

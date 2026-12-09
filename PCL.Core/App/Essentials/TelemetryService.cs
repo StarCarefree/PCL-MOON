@@ -7,7 +7,9 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
+#if WINDOWS
 using Microsoft.Win32;
+#endif
 using PCL.Core.App.IoC;
 using PCL.Core.IO.Net;
 using PCL.Core.IO.Net.Dns;
@@ -189,11 +191,20 @@ public sealed partial class TelemetryService
                 _ => "Unknown"
             },
             UsedOfficialPcl =
+#if WINDOWS
                 bool.TryParse(Registry.GetValue(@"HKEY_CURRENT_USER\Software\PCL", "SystemEula", "false") as string,
                     out var officialPcl) && officialPcl,
+#else
+                false,
+#endif
             UsedHmcl = Directory.Exists(Path.Combine(appDataFolder, ".hmcl")),
             UsedBakaXl = Directory.Exists(Path.Combine(appDataFolder, "BakaXL")),
-            Memory = KernelInterop.GetPhysicalMemoryBytes().Total,
+            Memory =
+#if WINDOWS
+                KernelInterop.GetPhysicalMemoryBytes().Total,
+#else
+                HardwareInfo.GetPhysicalMemoryBytes().Total,
+#endif
             NatMapBehaviour = natTest?.State.MappingBehavior.ToString(),
             NatFilterBehaviour = natTest?.State.FilteringBehavior.ToString(),
             Ipv6Status = NetworkInterfaceUtils.GetIPv6Status().ToString()

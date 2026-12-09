@@ -3,7 +3,9 @@ using ICSharpCode.SharpZipLib.GZip;
 using ICSharpCode.SharpZipLib.Tar;
 using ICSharpCode.SharpZipLib.Zip;
 using PCL.Core.Logging;
+#if WINDOWS
 using PCL.Core.UI;
+#endif
 using PCL.Core.Utils;
 using PCL.Core.Utils.Codecs;
 using PCL.Core.Utils.Exts;
@@ -18,7 +20,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+#if WINDOWS
 using System.Windows;
+#endif
 using PCL.Core.App;
 
 namespace PCL.Core.IO;
@@ -55,6 +59,7 @@ public static class Files {
         var dir = Path.GetDirectoryName(shortcut);
         if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
 
+#if WINDOWS
         // 与 WshShell 交互
         var shellType = Type.GetTypeFromProgID("WScript.Shell", throwOnError: true)!;
         dynamic shell = Activator.CreateInstance(shellType)!;
@@ -70,6 +75,9 @@ public static class Files {
 
         // 保存 .lnk 文件
         link.Save();
+#else
+        throw new PlatformNotSupportedException("Windows .lnk shortcuts are only supported on Windows.");
+#endif
     }
     
     public static bool ArePathsEqual(string path1, string path2) {
@@ -86,6 +94,7 @@ public static class Files {
         string defaultDirectory,
         string tempDirPrefix,
         CancellationToken cancellationToken = default) {
+#if WINDOWS
         var tempDirName = $"{tempDirPrefix}.tmp";
         var selectedPath = SystemDialogs.SelectSaveFile(dialogTitle, defaultFileName, fileFilter, defaultDirectory);
 
@@ -129,6 +138,10 @@ public static class Files {
                 LogWrapper.Debug("Log", $"清理临时文件夹：{tempDirName}");
             }
         }
+#else
+        await Task.CompletedTask;
+        return false;
+#endif
     }
 
     #region 异步文件操作
@@ -752,6 +765,7 @@ public static class Files {
             Directory.CreateDirectory(dest);
         }
 
+#if WINDOWS
         var dataObject = Clipboard.GetDataObject();
         if (dataObject is null || !dataObject.GetDataPresent(DataFormats.FileDrop)) {
             return 0;
@@ -779,6 +793,10 @@ public static class Files {
         }
 
         return count;
+#else
+        await Task.CompletedTask;
+        return 0;
+#endif
     }
 
     /// <summary>

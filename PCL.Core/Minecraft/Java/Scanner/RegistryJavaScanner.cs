@@ -1,4 +1,6 @@
+#if WINDOWS
 using Microsoft.Win32;
+#endif
 using PCL.Core.Logging;
 using System;
 using System.Collections.Generic;
@@ -25,6 +27,7 @@ public class RegistryJavaScanner : IJavaScanner
 
     public void Scan(ICollection<string> results)
     {
+#if WINDOWS
         try
         {
             _ScanJavaSoftRegistry(results);
@@ -34,7 +37,10 @@ public class RegistryJavaScanner : IJavaScanner
         {
             LogWrapper.Error(ex, "Java", "注册表扫描失败");
         }
+#endif
     }
+
+#if WINDOWS
 
     private static void _ScanJavaSoftRegistry(ICollection<string> results)
     {
@@ -75,4 +81,5 @@ public class RegistryJavaScanner : IJavaScanner
             }
         }
     }
+#endif
 }

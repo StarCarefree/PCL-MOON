@@ -96,6 +96,8 @@ public static unsafe partial class PclNativeInterop
 {
     public const string LibraryName = "pcl_native";
     public const string LibraryFileName = "pcl_native.dll";
+    public const string MacLibraryFileName = "libpcl_native.dylib";
+    public const string LinuxLibraryFileName = "libpcl_native.so";
     public const uint ExpectedAbiVersion = 2;
     public const string DisableEnvVarName = "PCL_DISABLE_NATIVE";
 
@@ -133,7 +135,26 @@ public static unsafe partial class PclNativeInterop
     public static string? LoadedLibraryPath { get; private set; }
 
     public static bool IsSupportedPlatform =>
-        OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64;
+        (OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64) ||
+        (OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.X64) ||
+        (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.X64);
+
+    public static string GetNativeLibraryFileName()
+    {
+        if (OperatingSystem.IsWindows()) return LibraryFileName;
+        if (OperatingSystem.IsMacOS()) return MacLibraryFileName;
+        if (OperatingSystem.IsLinux()) return LinuxLibraryFileName;
+        return LibraryFileName;
+    }
+
+    private static string _GetRuntimeIdentifier()
+    {
+        var arch = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
+        if (OperatingSystem.IsWindows()) return $"win-{arch}";
+        if (OperatingSystem.IsMacOS()) return $"osx-{arch}";
+        if (OperatingSystem.IsLinux()) return $"linux-{arch}";
+        return $"unknown-{arch}";
+    }
 
     /// <summary>
     /// Checks whether native acceleration is disabled via <c>PCL_DISABLE_NATIVE</c>.
@@ -161,7 +182,9 @@ public static unsafe partial class PclNativeInterop
     private static nint _ResolveNativeLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
     {
         if (!string.Equals(libraryName, LibraryName, StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(libraryName, LibraryFileName, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(libraryName, LibraryFileName, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(libraryName, MacLibraryFileName, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(libraryName, LinuxLibraryFileName, StringComparison.OrdinalIgnoreCase))
         {
             return nint.Zero;
         }
@@ -171,13 +194,16 @@ public static unsafe partial class PclNativeInterop
             return nint.Zero;
         }
 
+        var fileName = GetNativeLibraryFileName();
+        var rid = _GetRuntimeIdentifier();
+
         if (AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") is string searchDirs)
         {
             foreach (var rawDir in searchDirs.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                if (_TryLoadCandidate(Path.Combine(rawDir, LibraryFileName), out var handle))
+                if (_TryLoadCandidate(Path.Combine(rawDir, fileName), out var handle))
                     return handle;
-                if (_TryLoadCandidate(Path.Combine(rawDir, "runtimes", "win-x64", "native", LibraryFileName), out handle))
+                if (_TryLoadCandidate(Path.Combine(rawDir, "runtimes", rid, "native", fileName), out handle))
                     return handle;
             }
         }
@@ -185,18 +211,24 @@ public static unsafe partial class PclNativeInterop
         var baseDir = AppContext.BaseDirectory;
         if (!string.IsNullOrEmpty(baseDir))
         {
-            if (_TryLoadCandidate(Path.Combine(baseDir, LibraryFileName), out var handle))
+            if (_TryLoadCandidate(Path.Combine(baseDir, fileName), out var handle))
                 return handle;
-            if (_TryLoadCandidate(Path.Combine(baseDir, "runtimes", "win-x64", "native", LibraryFileName), out handle))
+            if (_TryLoadCandidate(Path.Combine(baseDir, "runtimes", rid, "native", fileName), out handle))
                 return handle;
 
             var dir = new DirectoryInfo(baseDir);
             for (var depth = 0; depth < 8 && dir is not null; depth++, dir = dir.Parent)
             {
-                var repoDll = Path.Combine(dir.FullName, "native", "pcl-native", "target", "release", LibraryFileName);
-                if (_TryLoadCandidate(repoDll, out handle))
+                var repoLib = Path.Combine(dir.FullName, "native", "pcl-native", "target", "release", fileName);
+                if (_TryLoadCandidate(repoLib, out handle))
                     return handle;
             }
+        }
+
+        if (NativeLibrary.TryLoad(fileName, assembly, searchPath, out var defaultHandle))
+        {
+            LoadedLibraryPath ??= fileName;
+            return defaultHandle;
         }
 
         return nint.Zero;

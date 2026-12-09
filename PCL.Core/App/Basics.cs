@@ -5,7 +5,9 @@ using System.IO;
 using System.Reflection;
 using System.Text.Json;
 using System.Threading;
+#if WINDOWS
 using System.Windows;
+#endif
 using PCL.Core.Logging;
 using PCL.Core.Utils;
 
@@ -21,8 +23,30 @@ public static class Basics
     /// <summary>
     /// 启动器元数据。
     /// </summary>
-    public static MetadataModel Metadata { get; } = JsonSerializer.Deserialize<MetadataModel>(
-        Assembly.GetEntryAssembly()!.GetManifestResourceStream("PCL.metadata.json")!, JsonCompat.SerializerOptions)!;
+    public static MetadataModel Metadata { get; } = _LoadMetadata();
+
+    private static MetadataModel _LoadMetadata()
+    {
+        try
+        {
+            using var stream =
+                Assembly.GetEntryAssembly()?.GetManifestResourceStream("PCL.metadata.json") ??
+                typeof(Basics).Assembly.GetManifestResourceStream("PCL.metadata.json");
+            if (stream is not null)
+            {
+                var model = JsonSerializer.Deserialize<MetadataModel>(stream, JsonCompat.SerializerOptions);
+                if (model is not null) return model;
+            }
+        }
+        catch
+        {
+            // 测试宿主或无打包元数据的纯库调用回退默认值
+        }
+        return new MetadataModel(
+            "PCL-MOON",
+            new LauncherVersionModel("0.0.0", "dev", 0, "0.0.0"),
+            []);
+    }
 
     /// <summary>
     /// 版本名称。
@@ -189,7 +213,7 @@ public static class Basics
         {
             Process.Start(psi);
         }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1155 && File.Exists(path))
+        catch (Win32Exception ex) when (OperatingSystem.IsWindows() && ex.NativeErrorCode == 1155 && File.Exists(path))
         {
             Process.Start(new ProcessStartInfo
             {
@@ -211,8 +235,24 @@ public static class Basics
     /// <returns>资源输入流，若资源不存在则为 <c>null</c></returns>
     public static Stream? GetResourceStream(string path)
     {
+#if WINDOWS
         var resourceInfo = Application.GetResourceStream(new Uri($"pack://application:,,,/{path}", UriKind.Absolute));
         return resourceInfo?.Stream;
+#else
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var dotPath = path.TrimStart('/').Replace('/', '.').Replace('\\', '.');
+        var candidates = new[] { path, dotPath, $"PCL.{dotPath}", $"PCL.Core.{dotPath}" };
+        foreach (var asm in new[] { Assembly.GetEntryAssembly(), typeof(Basics).Assembly })
+        {
+            if (asm is null) continue;
+            foreach (var name in candidates)
+            {
+                var stream = asm.GetManifestResourceStream(name);
+                if (stream is not null) return stream;
+            }
+        }
+        return null;
+#endif
     }
 
     private const string AssemblyImagePath = "pack://application:,,,/Plain Craft Launcher 2;component/Images/";

@@ -1,4 +1,8 @@
+#if WINDOWS
 using System.Security.AccessControl;
+#else
+using System.Runtime.InteropServices;
+#endif
 
 namespace PCL.Core.IO;
 
@@ -10,7 +14,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Logging;
 
-public static class Directories {
+public static partial class Directories {
+#if !WINDOWS
+    [LibraryImport("libc", EntryPoint = "access", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int _PosixAccess(string pathname, int mode);
+
+    private const int PosixRwxOk = 4 | 2 | 1;
+#endif
     /// <summary>
     /// 异步检查是否拥有对指定文件夹的读写权限。
     /// 如果文件夹不存在或没有权限，返回 false，不修改文件系统。
@@ -35,6 +45,7 @@ public static class Directories {
             }
 
             // 检查目录访问权限
+#if WINDOWS
             var directoryInfo = new DirectoryInfo(path);
             var security = await Task.Run(() => directoryInfo.GetAccessControl(), cancellationToken);
             var rules = security.GetAccessRules(true, true, typeof(System.Security.Principal.NTAccount));
@@ -65,6 +76,11 @@ public static class Directories {
             if (isDenied || !isAllowed) {
                 return false;
             }
+#else
+            if (!OperatingSystem.IsWindows() && _PosixAccess(path, PosixRwxOk) != 0) {
+                return false;
+            }
+#endif
 
             // 尝试枚举目录内容以确认实际访问能力
             await Task.Run(() => Directory.EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly).Any(), cancellationToken);
@@ -102,6 +118,7 @@ public static class Directories {
         }
 
         try {
+#if WINDOWS
             var directoryInfo = new DirectoryInfo(path);
             var security = await Task.Run(() => directoryInfo.GetAccessControl(), cancellationToken);
             var rules = security.GetAccessRules(true, true, typeof(System.Security.Principal.NTAccount));
@@ -113,6 +130,11 @@ public static class Directories {
             if (!hasAccess) {
                 throw new UnauthorizedAccessException($"没有对文件夹 {path} 的写权限");
             }
+#else
+            if (!OperatingSystem.IsWindows() && _PosixAccess(path, PosixRwxOk) != 0) {
+                throw new UnauthorizedAccessException($"没有对文件夹 {path} 的写权限");
+            }
+#endif
 
             // 确认实际访问能力
             await Task.Run(() => Directory.EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly).Any(), cancellationToken);

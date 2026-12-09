@@ -17,9 +17,8 @@
         <Platforms>AnyCPU;x64;ARM64</Platforms>
         <ProjectGuid>{A0C2209D-64FB-4C11-9459-8E86304B6F94}</ProjectGuid>
         <RootNamespace>PCL.Core</RootNamespace>
-        <TargetFramework>net10.0-windows</TargetFramework>
-        <UseWPF>true</UseWPF>
-        <EnableWindowsTargeting>true</EnableWindowsTargeting>
+        <TargetFrameworks>net10.0-windows;net10.0</TargetFrameworks>
+        <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <LangVersion>14.0</LangVersion>
         <Nullable>enable</Nullable>
@@ -43,17 +42,18 @@
         <DefineConstants Condition="'$(Configuration)' == 'Release' Or '$(Configuration)' == 'Publish'">RELEASE;PUBLISH</DefineConstants>
         <DefineConstants Condition="'$(Configuration)' == 'Beta'">BETA;PUBLISH</DefineConstants>
     </PropertyGroup>
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+        <UseWPF>true</UseWPF>
+        <EnableWindowsTargeting>true</EnableWindowsTargeting>
+        <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
+    </PropertyGroup>
     <!-- NuGet 引用 -->
     <ItemGroup>
         <!-- UI -->
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-        <PackageReference Include="Microsoft.Xaml.Behaviors.Wpf" Version="1.1.142" />
         <PackageReference Include="Wacton.Unicolour" Version="8.0.0" />
         <!-- 语言和系统特性 -->
         <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
-        <PackageReference Include="System.Management" Version="10.0.9" />
-        <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.9" />
-        <PackageReference Include="PlainToolkit.CngProtectedData" Version="2.1.0" />
         <!-- 归档文件 -->
         <PackageReference Include="SharpZipLib" Version="1.4.2" />
         <!-- 配置文件和数据库 -->
@@ -80,6 +80,12 @@
         <!-- 验证 -->
         <PackageReference Include="FluentValidation" Version="12.1.1" />
     </ItemGroup>
+    <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+        <PackageReference Include="Microsoft.Xaml.Behaviors.Wpf" Version="1.1.142" />
+        <PackageReference Include="System.Management" Version="10.0.9" />
+        <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.9" />
+        <PackageReference Include="PlainToolkit.CngProtectedData" Version="2.1.0" />
+    </ItemGroup>
     <!-- 信不过巨硬的智障代码，手动包含需要的文件 -->
     <PropertyGroup>
         <EnableDefaultItems>false</EnableDefaultItems>
@@ -91,13 +97,38 @@
     </PropertyGroup>
     <ItemGroup>
         <Compile Include="**\*.cs" Exclude="bin\**;obj\**;publish\**;**\*.g.cs;SourceGenerators\**" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
         <Page Include="**\*.xaml" Exclude="bin\**;obj\**;publish\**" />
         <Resource Include="UI\Assets\*" />
         <Resource Include="UI\Assets\Shaders\*.ps" />
         <Resource Include="UI\Assets\IconPacks\**\*.svg" />
     </ItemGroup>
+    <ItemGroup Condition="'$(TargetFramework)' != 'net10.0-windows'">
+        <Compile Remove="UI\**\*.cs" />
+        <Compile Include="UI\WebHost\**\*.cs" />
+        <Compile Remove="Utils\WinRT\**\*.cs" />
+        <Compile Remove="Utils\WpfUtils.cs" />
+        <Compile Remove="Utils\IconHelper.cs" />
+        <Compile Remove="Utils\Exts\UiExtension.cs" />
+        <Compile Remove="Utils\Exts\LanguageSpecificStringDictionaryExtensions.cs" />
+        <Compile Remove="Utils\OS\DragHelper.cs" />
+        <Compile Remove="Utils\OS\ClipboardUtils.cs" />
+        <Compile Remove="Utils\OS\WindowInterop.cs" />
+        <Compile Remove="Utils\OS\AumidHelper.cs" />
+        <Compile Remove="Utils\OS\RegistryChangeMonitor.cs" />
+        <Compile Remove="Utils\OS\SystemTheme.cs" />
+        <Compile Remove="Utils\OS\NtInterop.cs" />
+        <Compile Remove="Utils\OS\KernelInterop.cs" />
+        <Compile Remove="Utils\Secret\IdentifyOld.cs" />
+        <Compile Remove="App\Essentials\StartupValidation.cs" />
+        <Compile Remove="App\Essentials\ApplicationService.cs" />
+        <Compile Remove="App\Essentials\MainWindowService.cs" />
+        <Compile Remove="App\Localization\LocalizationFormatConverter.cs" />
+        <EmbeddedResource Include="App\Localization\Languages\*.xaml" />
+    </ItemGroup>
     <!-- 原生加速库（仅非 ARM64 平台；ARM64 构建自动跳过并回退纯 C#） -->
-    <ItemGroup Condition="'$(Platform)' != 'ARM64' And '$(RuntimeIdentifier)' != 'win-arm64' And Exists('$(MSBuildThisFileDirectory)..\native\pcl-native\target\release\pcl_native.dll')">
+    <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows' And '$(Platform)' != 'ARM64' And '$(RuntimeIdentifier)' != 'win-arm64' And Exists('$(MSBuildThisFileDirectory)..\native\pcl-native\target\release\pcl_native.dll')">
         <Content Include="$(MSBuildThisFileDirectory)..\native\pcl-native\target\release\pcl_native.dll">
             <Link>pcl_native.dll</Link>
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

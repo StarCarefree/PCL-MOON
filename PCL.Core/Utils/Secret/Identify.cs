@@ -1,5 +1,10 @@
 using System;
+#if WINDOWS
 using System.Management;
+#else
+using System.Diagnostics;
+using System.IO;
+#endif
 using System.Text;
 using System.Threading;
 using PCL.Core.Logging;
@@ -38,10 +43,32 @@ public class Identify
         var code = new StringBuilder();
         try
         {
+#if WINDOWS
             code.Append("UUID:").Append(_GetWmiProperty("Win32_ComputerSystemProduct", "UUID"))
                 .Append("|MB_Prod:").Append(_GetWmiProperty("Win32_BaseBoard", "Product"))
                 .Append("|MB_SN:").Append(_GetWmiProperty("Win32_BaseBoard", "SerialNumber"))
                 .Append("|CPU:").Append(_GetWmiProperty("Win32_Processor", "ProcessorId"));
+#else
+            if (OperatingSystem.IsMacOS())
+            {
+                var (uuid, serial) = _ReadMacOsPlatformIds();
+                code.Append("MAC_UUID:").Append(uuid)
+                    .Append("|MAC_SN:").Append(serial)
+                    .Append("|HOST:").Append(Environment.MachineName);
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                code.Append("LIN_MID:").Append(_ReadFirstExistingLine("/etc/machine-id", "/var/lib/dbus/machine-id"))
+                    .Append("|LIN_UUID:").Append(_ReadFirstExistingLine("/sys/class/dmi/id/product_uuid"))
+                    .Append("|HOST:").Append(Environment.MachineName);
+            }
+            else
+            {
+                code.Append("OS:").Append(Environment.OSVersion)
+                    .Append("|HOST:").Append(Environment.MachineName)
+                    .Append("|USER:").Append(Environment.UserName);
+            }
+#endif
         }
         catch (Exception ex)
         {
@@ -51,6 +78,7 @@ public class Identify
         return Encoding.UTF8.GetBytes(SHA512Provider.Instance.ComputeHash(code.ToString()).ToHexString());
     }
 
+#if WINDOWS
     private static string _GetWmiProperty(string className, string propertyName)
     {
         try
@@ -67,6 +95,62 @@ public class Identify
         catch { /* Ignore */ }
         return string.Empty;
     }
+#else
+    private static (string Uuid, string Serial) _ReadMacOsPlatformIds()
+    {
+        var uuid = string.Empty;
+        var serial = string.Empty;
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "ioreg",
+                Arguments = "-rd1 -c IOPlatformExpertDevice",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                CreateNoWindow = true
+            });
+            if (proc is null) return (uuid, serial);
+            var output = proc.StandardOutput.ReadToEnd();
+            proc.WaitForExit(1500);
+            foreach (var rawLine in output.Split('\n'))
+            {
+                var line = rawLine.Trim();
+                if (line.Contains("\"IOPlatformUUID\"", StringComparison.Ordinal))
+                    uuid = _ExtractQuotedValue(line);
+                else if (line.Contains("\"IOPlatformSerialNumber\"", StringComparison.Ordinal))
+                    serial = _ExtractQuotedValue(line);
+            }
+        }
+        catch { /* Ignore */ }
+        return (uuid, serial);
+
+        static string _ExtractQuotedValue(string line)
+        {
+            var eq = line.IndexOf('=');
+            if (eq < 0) return string.Empty;
+            var firstQuote = line.IndexOf('"', eq);
+            var lastQuote = line.LastIndexOf('"');
+            return firstQuote >= 0 && lastQuote > firstQuote
+                ? line[(firstQuote + 1)..lastQuote].Trim()
+                : string.Empty;
+        }
+    }
+
+    private static string _ReadFirstExistingLine(params string[] paths)
+    {
+        foreach (var path in paths)
+        {
+            try
+            {
+                if (File.Exists(path))
+                    return File.ReadAllText(path).Trim();
+            }
+            catch { /* Ignore */ }
+        }
+        return string.Empty;
+    }
+#endif
 
     private static string _GetLauncherId()
     {

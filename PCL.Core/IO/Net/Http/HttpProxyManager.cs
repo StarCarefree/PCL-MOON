@@ -2,7 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+#if WINDOWS
 using Microsoft.Win32;
+#else
+using System.Diagnostics;
+#endif
 using PCL.Core.Logging;
 using PCL.Core.Utils.Exts;
 using PCL.Core.Utils.OS;
@@ -26,18 +30,24 @@ public class HttpProxyManager : IWebProxy, IDisposable
     private readonly WebProxy _systemWebProxy = new() { BypassProxyOnLocal = true };
     private const string ProxyRegPathFull = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
     private const string ProxyRegPath = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+#if WINDOWS
     private readonly RegistryChangeMonitor _proxyMonitor = new(ProxyRegPath);
+#endif
 
     private HttpProxyManager()
     {
         RefreshSystemProxy(); // 初始化系统代理
+#if WINDOWS
         _proxyMonitor.Changed += _OnSystemProxyChanged;
+#endif
     }
 
+#if WINDOWS
     private void _OnSystemProxyChanged(object? sender, EventArgs e)
     {
         RefreshSystemProxy();
     }
+#endif
 
     private enum ProxyProtocol
     {
@@ -113,6 +123,7 @@ public class HttpProxyManager : IWebProxy, IDisposable
         {
             try
             {
+#if WINDOWS
                 // read from reg
                 var isSystemProxyEnabled = (int)(Registry.GetValue(ProxyRegPathFull, "ProxyEnable", 0) ?? 0);
                 var systemProxyString = Registry.GetValue(ProxyRegPathFull, "ProxyServer", string.Empty) as string;
@@ -130,6 +141,11 @@ public class HttpProxyManager : IWebProxy, IDisposable
 
                 LogWrapper.Info("Proxy",
                     $"已从操作系统更新代理设置，系统代理状态：{isSystemProxyEnabled}|{systemProxyString}");
+#else
+                _systemWebProxy.Address = _ResolveUnixSystemProxy();
+                LogWrapper.Info("Proxy",
+                    $"已从操作系统更新代理设置，系统代理状态：{(_systemWebProxy.Address is null ? "0|none" : $"1|{_systemWebProxy.Address}")}");
+#endif
             }
             catch (Exception ex)
             {
@@ -137,6 +153,68 @@ public class HttpProxyManager : IWebProxy, IDisposable
             }
         }
     }
+
+#if !WINDOWS
+    private static Uri? _ResolveUnixSystemProxy()
+    {
+        if (OperatingSystem.IsMacOS() && _TryReadMacOsProxy() is { } macProxy)
+            return macProxy;
+
+        foreach (var varName in new[] { "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy" })
+        {
+            var raw = Environment.GetEnvironmentVariable(varName);
+            if (!string.IsNullOrWhiteSpace(raw) && Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var uri))
+                return uri;
+        }
+        return null;
+    }
+
+    private static Uri? _TryReadMacOsProxy()
+    {
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "scutil",
+                Arguments = "--proxy",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                CreateNoWindow = true
+            });
+            if (proc is null) return null;
+            var output = proc.StandardOutput.ReadToEnd();
+            proc.WaitForExit(1500);
+
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var rawLine in output.Split('\n'))
+            {
+                var line = rawLine.Trim();
+                var sep = line.IndexOf(':');
+                if (sep <= 0) continue;
+                values[line[..sep].Trim()] = line[(sep + 1)..].Trim();
+            }
+
+            if (values.GetValueOrDefault("HTTPEnable") == "1" &&
+                values.TryGetValue("HTTPProxy", out var httpHost) &&
+                !string.IsNullOrWhiteSpace(httpHost))
+            {
+                return int.TryParse(values.GetValueOrDefault("HTTPPort"), out var httpPort) && httpPort > 0
+                    ? new Uri($"http://{httpHost}:{httpPort}")
+                    : new Uri($"http://{httpHost}");
+            }
+            if (values.GetValueOrDefault("HTTPSEnable") == "1" &&
+                values.TryGetValue("HTTPSProxy", out var httpsHost) &&
+                !string.IsNullOrWhiteSpace(httpsHost))
+            {
+                return int.TryParse(values.GetValueOrDefault("HTTPSPort"), out var httpsPort) && httpsPort > 0
+                    ? new Uri($"http://{httpsHost}:{httpsPort}")
+                    : new Uri($"http://{httpsHost}");
+            }
+        }
+        catch { /* Ignore */ }
+        return null;
+    }
+#endif
 
     public ProxyMode Mode
     {
@@ -220,7 +298,9 @@ public class HttpProxyManager : IWebProxy, IDisposable
 
     public void Dispose()
     {
+#if WINDOWS
         _proxyMonitor.Dispose();
+#endif
         GC.SuppressFinalize(this);
     }
 }

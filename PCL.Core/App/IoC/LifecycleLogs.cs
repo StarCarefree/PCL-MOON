@@ -18,7 +18,8 @@ partial class Lifecycle
         service.OnLog(item);
     }
 
-    public static string PendingLogDirectory { get; set; } = @"PCL\Log";
+    public static string PendingLogDirectory { get; set; } =
+        OperatingSystem.IsWindows() ? @"PCL\Log" : Path.Combine(Paths.Data, "Log");
     public static string PendingLogFileName { get; set; } = "LastPending.log";
 
     /// <summary>
@@ -35,9 +36,13 @@ partial class Lifecycle
         }
         try
         {
-            // 直接写入剩余未输出日志到程序目录
+            // 直接写入剩余未输出日志（非 Windows 默认已根植于 Paths.Data/Log）
             var path = Path.Combine(PendingLogDirectory, PendingLogFileName);
-            if (!Path.IsPathRooted(path)) path = Path.Combine(Basics.ExecutableDirectory, path);
+            if (!Path.IsPathRooted(path))
+            {
+                var baseDir = OperatingSystem.IsWindows() ? Basics.ExecutableDirectory : Paths.Data;
+                path = Path.Combine(baseDir, path);
+            }
             Directory.CreateDirectory(Basics.GetParentPathOrDefault(path));
             using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
             using var writer = new StreamWriter(stream, Encoding.UTF8);

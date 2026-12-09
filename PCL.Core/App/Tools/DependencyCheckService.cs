@@ -7,8 +7,10 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using PCL.Core.App.IoC;
 using PCL.Core.App.Localization;
+#if WINDOWS
 using PCL.Core.UI;
 using PCL.Core.UI.Media;
+#endif
 using PCL.Core.Utils;
 
 namespace PCL.Core.App.Tools;
@@ -20,6 +22,7 @@ public sealed partial class DependencyCheckService
     [LifecycleStart]
     private static async Task _StartAsync()
     {
+#if WINDOWS
         Context.Info(Lang.Text("Tools.Test.Dependency.Checking"));
 
         if (RuntimeInformation.OSArchitecture.Equals(Architecture.Arm64))
@@ -28,7 +31,12 @@ public sealed partial class DependencyCheckService
 
         if (!await Task.Run(_CanDecodeWebp).ConfigureAwait(false))
             _AskToInstall("WebP 组件包", "9pg2dk419drg");
+#else
+        await Task.CompletedTask;
+#endif
     }
+
+#if WINDOWS
 
     private static bool _CanDecodeWebp()
     {
@@ -133,4 +141,5 @@ public sealed partial class DependencyCheckService
             return findedPackName is not null && findedPackName.Contains(id);
         }
     }
+#endif
 }

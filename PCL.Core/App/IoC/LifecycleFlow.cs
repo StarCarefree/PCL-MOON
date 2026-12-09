@@ -1,10 +1,12 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+#if WINDOWS
 using System.Windows;
+using PCL.Core.UI;
+#endif
 using PCL.Core.App.Localization;
 using PCL.Core.Logging;
-using PCL.Core.UI;
 
 namespace PCL.Core.App.IoC;
 
@@ -32,6 +34,7 @@ partial class Lifecycle
             return;
         }
 
+#if WINDOWS
         if (WpfRenderGuard.ShouldOfferSoftwareRenderRestart(exception, WpfRenderGuard.IsSoftwareRenderActive))
         {
             Context.Fatal("检测到 WPF 硬件加速渲染线程异常", exception, ActionLevel.NormalLog);
@@ -48,6 +51,7 @@ partial class Lifecycle
             _FatalExit();
             return;
         }
+#endif
 
         Context.Fatal("未捕获的异常", exception);
     }
@@ -84,8 +88,16 @@ partial class Lifecycle
         _StartStateFlow(LifecycleState.BeforeLoading);
         if (_hasRequestedStopLoading) return;
         // 运行应用程序容器
+#if WINDOWS
         var statusCode = CurrentApplication.Run();
         if (!HasShutdownStarted) _Exit(statusCode);
+#else
+        if (ApplicationRunner is not null)
+        {
+            var statusCode = ApplicationRunner();
+            if (!HasShutdownStarted) _Exit(statusCode);
+        }
+#endif
     }
 
     /// <summary>
@@ -99,7 +111,11 @@ partial class Lifecycle
         // 运行加载阶段服务
         _StartStateFlow(LifecycleState.Loading, LifecycleState.WindowCreating);
         // 运行窗体
+#if WINDOWS
         CurrentApplication.MainWindow!.Show();
+#else
+        OnWindowShowRequested?.Invoke();
+#endif
     }
 
     /// <summary>
@@ -122,10 +138,22 @@ partial class Lifecycle
 
     private static readonly object _ExitLock = new();
 
+#if WINDOWS
     /// <summary>
     /// WPF 应用程序容器，在 <see cref="LifecycleState.BeforeLoading"/> 阶段为空值
     /// </summary>
     public static Application CurrentApplication { get; set; } = null!;
+#else
+    /// <summary>
+    /// 非 Windows 宿主的应用程序主循环回调。
+    /// </summary>
+    public static Func<int>? ApplicationRunner { get; set; }
+
+    /// <summary>
+    /// 非 Windows 宿主的显示主窗口回调。
+    /// </summary>
+    public static Action? OnWindowShowRequested { get; set; }
+#endif
 
     /// <summary>
     /// 是否正在关闭程序

@@ -236,6 +236,7 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
         }
     }
 
+#if WINDOWS
     // 只用低 I/O 优先级提示，不用 THREAD_MODE_BACKGROUND_BEGIN：后者会降低内存优先级，
     // 预读进缓存的页反而会被最先回收，达不到预热目的。失败（非 NTFS/旧系统）直接忽略。
     private const int FileIoPriorityHintInfo = 12;
@@ -261,6 +262,9 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
         }
         catch (Exception) { /* best-effort */ }
     }
+#else
+    private static void TrySetLowIoPriority(SafeFileHandle handle) { }
+#endif
 
     /// <summary>取消预读，不阻塞等待后台线程。</summary>
     public void Dispose()

@@ -92,7 +92,11 @@ public sealed partial class StartupService
         if (Basics.CommandLineArguments.Length == 0) info.Append(" []");
         else foreach (var x in Basics.CommandLineArguments) info.Append("\n - ").Append(x);
         info.Append("\n系统版本: ").Append(Environment.OSVersion.Version).Append(" (").Append(GetArchitectureName(RuntimeInformation.OSArchitecture)).Append(')');
+#if WINDOWS
         var memory = KernelInterop.GetPhysicalMemoryBytes();
+#else
+        var memory = HardwareInfo.GetPhysicalMemoryBytes();
+#endif
         const int memoryDiv = 1024 * 1024;
         info.Append("\n可用内存: ").Append(memory.Available / memoryDiv).Append('/').Append(memory.Total / memoryDiv).Append(" MiB");
         info.Append("\n管理员身份: ").Append(ProcessInterop.IsAdmin());

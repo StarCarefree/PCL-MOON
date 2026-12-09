@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+#if WINDOWS
 using System.Windows;
 using System.Windows.Media;
 using PCL.Core.App.IoC;
+#endif
 
 namespace PCL.Core.App.Localization;
 
@@ -13,7 +15,9 @@ namespace PCL.Core.App.Localization;
 public static class LocalizationFontService
 {
     private const string PclEnglishFont = "./Resources/#PCL English";
+#if WINDOWS
     private static readonly Uri _ApplicationPackUri = new("pack://application:,,,/");
+#endif
 
     private static readonly IReadOnlyDictionary<string, LocalizationFontProfile> _ExactCultureProfiles =
         new Dictionary<string, LocalizationFontProfile>(StringComparer.OrdinalIgnoreCase)
@@ -41,6 +45,7 @@ public static class LocalizationFontService
             ["en"] = LocalizationFontProfile.English
         };
 
+#if WINDOWS
     /// <summary>
     ///     生成启动器 UI 使用的 FontFamily。
     /// </summary>
@@ -72,12 +77,14 @@ public static class LocalizationFontService
     {
         return new FontFamily(_ApplicationPackUri, string.Join(", ", _GetDefaultFamilyNames(profile)));
     }
+#endif
 
     /// <summary>
     ///     应用启动器 UI 字体。
     /// </summary>
     public static void ApplyLaunchFont(string? customFontName = null, LocalizationLanguage? language = null)
     {
+#if WINDOWS
         var app = Application.Current ?? Lifecycle.CurrentApplication;
 
         var fontFamily = BuildLaunchFontFamily(customFontName, language);
@@ -88,6 +95,7 @@ public static class LocalizationFontService
         }
 
         app.Resources["LaunchFontFamily"] = fontFamily;
+#endif
     }
 
     /// <summary>

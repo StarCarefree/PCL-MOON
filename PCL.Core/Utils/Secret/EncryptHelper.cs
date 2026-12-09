@@ -2,17 +2,28 @@ using PCL.Core.App;
 using PCL.Core.Logging;
 using PCL.Core.Utils.Encryption;
 using PCL.Core.Utils.Exts;
+#if WINDOWS
 using PlainToolkit.CngProtectedData;
+using DataProtectionScope = PlainToolkit.CngProtectedData.DataProtectionScope;
+#endif
 using System;
 using System.Buffers.Binary;
 using System.ComponentModel;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using DataProtectionScope = PlainToolkit.CngProtectedData.DataProtectionScope;
 
 
 namespace PCL.Core.Utils.Secret;
+
+/// <summary>
+/// 平台密钥保护器抽象，用于在各操作系统上安全封装/解封本地主密钥。
+/// </summary>
+public interface IPlatformSecretProtector
+{
+    byte[] Protect(byte[] plaintext);
+    byte[] Unprotect(byte[] protectedData);
+}
 
 public static class EncryptHelper
 {
@@ -63,6 +74,7 @@ public static class EncryptHelper
         }
         else
         {
+#if WINDOWS
             try
             {
 #pragma warning disable CS0612,CS0618 // Type or member is obsolete
@@ -71,6 +83,9 @@ public static class EncryptHelper
                 return Encoding.UTF8.GetString(decryptedData);
             }
             catch (Exception ex) { decryptError = ex; }
+#else
+            decryptError = new NotSupportedException("Legacy Windows encryption format is not supported on this platform");
+#endif
         }
 
         throw new Exception($"Unknown Encryption data, the data may broken", decryptError);
@@ -147,6 +162,42 @@ public static class EncryptHelper
 
     private static readonly object _KeyLock = new();
     private static byte[]? _cachedKey;
+    private static IPlatformSecretProtector _platformProtector = _CreateDefaultProtector();
+
+    /// <summary>
+    /// 当前平台密钥保护器（阶段 3 可替换为 macOS Keychain 等实现）。
+    /// </summary>
+    public static IPlatformSecretProtector PlatformProtector
+    {
+        get { lock (_KeyLock) return _platformProtector; }
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            lock (_KeyLock)
+            {
+                _platformProtector = value;
+                _cachedKey = null;
+            }
+        }
+    }
+
+    internal static void ResetPlatformProtector()
+    {
+        lock (_KeyLock)
+        {
+            _platformProtector = _CreateDefaultProtector();
+            _cachedKey = null;
+        }
+    }
+
+    private static IPlatformSecretProtector _CreateDefaultProtector()
+    {
+#if WINDOWS
+        return new WindowsCngSecretProtector();
+#else
+        return new PosixDerivedSecretProtector();
+#endif
+    }
 
     /// <summary>
     /// 用户密钥。只在成功获取后缓存——失败不会被记住，下次访问会重新尝试。<br/>
@@ -192,6 +243,7 @@ public static class EncryptHelper
         var data = EncryptionData.FromBytes(File.ReadAllBytes(keyFile));
         switch (data.Version)
         {
+#if WINDOWS
             case 2:
                 return CngProtectedData.Unprotect(data.Data, _Key, DataProtectionScope.CurrentUser);
             case 1:
@@ -199,51 +251,62 @@ public static class EncryptHelper
                 if (_TryProtect(legacyKey, out var migrated) && _WriteKeyFile(keyFile, migrated))
                     LogWrapper.Info("Encryption", $"用户密钥已迁移至 version 2（CNG DPAPI）：{keyFile}");
                 return legacyKey;
+#endif
+            case 3:
+                return PlatformProtector.Unprotect(data.Data);
             default:
                 throw new NotSupportedException($"Unsupported key version: {data.Version}");
         }
     }
 
-    /// <summary>生成并落盘一把新密钥。本机 DPAPI 不可用时抛出（不伪造密钥，避免每次启动换钥匙）。</summary>
+    /// <summary>生成并落盘一把新密钥。保护器不可用时抛出（不伪造密钥，避免每次启动换钥匙）。</summary>
     private static byte[] _CreateKey(string keyFile)
     {
         var key = new byte[32];
         RandomNumberGenerator.Fill(key);
         if (!_TryProtect(key, out var storeData))
-            throw new InvalidOperationException("本机 DPAPI 不可用，无法创建用户密钥");
+            throw new InvalidOperationException("本机密钥保护器不可用，无法创建用户密钥");
         _QuarantineBrokenKeyFile(keyFile); // 已确认能重建，才动原文件
         if (!_WriteKeyFile(keyFile, storeData))
             LogWrapper.Error("Encryption", $"用户密钥写入失败，本次运行仅使用内存密钥：{keyFile}");
         else
-            LogWrapper.Warn("Encryption", "用户密钥已重建（version 2）。旧密钥保护的数据无法恢复，需要重新登录。");
+            LogWrapper.Warn("Encryption", "用户密钥已重建。旧密钥保护的数据无法恢复，需要重新登录。");
         return key;
     }
 
     /// <summary>
-    /// 用 CNG DPAPI 保护密钥，并确认这份密文能读回原密钥后，才序列化为可落盘的字节。<br/>
-    /// 读不回说明本机 DPAPI 不可用或该 provider 不接受当前参数——此时宁可失败也不落盘，
-    /// 否则下次启动照样解不开，会退化成「每次启动换一把钥匙」。
+    /// 使用当前 <see cref="PlatformProtector"/> 保护密钥并做往返自检后序列化。
     /// </summary>
     private static bool _TryProtect(byte[] rawKey, out byte[] storeData)
     {
         try
         {
-            var blob = CngProtectedData.Protect(rawKey, _Key, DataProtectionScope.CurrentUser);
-            var roundTrip = CngProtectedData.Unprotect(blob, _Key, DataProtectionScope.CurrentUser);
-            storeData = EncryptionData.ToBytes(new EncryptionData { Version = 2, Data = blob });
+            var protector = PlatformProtector;
+            var blob = protector.Protect(rawKey);
+            var roundTrip = protector.Unprotect(blob);
+            var version =
+#if WINDOWS
+                protector is WindowsCngSecretProtector ? 2u : 3u;
+#else
+                3u;
+#endif
+            storeData = EncryptionData.ToBytes(new EncryptionData { Version = version, Data = blob });
             return rawKey.AsSpan().SequenceEqual(roundTrip);
         }
         catch (Exception ex)
         {
-            LogWrapper.Warn(ex, "Encryption", "CNG DPAPI 自检失败，本机可能无法保存用户密钥");
+            LogWrapper.Warn(ex, "Encryption", "平台密钥保护器自检失败，本机可能无法保存用户密钥");
             storeData = [];
             return false;
         }
     }
 
-    /// <summary>原子写入密钥文件（同目录临时文件 + 覆盖式移动）。</summary>
+    /// <summary>原子写入密钥文件（同目录临时文件 + 0600 权限 + 覆盖式移动）。</summary>
     private static bool _WriteKeyFile(string keyFile, byte[] storeData)
     {
+        var parentDir = Path.GetDirectoryName(keyFile);
+        if (!string.IsNullOrEmpty(parentDir))
+            Directory.CreateDirectory(parentDir);
         var tmpFile = $"{keyFile}.tmp{RandomUtils.NextInt(10000, 99999)}";
         try
         {
@@ -252,6 +315,8 @@ public static class EncryptHelper
                 fs.Write(storeData);
                 fs.Flush(true);
             }
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(tmpFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             File.Move(tmpFile, keyFile, true);
             return true;
         }
@@ -262,6 +327,64 @@ public static class EncryptHelper
             return false;
         }
     }
+
+#if WINDOWS
+    private sealed class WindowsCngSecretProtector : IPlatformSecretProtector
+    {
+        public byte[] Protect(byte[] plaintext) =>
+            CngProtectedData.Protect(plaintext, _Key, DataProtectionScope.CurrentUser);
+
+        public byte[] Unprotect(byte[] protectedData) =>
+            CngProtectedData.Unprotect(protectedData, _Key, DataProtectionScope.CurrentUser);
+    }
+#else
+    private sealed class PosixDerivedSecretProtector : IPlatformSecretProtector
+    {
+        private const int NonceSize = 12;
+        private const int TagSize = 16;
+
+        public byte[] Protect(byte[] plaintext)
+        {
+            var key = _DeriveMachineUserKey();
+            var nonce = RandomNumberGenerator.GetBytes(NonceSize);
+            var cipher = new byte[plaintext.Length];
+            var tag = new byte[TagSize];
+            using var aes = new AesGcm(key, TagSize);
+            aes.Encrypt(nonce, plaintext, cipher, tag, _Key);
+
+            var output = new byte[NonceSize + TagSize + cipher.Length];
+            nonce.CopyTo(output, 0);
+            tag.CopyTo(output, NonceSize);
+            cipher.CopyTo(output, NonceSize + TagSize);
+            return output;
+        }
+
+        public byte[] Unprotect(byte[] protectedData)
+        {
+            if (protectedData.Length < NonceSize + TagSize)
+                throw new CryptographicException("Protected key payload is too short");
+
+            var key = _DeriveMachineUserKey();
+            var span = protectedData.AsSpan();
+            var nonce = span[..NonceSize];
+            var tag = span.Slice(NonceSize, TagSize);
+            var cipher = span[(NonceSize + TagSize)..];
+            var plaintext = new byte[cipher.Length];
+            using var aes = new AesGcm(key, TagSize);
+            aes.Decrypt(nonce, cipher, tag, plaintext, _Key);
+            return plaintext;
+        }
+
+        private static byte[] _DeriveMachineUserKey()
+        {
+            var profileDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var material = $"{Environment.UserName}|{profileDir}|{Environment.MachineName}|{Convert.ToHexString(Identify.RawId)}";
+            var ikm = Encoding.UTF8.GetBytes(material);
+            var salt = "PCL-MOON|PosixSecretProtector|v1"u8.ToArray();
+            return HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, 32, salt, _Key);
+        }
+    }
+#endif
 
     /// <summary>把无法解密的密钥文件改名留存，便于取证。</summary>
     private static void _QuarantineBrokenKeyFile(string keyFile)

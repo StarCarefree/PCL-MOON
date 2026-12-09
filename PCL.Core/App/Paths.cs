@@ -61,21 +61,98 @@ public static class Paths
         return Path.Combine(folderPath, relative);
     }
 
+    internal readonly record struct PlatformPaths(
+        string Data,
+        string SharedData,
+        string SharedLocalData,
+        string Temp,
+        string OldSharedData);
+
+    internal static PlatformPaths ResolveDefaultPaths(
+        string osName,
+        string homeDir,
+        string executableDir,
+        string tempDir,
+        string appDataDir,
+        string localAppDataDir,
+        bool isDebug,
+        string? xdgDataHome = null,
+        string? xdgCacheHome = null)
+    {
+        if (string.Equals(osName, "windows", StringComparison.OrdinalIgnoreCase))
+        {
+            var winName = isDebug ? "PCLCE_Debug" : "PCLCE";
+            var winOldName = isDebug ? ".PCLCEDebug" : ".PCLCE";
+            return new PlatformPaths(
+                Path.Combine(executableDir, "PCL"),
+                Path.Combine(appDataDir, winName),
+                Path.Combine(localAppDataDir, winName),
+                Path.Combine(tempDir, winName),
+                Path.Combine(appDataDir, winOldName));
+        }
+
+        var moonName = isDebug ? "PCL-MOON_Debug" : "PCL-MOON";
+        var moonOldName = isDebug ? ".PCL-MOONDebug" : ".PCL-MOON";
+
+        if (string.Equals(osName, "osx", StringComparison.OrdinalIgnoreCase))
+        {
+            // macOS 应用程序包内只读且受签名保护，绝不向 ExecutableDirectory/PCL 写入数据
+            var appSupport = Path.Combine(homeDir, "Library", "Application Support");
+            var caches = Path.Combine(homeDir, "Library", "Caches");
+            return new PlatformPaths(
+                Path.Combine(appSupport, moonName),
+                Path.Combine(appSupport, moonName),
+                Path.Combine(caches, "PCL-MOON"),
+                Path.Combine(tempDir, moonName),
+                Path.Combine(appSupport, moonOldName));
+        }
+
+        var dataRoot = string.IsNullOrWhiteSpace(xdgDataHome)
+            ? Path.Combine(homeDir, ".local", "share")
+            : xdgDataHome;
+        var cacheRoot = string.IsNullOrWhiteSpace(xdgCacheHome)
+            ? Path.Combine(homeDir, ".cache")
+            : xdgCacheHome;
+        return new PlatformPaths(
+            Path.Combine(dataRoot, moonName),
+            Path.Combine(dataRoot, moonName),
+            Path.Combine(cacheRoot, moonName),
+            Path.Combine(tempDir, moonName),
+            Path.Combine(dataRoot, moonOldName));
+    }
+
     static Paths()
     {
 #if DEBUG
-        const string name = "PCLCE_Debug";
-        const string oldName = ".PCLCEDebug";
+        const bool isDebug = true;
 #else
-        const string name = "PCLCE";
-        const string oldName = ".PCLCE";
+        const bool isDebug = false;
 #endif
-        // fill paths
-        _data = Path.Combine(DefaultDirectory, "PCL");
-        _sharedData = GetSpecialPath(Special.ApplicationData, name);
-        _sharedLocalData = GetSpecialPath(Special.LocalApplicationData, name);
-        _temp = Path.Combine(Path.GetTempPath(), name);
-        OldSharedData = GetSpecialPath(Special.ApplicationData, oldName);
+        var homeDir = Environment.GetFolderPath(Special.UserProfile);
+        if (string.IsNullOrWhiteSpace(homeDir))
+            homeDir = Environment.GetEnvironmentVariable("HOME") ?? Path.GetTempPath();
+        var osName = OperatingSystem.IsWindows()
+            ? "windows"
+            : OperatingSystem.IsMacOS()
+                ? "osx"
+                : "linux";
+
+        var resolved = ResolveDefaultPaths(
+            osName,
+            homeDir,
+            DefaultDirectory,
+            Path.GetTempPath(),
+            Environment.GetFolderPath(Special.ApplicationData),
+            Environment.GetFolderPath(Special.LocalApplicationData),
+            isDebug,
+            Environment.GetEnvironmentVariable("XDG_DATA_HOME"),
+            Environment.GetEnvironmentVariable("XDG_CACHE_HOME"));
+
+        _data = resolved.Data;
+        _sharedData = resolved.SharedData;
+        _sharedLocalData = resolved.SharedLocalData;
+        _temp = resolved.Temp;
+        OldSharedData = resolved.OldSharedData;
 #if DEBUG
         // read environment variables
         EnvironmentInterop.ReadVariable("PCL_PATH", ref _data);

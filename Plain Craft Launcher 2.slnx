@@ -14,4 +14,5 @@
     <Build Solution="*|*" Project="false" />
     </Project>
     <Project Path="Plain Craft Launcher 2\Plain Craft Launcher 2.csproj" Type="C#" />
+  <Project Path="PCL.Core.CrossPlatform.Test\PCL.Core.CrossPlatform.Test.csproj" Type="C#" />
 </Solution>

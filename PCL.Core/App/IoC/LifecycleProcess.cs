@@ -14,6 +14,7 @@ partial class Lifecycle
 
     private static void _KillCurrentProcess()
     {
+#if WINDOWS
         var psi = new ProcessStartInfo
         {
             FileName = "taskkill.exe",
@@ -22,5 +23,8 @@ partial class Lifecycle
             CreateNoWindow = true
         };
         Process.Start(psi);
+#else
+        Basics.CurrentProcess.Kill(entireProcessTree: true);
+#endif
     }
 }

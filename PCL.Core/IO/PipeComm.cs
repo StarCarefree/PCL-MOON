@@ -56,6 +56,7 @@ public static class PipeComm
                     var clientProcessId = 0;
                     try
                     {
+#if WINDOWS
                         var pid = KernelInterop.GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle());
                         clientProcessId = (int)pid;
                         if (allowedProcessId is not null)
@@ -70,6 +71,7 @@ public static class PipeComm
                             }
                         }
                         clientProcess = Process.GetProcessById(clientProcessId);
+#endif
                     }
                     catch (Exception)
                     {

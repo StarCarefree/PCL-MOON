@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
+#if WINDOWS
 using Microsoft.Win32;
+#endif
 
 namespace PCL.Core.Minecraft.Launcher;
 
@@ -118,6 +120,7 @@ public static class QuarkClientLaunch
 
     private static string? RegistryCommand()
     {
+#if WINDOWS
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(@"Software\Classes\quark\shell\open\command");
@@ -125,5 +128,8 @@ public static class QuarkClientLaunch
         }
         catch (System.Security.SecurityException) { return null; }
         catch (IOException) { return null; }
+#else
+        return null;
+#endif
     }
 }

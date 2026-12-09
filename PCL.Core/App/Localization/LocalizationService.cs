@@ -3,7 +3,13 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+#if WINDOWS
 using System.Windows;
+#else
+using System.Collections.Concurrent;
+using System.IO;
+using System.Xml.Linq;
+#endif
 using PCL.Core.App.Configuration;
 using PCL.Core.App.IoC;
 
@@ -39,8 +45,17 @@ public sealed partial class LocalizationService
         "zh-CN",
         LocalizationFontProfile.SimplifiedChinese);
 
+#if WINDOWS
     private static ResourceDictionary? _baseLanguageDictionary;
     private static ResourceDictionary? _currentLanguageDictionary;
+#else
+    private static readonly object _DictionaryLock = new();
+    private static readonly XNamespace _XamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
+    private static readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> _LanguageCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static IReadOnlyDictionary<string, string>? _baseLanguageDictionary;
+    private static IReadOnlyDictionary<string, string>? _currentLanguageDictionary;
+#endif
     private static CultureInfo _systemFormatCulture = CultureInfo.CurrentCulture;
     private static CultureInfo _systemUiCulture = CultureInfo.CurrentUICulture;
 
@@ -242,6 +257,7 @@ public sealed partial class LocalizationService
 
     private static void _ApplyLanguageResources(string languageCode, CultureInfo uiCulture, CultureInfo formatCulture)
     {
+#if WINDOWS
         var app = Application.Current ?? Lifecycle.CurrentApplication;
 
         if (!app.Dispatcher.CheckAccess())
@@ -255,8 +271,18 @@ public sealed partial class LocalizationService
         }
 
         _ApplyLanguageResourcesCore(app, languageCode);
+#else
+        lock (_DictionaryLock)
+        {
+            _baseLanguageDictionary ??= _LoadLanguageDictionary(DefaultLanguageCode);
+            _currentLanguageDictionary = string.Equals(languageCode, DefaultLanguageCode, StringComparison.OrdinalIgnoreCase)
+                ? null
+                : _LoadLanguageDictionary(languageCode);
+        }
+#endif
     }
 
+#if WINDOWS
     private static void _ApplyLanguageResourcesCore(Application app, string languageCode)
     {
         var dictionaries = app.Resources.MergedDictionaries;
@@ -285,6 +311,55 @@ public sealed partial class LocalizationService
             Source = new Uri($"{AssemblyResourcePrefix}{languageCode}.xaml", UriKind.Relative)
         };
     }
+#else
+    internal static string? TryGetString(string key)
+    {
+        IReadOnlyDictionary<string, string>? current;
+        IReadOnlyDictionary<string, string> baseDict;
+        lock (_DictionaryLock)
+        {
+            _baseLanguageDictionary ??= _LoadLanguageDictionary(DefaultLanguageCode);
+            current = _currentLanguageDictionary;
+            baseDict = _baseLanguageDictionary;
+        }
+
+        if (current is not null && current.TryGetValue(key, out var localized))
+            return localized;
+        return baseDict.GetValueOrDefault(key);
+    }
+
+    private static IReadOnlyDictionary<string, string> _LoadLanguageDictionary(string languageCode)
+    {
+        return _LanguageCache.GetOrAdd(languageCode, static code =>
+        {
+            var assembly = typeof(LocalizationService).Assembly;
+            var expectedName = $"PCL.Core.App.Localization.Languages.{code}.xaml";
+            using var stream = assembly.GetManifestResourceStream(expectedName) ?? _OpenFallbackLanguageStream(assembly, code);
+            if (stream is null) return new Dictionary<string, string>(StringComparer.Ordinal);
+
+            var document = XDocument.Load(stream);
+            var dict = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (document.Root is null) return dict;
+
+            var keyAttrName = _XamlNamespace + "Key";
+            foreach (var element in document.Root.Elements())
+            {
+                var key = element.Attribute(keyAttrName)?.Value;
+                if (!string.IsNullOrEmpty(key))
+                    dict[key] = element.Value;
+            }
+            return dict;
+        });
+    }
+
+    private static Stream? _OpenFallbackLanguageStream(System.Reflection.Assembly assembly, string languageCode)
+    {
+        var suffix = $".Languages.{languageCode}.xaml";
+        var matched = assembly.GetManifestResourceNames()
+            .FirstOrDefault(name => name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+        return matched is null ? null : assembly.GetManifestResourceStream(matched);
+    }
+#endif
 
     private static string _NormalizeConfigValue(string? value)
     {

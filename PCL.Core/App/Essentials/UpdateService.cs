@@ -46,7 +46,9 @@ public sealed class UpdateService : GeneralService
         try
         {
             Context.Info("开始更新");
-            Lifecycle.PendingLogDirectory = Path.Combine(Basics.ExecutableDirectory, "Log");
+            Lifecycle.PendingLogDirectory = OperatingSystem.IsWindows()
+                ? Path.Combine(Basics.ExecutableDirectory, "Log")
+                : Path.Combine(Paths.Data, "Log");
             Lifecycle.PendingLogFileName = "LastPending_Update.log";
 
             var oldProcessId = args[1].Convert<int>();

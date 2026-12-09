@@ -6,7 +6,9 @@ using System.IO;
 using System.IO.Pipes;
 using System.Text;
 using System.Threading.Tasks;
+#if WINDOWS
 using System.Windows;
+#endif
 using PCL.Core.App.IoC;
 using PCL.Core.IO;
 
@@ -76,6 +78,10 @@ public sealed partial class RpcService
     }
 
     public const string PipePrefix = "PCLCE_RPC";
+
+#if !WINDOWS
+    public static Action? OnActivateRequested { get; set; }
+#endif
     
     private static readonly string _EchoPipeName = $"{PipePrefix}@{Basics.CurrentProcess.Id}";
     private static readonly string[] _RequestTypeArray = ["GET", "SET", "REQ"];
@@ -130,6 +136,7 @@ public sealed partial class RpcService
 
             void ActivateMainWindow()
             {
+#if WINDOWS
                 var app = Lifecycle.CurrentApplication;
                 app.Dispatcher.BeginInvoke(() =>
                 {
@@ -142,6 +149,9 @@ public sealed partial class RpcService
                     }
                     window.Activate();
                 });
+#else
+                OnActivateRequested?.Invoke();
+#endif
             }
         })
     };

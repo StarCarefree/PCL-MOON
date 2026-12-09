@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+#if WINDOWS
 using System.Windows;
+#endif
 using Humanizer;
 using PCL.Core.App.IoC;
 using PCL.Core.IO;
@@ -33,7 +35,8 @@ public static class Lang
 {
     private static readonly HashSet<string> _UnrestrictedTimeZones = new(StringComparer.OrdinalIgnoreCase)
     {
-        "China Standard Time"
+        "China Standard Time",
+        "Asia/Shanghai"
     };
 
     private static readonly HashSet<string> _UnrestrictedCultures = new(StringComparer.OrdinalIgnoreCase)
@@ -91,8 +94,12 @@ public static class Lang
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
+#if WINDOWS
         if (Application.Current?.TryFindResource(key) is string text) return text;
         if (_LifecycleSafeFindResource(key) is string fallbackText) return fallbackText;
+#else
+        if (LocalizationService.TryGetString(key) is { } text) return text;
+#endif
 
 #if DEBUG
         return $"!{key}!";
@@ -272,6 +279,7 @@ public static class Lang
                cultureName is "ja-JP" or "ko-KR" or "lzh";
     }
 
+#if WINDOWS
     private static object? _LifecycleSafeFindResource(string key)
     {
         try
@@ -287,4 +295,5 @@ public static class Lang
             return null;
         }
     }
+#endif
 }

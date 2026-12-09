@@ -596,7 +596,13 @@ public static class QuarkOpenSessionFile
         try
         {
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
-            var json = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
+            var protectedBytes = File.ReadAllBytes(path);
+            var json =
+#if WINDOWS
+                ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
+#else
+                PCL.Core.Utils.Secret.EncryptHelper.PlatformProtector.Unprotect(protectedBytes);
+#endif
             var stored = JsonSerializer.Deserialize<Stored>(json);
             if (stored is null || stored.AccessToken.Length == 0 || stored.RefreshToken.Length == 0) return null;
             return new QuarkOpenSession(stored.AccessToken, stored.RefreshToken, stored.DeviceId, stored.AccessExpiresAt, stored.RefreshExpiresAt);
@@ -610,20 +616,28 @@ public static class QuarkOpenSessionFile
     public static void Save(string path, QuarkOpenSession session)
     {
         if (session is null || !session.HasRefreshableToken) throw new QuarkOpenException("没有可保存的夸克授权。");
-        var protectedBytes = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(new Stored
+        var rawJson = JsonSerializer.SerializeToUtf8Bytes(new Stored
         {
             AccessToken = session.AccessToken,
             RefreshToken = session.RefreshToken,
             DeviceId = session.DeviceId,
             AccessExpiresAt = session.AccessExpiresAt,
             RefreshExpiresAt = session.RefreshExpiresAt
-        }), null, DataProtectionScope.CurrentUser);
+        });
+        var protectedBytes =
+#if WINDOWS
+            ProtectedData.Protect(rawJson, null, DataProtectionScope.CurrentUser);
+#else
+            PCL.Core.Utils.Secret.EncryptHelper.PlatformProtector.Protect(rawJson);
+#endif
         var directory = Path.GetDirectoryName(path) ?? throw new QuarkOpenException("无法保存夸克授权。");
         Directory.CreateDirectory(directory);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             File.WriteAllBytes(temp, protectedBytes);
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             File.Move(temp, path, true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }

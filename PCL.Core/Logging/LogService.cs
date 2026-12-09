@@ -2,12 +2,14 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+#if WINDOWS
 using System.Windows;
+using PCL.Core.UI;
+#endif
 using PCL.Core.App;
 using PCL.Core.App.Essentials;
 using PCL.Core.App.IoC;
 using PCL.Core.App.Localization;
-using PCL.Core.UI;
 
 namespace PCL.Core.Logging;
 
@@ -34,7 +36,7 @@ public class LogService : ILifecycleLogService
     public Task StartAsync()
     {
         Context.Trace("正在初始化 Logger 实例");
-        var config = new LoggerConfiguration(Path.Combine(Basics.ExecutableDirectory, "PCL", "Log"));
+        var config = new LoggerConfiguration(Path.Combine(Paths.Data, "Log"));
         _logger = new Logger(config);
         Context.Trace("正在注册日志事件");
         LogWrapper.OnLog += _OnWrapperLog;
@@ -71,6 +73,7 @@ public class LogService : ILifecycleLogService
 #endif
         Logger.Log(formatted);
 
+#if WINDOWS
         switch (actionLevel)
         {
             case <= ActionLevel.NormalLog:
@@ -119,6 +122,10 @@ public class LogService : ILifecycleLogService
                 break;
             }
         }
+#else
+        if (actionLevel == ActionLevel.MsgBoxFatal)
+            Console.Error.WriteLine($"[FATAL] {_ComposeUserError(plain, ex)}");
+#endif
     }
 
 

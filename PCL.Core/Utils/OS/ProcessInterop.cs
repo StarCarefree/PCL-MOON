@@ -1,21 +1,38 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+#if WINDOWS
 using System.Management;
 using System.Security;
 using System.Security.Principal;
 using Microsoft.Win32;
+#else
+using System.Runtime.InteropServices;
+#endif
 using PCL.Core.Logging;
 
 namespace PCL.Core.Utils.OS;
 
-public class ProcessInterop {
+public partial class ProcessInterop {
+#if !WINDOWS
+    [LibraryImport("libc")]
+    private static partial uint geteuid();
+#endif
+
     /// <summary>
     /// 检查当前程序是否以管理员权限运行。
     /// </summary>
     /// <returns>如果当前用户具有管理员权限，则返回 true；否则返回 false。</returns>
-    public static bool IsAdmin() =>
-        new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+    public static bool IsAdmin()
+    {
+#if WINDOWS
+        return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+#else
+        if (OperatingSystem.IsWindows()) return false;
+        try { return geteuid() == 0; }
+        catch { return false; }
+#endif
+    }
 
     /// <summary>
     /// 获取指定进程 ID 的命令行参数。
@@ -23,9 +40,39 @@ public class ProcessInterop {
     /// <param name="processId">进程 ID</param>
     /// <returns>命令行参数文本</returns>
     public static string? GetCommandLine(int processId) {
+#if WINDOWS
         var query = $"SELECT CommandLine FROM Win32_Process WHERE ProcessId = {processId}";
         using var searcher = new ManagementObjectSearcher(query);
         return searcher.Get().GetEnumerator().Current["CommandLine"].ToString();
+#else
+        try
+        {
+            if (OperatingSystem.IsLinux())
+            {
+                var cmdlinePath = $"/proc/{processId}/cmdline";
+                if (!File.Exists(cmdlinePath)) return null;
+                var raw = File.ReadAllText(cmdlinePath);
+                return raw.Replace('\0', ' ').Trim();
+            }
+            if (OperatingSystem.IsMacOS())
+            {
+                using var proc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "ps",
+                    Arguments = $"-p {processId} -o args=",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true
+                });
+                if (proc is null) return null;
+                var output = proc.StandardOutput.ReadToEnd().Trim();
+                proc.WaitForExit(1500);
+                return string.IsNullOrEmpty(output) ? null : output;
+            }
+        }
+        catch { /* Ignore */ }
+        return null;
+#endif
     }
 
     /// <summary>
@@ -38,7 +85,7 @@ public class ProcessInterop {
     public static Process? Start(string path, string? arguments = null, bool runAsAdmin = false) {
         var psi = new ProcessStartInfo(path);
         if (arguments is not null) psi.Arguments = arguments;
-        if (runAsAdmin)
+        if (runAsAdmin && OperatingSystem.IsWindows())
         {
             psi.UseShellExecute = true;
             psi.Verb = "runas";
@@ -77,8 +124,12 @@ public class ProcessInterop {
     /// <param name="force">指定是否强制结束，若为 <c>true</c> 将通过带 <c>/F</c> 参数的 <c>TASKKILL.EXE</c> 结束进程</param>
     /// <returns>进程返回值，若等待超时将返回 <see cref="int.MinValue"/></returns>
     public static int Kill(Process process, int timeout = 3000, bool force = false) {
+#if WINDOWS
         if (force) Process.Start(new ProcessStartInfo("TASKKILL.EXE", $"/PID {process.Id} /F") { UseShellExecute = false });
         else process.Kill();
+#else
+        process.Kill(entireProcessTree: force);
+#endif
         if (timeout == -1) process.WaitForExit();
         else if (timeout != 0) process.WaitForExit(timeout);
         return process.HasExited ? process.ExitCode : int.MinValue;
@@ -109,6 +160,7 @@ public class ProcessInterop {
             throw new ArgumentException($"无效的可执行文件路径: {executable}", nameof(executable), ex);
         }
 
+#if WINDOWS
         const string gpuPreferenceRegKey = @"Software\Microsoft\DirectX\UserGpuPreferences";
         const string gpuPreferenceRegValueHigh = "GpuPreference=2;";
         const string gpuPreferenceRegValueDefault = "GpuPreference=0;";
@@ -140,7 +192,12 @@ public class ProcessInterop {
             LogWrapper.Error(ex, "System", errorMsg);
             throw new InvalidOperationException(errorMsg, ex);
         }
+#else
+        LogWrapper.Debug("System", $"非 Windows 平台不支持通过注册表设置 GPU 偏好 ({executable}, highPerf={wantHighPerformance})");
+#endif
     }
+
+#if WINDOWS
 
     /// <summary>
     /// 获取当前程序的GPU偏好设置
@@ -200,6 +257,7 @@ public class ProcessInterop {
             writeKey?.Dispose();
         }
     }
+#endif
 }
 
 public enum ProcessExitCode {

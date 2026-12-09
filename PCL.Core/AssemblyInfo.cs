@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+#if WINDOWS
 using System.Windows.Markup;
 
 [assembly: XmlnsDefinition("https://ce.pclc.cc/core/ui/animation", "PCL.Core.UI.Animation")]
@@ -8,6 +9,8 @@ using System.Windows.Markup;
 
 [assembly:XmlnsDefinition("https://ce.pclc.cc/core/utils/validate", "PCL.Core.Utils.Validate")]
 [assembly:XmlnsPrefix("https://ce.pclc.cc/core/utils/validate", "val")]
+#endif
 
 [assembly: DisableRuntimeMarshalling]
 [assembly: InternalsVisibleTo("PCL.Core.Test")]
+[assembly: InternalsVisibleTo("PCL.Core.CrossPlatform.Test")]
