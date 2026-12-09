@@ -1,0 +1,134 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:PCL.Mac.ViewModels"
+        xmlns:views="clr-namespace:PCL.Mac.Views"
+        xmlns:loc="clr-namespace:PCL.Mac.Localization"
+        xmlns:models="clr-namespace:PCL.Mac.Models"
+        x:Class="PCL.Mac.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="{Binding AppTitle}"
+        Width="1120" Height="700"
+        MinWidth="920" MinHeight="580"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Starlight.Background}">
+  <Window.DataTemplates>
+    <DataTemplate DataType="vm:LaunchPageViewModel">
+      <views:LaunchView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:InstancesPageViewModel">
+      <views:InstancesView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:DownloadPageViewModel">
+      <views:DownloadView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:LogsPageViewModel">
+      <views:LogsView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:SettingsPageViewModel">
+      <views:SettingsView />
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Grid ColumnDefinitions="228,*">
+    <!-- Left Sidebar -->
+    <Border Grid.Column="0"
+            Background="{StaticResource Starlight.Sidebar}"
+            BorderBrush="{StaticResource Starlight.Line}"
+            BorderThickness="0,0,1,0">
+      <Grid RowDefinitions="Auto,*,Auto" Margin="14,18,14,16">
+        <!-- Brand Header -->
+        <StackPanel Grid.Row="0" Spacing="10" Margin="4,0,4,20">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Border Width="34" Height="34" CornerRadius="9" Background="#292721" BorderBrush="#FFB942" BorderThickness="1.2">
+              <TextBlock Text="★" FontSize="17" Foreground="#FFB942"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="{Binding AppTitle}" FontSize="16" FontWeight="Bold" Foreground="#ECEDEF" />
+              <TextBlock Text="{Binding AppVersionText}" FontSize="11" Foreground="#9299A3" />
+            </StackPanel>
+          </StackPanel>
+          <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=AppSubtitle}"
+                     FontSize="11" Foreground="#6D7480" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- Navigation Items -->
+        <StackPanel Grid.Row="1" Spacing="4">
+          <Grid>
+            <Button Classes="nav" Classes.active="{Binding IsLaunchSelected}"
+                    Command="{Binding NavigateToCommand}" CommandParameter="{x:Static models:NavPage.Launch}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="▶" FontSize="12" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=NavLaunch}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Border Width="3" Height="22" CornerRadius="1.5" Background="#FFB942" HorizontalAlignment="Left"
+                    IsVisible="{Binding IsLaunchSelected}" />
+          </Grid>
+
+          <Grid>
+            <Button Classes="nav" Classes.active="{Binding IsInstancesSelected}"
+                    Command="{Binding NavigateToCommand}" CommandParameter="{x:Static models:NavPage.Instances}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="◫" FontSize="13" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=NavInstances}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Border Width="3" Height="22" CornerRadius="1.5" Background="#FFB942" HorizontalAlignment="Left"
+                    IsVisible="{Binding IsInstancesSelected}" />
+          </Grid>
+
+          <Grid>
+            <Button Classes="nav" Classes.active="{Binding IsDownloadSelected}"
+                    Command="{Binding NavigateToCommand}" CommandParameter="{x:Static models:NavPage.Download}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="↓" FontSize="13" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=NavDownload}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Border Width="3" Height="22" CornerRadius="1.5" Background="#FFB942" HorizontalAlignment="Left"
+                    IsVisible="{Binding IsDownloadSelected}" />
+          </Grid>
+
+          <Grid>
+            <Button Classes="nav" Classes.active="{Binding IsLogsSelected}"
+                    Command="{Binding NavigateToCommand}" CommandParameter="{x:Static models:NavPage.Logs}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="≡" FontSize="14" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=NavLogs}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Border Width="3" Height="22" CornerRadius="1.5" Background="#FFB942" HorizontalAlignment="Left"
+                    IsVisible="{Binding IsLogsSelected}" />
+          </Grid>
+
+          <Grid>
+            <Button Classes="nav" Classes.active="{Binding IsSettingsSelected}"
+                    Command="{Binding NavigateToCommand}" CommandParameter="{x:Static models:NavPage.Settings}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="⚙" FontSize="13" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=NavSettings}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Border Width="3" Height="22" CornerRadius="1.5" Background="#FFB942" HorizontalAlignment="Left"
+                    IsVisible="{Binding IsSettingsSelected}" />
+          </Grid>
+        </StackPanel>
+
+        <!-- Platform Pill -->
+        <Border Grid.Row="2" Classes="pill" HorizontalAlignment="Stretch" Padding="10,7">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Target" FontSize="11" Foreground="#9299A3" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding PlatformBadge}" FontSize="11" FontWeight="SemiBold"
+                       Foreground="#FFB942" VerticalAlignment="Center" />
+          </Grid>
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- Main Content Area -->
+    <Border Grid.Column="1" Background="{StaticResource Starlight.Background}" Padding="24,20">
+      <ContentControl Content="{Binding CurrentPageViewModel}" />
+    </Border>
+  </Grid>
+</Window>

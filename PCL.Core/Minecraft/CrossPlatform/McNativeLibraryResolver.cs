@@ -108,7 +108,7 @@ public static class McNativeLibraryResolver
 
             if (artifactObj is not null || nativesObj is null)
             {
-                var entry = BuildArtifactEntry(name, artifactObj, rootUrl, isLocal, librariesDirectory, target);
+                var entry = BuildArtifactEntry(name, artifactObj, rootUrl, isLocal, excludes, librariesDirectory, target);
                 if (entry is not null)
                     Upsert(deduplicated, order, entry);
             }
@@ -132,6 +132,7 @@ public static class McNativeLibraryResolver
         JsonObject? artifactObj,
         string? rootUrl,
         bool isLocal,
+        IReadOnlyList<string>? excludes,
         string librariesDirectory,
         McPlatformTarget target)
     {
@@ -162,7 +163,7 @@ public static class McNativeLibraryResolver
             Size: TryGetInt64(artifactObj?["size"]),
             IsNative: isNative,
             IsLocal: isLocal,
-            ExtractExcludes: null,
+            ExtractExcludes: isNative ? excludes : null,
             Classifier: classifier);
     }
 

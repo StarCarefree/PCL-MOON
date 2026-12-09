@@ -19,7 +19,8 @@ namespace PCL.Core.Minecraft;
 public class JavaManager
 {
     private const string ModuleName = "JavaManager";
-    private readonly Dictionary<string, JavaEntry> _javaEntrys = new();
+    private readonly Dictionary<string, JavaEntry> _javaEntrys =
+        new(OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
 
     private readonly IJavaParser _parser;
     private readonly IJavaScanner[] _scanners;
@@ -43,7 +44,7 @@ public class JavaManager
             var items = _javaEntrys
                 .Select(x => new JavaStorageItem()
                 {
-                    Path = x.Value.Installation.JavaExePath,
+                    Path = GetJavaExecutablePath(x.Value.Installation),
                     IsEnable = x.Value.IsEnabled,
                     Source = x.Value.Source
                 })
@@ -85,14 +86,15 @@ public class JavaManager
             {
                 foreach(var item in itemsAdded)
                 {
-                    if (_javaEntrys.TryGetValue(item.Installation.JavaExePath, out var existingRecord))
+                    var key = _NormalizePath(GetJavaExecutablePath(item.Installation));
+                    if (_javaEntrys.TryGetValue(key, out var existingRecord))
                     {
                         existingRecord.IsEnabled = item.IsEnabled;
                         existingRecord.Source = item.Source;
                     }
                     else
                     {
-                        _javaEntrys.Add(item.Installation.JavaExePath, item);
+                        _javaEntrys.Add(key, item);
                     }
                 }
             }
@@ -132,7 +134,8 @@ public class JavaManager
 
     private void _ScanInternal()
     {
-        var pathSet = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var pathSet = new ConcurrentDictionary<string, bool>(
+            OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
 
         Parallel.ForEach(_scanners, scanner =>
         {
@@ -152,7 +155,7 @@ public class JavaManager
             .Select(inst => new JavaEntry
             {
                 Installation = inst!,
-                IsEnabled = _javaEntrys.TryGetValue(_NormalizePath(inst!.JavaExePath), out var existingJava)
+                IsEnabled = _javaEntrys.TryGetValue(_NormalizePath(GetJavaExecutablePath(inst!)), out var existingJava)
                     ? existingJava.IsEnabled
                     : _ShouldEnableByDefault(inst!),
                 Source = JavaSource.AutoScanned
@@ -163,16 +166,44 @@ public class JavaManager
         {
             foreach(var entry in scannedEntries)
             {
-                _javaEntrys[entry.Installation.JavaExePath] = entry;
+                _javaEntrys[_NormalizePath(GetJavaExecutablePath(entry.Installation))] = entry;
             }
         }
     }
 
-    private static bool _ShouldEnableByDefault(JavaInstallation inst)
+    internal string GetJavaExecutablePath(JavaInstallation installation)
+    {
+        if (OperatingSystem.IsWindows() && _parser is not MachOHeaderParser)
+        {
+            if (File.Exists(installation.JavaExePath)) return installation.JavaExePath;
+            var unixJava = Path.Combine(installation.JavaFolder, "java");
+            if (File.Exists(unixJava)) return unixJava;
+            return installation.JavaExePath;
+        }
+        return Path.Combine(installation.JavaFolder, "java");
+    }
+
+    internal bool IsInstallationAvailable(JavaInstallation installation) =>
+        File.Exists(GetJavaExecutablePath(installation));
+
+    private bool _ShouldEnableByDefault(JavaInstallation inst)
     {
         var libDir = Path.Combine(Directory.GetParent(inst.JavaFolder)!.FullName, "lib");
-        var isUsable = (!inst.IsJre && File.Exists(Path.Combine(libDir, "jvm.lib"))) ||
+        bool isUsable;
+        if (OperatingSystem.IsWindows() && _parser is not MachOHeaderParser)
+        {
+            isUsable = (!inst.IsJre && File.Exists(Path.Combine(libDir, "jvm.lib"))) ||
                        (inst.IsJre && File.Exists(Path.Combine(libDir, "rt.jar")));
+        }
+        else
+        {
+            isUsable = File.Exists(GetJavaExecutablePath(inst)) &&
+                       (Directory.Exists(libDir) ||
+                        File.Exists(Path.Combine(libDir, "modules")) ||
+                        File.Exists(Path.Combine(libDir, "rt.jar")) ||
+                        File.Exists(Path.Combine(libDir, "server", "libjvm.dylib")) ||
+                        File.Exists(Path.Combine(libDir, "server", "libjvm.so")));
+        }
 
         return !((inst.IsJre && inst.MajorVersion > 8) ||
                  (inst.Is64Bit ^ Environment.Is64BitOperatingSystem) ||
@@ -207,7 +238,10 @@ public class JavaManager
 
     public bool Exist(string javaExePath)
     {
-        return _javaEntrys.ContainsKey(javaExePath);
+        lock (_javaEntrys)
+        {
+            return _javaEntrys.ContainsKey(javaExePath) || _javaEntrys.ContainsKey(_NormalizePath(javaExePath));
+        }
     }
 
     /// <summary>
@@ -225,7 +259,7 @@ public class JavaManager
             var installation = _parser.Parse(javaExePath);
             if (installation is null) return null;
 
-            var exePath = _NormalizePath(installation.JavaExePath);
+            var exePath = _NormalizePath(GetJavaExecutablePath(installation));
             lock (_javaEntrys)
             {
                 if (_javaEntrys.TryGetValue(exePath, out var ret))
@@ -260,7 +294,7 @@ public class JavaManager
             var installation = _parser.Parse(javaExePath);
             if (installation is null) return null;
 
-            var exePath = _NormalizePath(installation.JavaExePath);
+            var exePath = _NormalizePath(GetJavaExecutablePath(installation));
             lock (_javaEntrys)
             {
                 if (_javaEntrys.TryGetValue(exePath, out var ret))
@@ -292,7 +326,7 @@ public class JavaManager
         {
             return _javaEntrys
                 .Values.ToList()
-                .Where(j => j.Installation.IsStillAvailable && j.IsEnabled &&
+                .Where(j => IsInstallationAvailable(j.Installation) && j.IsEnabled &&
                             IsVersionSuitable(j.Installation.Version, minVersion, maxVersion))
                 .OrderBy(static j => j.Installation.MajorVersion) // 确保首要选择的大版本正确
                 .ThenBy(static j => j.Installation.IsJre) // JDK 优先
@@ -307,7 +341,7 @@ public class JavaManager
         lock (_javaEntrys)
         {
             var keys4Remove = _javaEntrys
-                .Where(kv => !kv.Value.Installation.IsStillAvailable)
+                .Where(kv => !IsInstallationAvailable(kv.Value.Installation))
                 .Select(kv => kv.Key)
                 .ToArray();
             foreach (var key in keys4Remove)

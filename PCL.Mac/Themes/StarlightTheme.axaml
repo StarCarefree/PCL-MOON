@@ -1,0 +1,190 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <Color x:Key="StarlightBackgroundColor">#111315</Color>
+    <Color x:Key="StarlightSidebarColor">#0A0B0D</Color>
+    <Color x:Key="StarlightSurfaceColor">#1B1D21</Color>
+    <Color x:Key="StarlightSurfaceElevatedColor">#22252A</Color>
+    <Color x:Key="StarlightLineColor">#2A2D32</Color>
+    <Color x:Key="StarlightTextColor">#ECEDEF</Color>
+    <Color x:Key="StarlightMutedColor">#9299A3</Color>
+    <Color x:Key="StarlightAccentColor">#FFB942</Color>
+    <Color x:Key="StarlightAccentHoverColor">#FFC96B</Color>
+    <Color x:Key="StarlightAccentDimColor">#292721</Color>
+    <Color x:Key="StarlightDangerColor">#E55353</Color>
+    <Color x:Key="StarlightSuccessColor">#4ADE80</Color>
+    <Color x:Key="StarlightInfoColor">#60A5FA</Color>
+
+    <SolidColorBrush x:Key="Starlight.Background" Color="#111315" />
+    <SolidColorBrush x:Key="Starlight.Sidebar" Color="#0A0B0D" />
+    <SolidColorBrush x:Key="Starlight.Surface" Color="#1B1D21" />
+    <SolidColorBrush x:Key="Starlight.SurfaceElevated" Color="#22252A" />
+    <SolidColorBrush x:Key="Starlight.Line" Color="#2A2D32" />
+    <SolidColorBrush x:Key="Starlight.Text" Color="#ECEDEF" />
+    <SolidColorBrush x:Key="Starlight.Muted" Color="#9299A3" />
+    <SolidColorBrush x:Key="Starlight.Accent" Color="#FFB942" />
+    <SolidColorBrush x:Key="Starlight.AccentHover" Color="#FFC96B" />
+    <SolidColorBrush x:Key="Starlight.AccentDim" Color="#292721" />
+    <SolidColorBrush x:Key="Starlight.Danger" Color="#E55353" />
+    <SolidColorBrush x:Key="Starlight.Success" Color="#4ADE80" />
+    <SolidColorBrush x:Key="Starlight.Info" Color="#60A5FA" />
+
+    <FontFamily x:Key="Starlight.FontFamily">PingFang SC, SF Pro Text, Hiragino Sans GB, Microsoft YaHei UI, Segoe UI, Inter, sans-serif</FontFamily>
+    <FontFamily x:Key="Starlight.MonoFontFamily">SF Mono, Menlo, Consolas, Courier New, monospace</FontFamily>
+  </Styles.Resources>
+
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{StaticResource Starlight.Background}" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Text}" />
+    <Setter Property="FontFamily" Value="{StaticResource Starlight.FontFamily}" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+
+  <Style Selector="UserControl">
+    <Setter Property="FontFamily" Value="{StaticResource Starlight.FontFamily}" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Text}" />
+  </Style>
+
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{StaticResource Starlight.Surface}" />
+    <Setter Property="BorderBrush" Value="{StaticResource Starlight.Line}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+
+  <Style Selector="Border.pill">
+    <Setter Property="Background" Value="{StaticResource Starlight.SurfaceElevated}" />
+    <Setter Property="BorderBrush" Value="{StaticResource Starlight.Line}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+
+  <Style Selector="Border.accent-pill">
+    <Setter Property="Background" Value="{StaticResource Starlight.AccentDim}" />
+    <Setter Property="BorderBrush" Value="#5C441B" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+
+  <Style Selector="TextBlock.page-title">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Text}" />
+  </Style>
+
+  <Style Selector="TextBlock.section-title">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Text}" />
+  </Style>
+
+  <Style Selector="TextBlock.muted">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Muted}" />
+  </Style>
+
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{StaticResource Starlight.Accent}" />
+    <Setter Property="Foreground" Value="#111315" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="16,9" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource Starlight.AccentHover}" />
+    <Setter Property="Foreground" Value="#111315" />
+  </Style>
+
+  <Style Selector="Button.secondary">
+    <Setter Property="Background" Value="{StaticResource Starlight.SurfaceElevated}" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Text}" />
+    <Setter Property="BorderBrush" Value="{StaticResource Starlight.Line}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#2C3037" />
+    <Setter Property="BorderBrush" Value="#3E434C" />
+  </Style>
+
+  <Style Selector="Button.danger">
+    <Setter Property="Background" Value="#2F1A1D" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Danger}" />
+    <Setter Property="BorderBrush" Value="#5C282E" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#3D2024" />
+  </Style>
+
+  <Style Selector="Button.nav">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Muted}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,10" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#17191D" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Text}" />
+  </Style>
+  <Style Selector="Button.nav.active">
+    <Setter Property="Background" Value="#22252A" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Accent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <Style Selector="TextBox">
+    <Setter Property="Background" Value="#141619" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Text}" />
+    <Setter Property="BorderBrush" Value="{StaticResource Starlight.Line}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="10,7" />
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{StaticResource Starlight.Accent}" />
+  </Style>
+
+  <Style Selector="ComboBox">
+    <Setter Property="Background" Value="#141619" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Text}" />
+    <Setter Property="BorderBrush" Value="{StaticResource Starlight.Line}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="10,6" />
+  </Style>
+
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="ListBoxItem">
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,8" />
+    <Setter Property="Margin" Value="0,2" />
+  </Style>
+  <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource Starlight.AccentDim}" />
+  </Style>
+
+  <Style Selector="ProgressBar">
+    <Setter Property="Background" Value="#24272D" />
+    <Setter Property="Foreground" Value="{StaticResource Starlight.Accent}" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="MinHeight" Value="6" />
+  </Style>
+</Styles>

@@ -15,4 +15,6 @@
     </Project>
     <Project Path="Plain Craft Launcher 2\Plain Craft Launcher 2.csproj" Type="C#" />
   <Project Path="PCL.Core.CrossPlatform.Test\PCL.Core.CrossPlatform.Test.csproj" Type="C#" />
+  <Project Path="PCL.Mac\PCL.Mac.csproj" Type="C#" />
+  <Project Path="PCL.Mac.Test\PCL.Mac.Test.csproj" Type="C#" />
 </Solution>

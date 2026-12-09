@@ -64,8 +64,9 @@ partial class Lifecycle
         // 检测重复调用
         if (_isApplicationStarted) return;
         _isApplicationStarted = true;
-        // 修改 STA 线程名
-        Thread.CurrentThread.Name = "STA";
+        // 修改 STA 线程名（Avalonia/测试宿主可能已设置线程名，重复赋值会抛异常）
+        if (Thread.CurrentThread.Name is null)
+            Thread.CurrentThread.Name = "STA";
         // 注册全局事件
         AppDomain.CurrentDomain.UnhandledException += (_, e) => OnException(e.ExceptionObject);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => _Exit();

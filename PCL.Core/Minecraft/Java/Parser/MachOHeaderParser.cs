@@ -136,7 +136,7 @@ public sealed class MachOHeaderParser : IJavaParser
             return ParseSingleArch(data, beMagic, is64Bit: beMagic == Magic64, littleEndian: false);
 
         if (leMagic is Magic32 or Magic64)
-            return ParseSingleArch(data, beMagic, is64Bit: leMagic == Magic64, littleEndian: true);
+            return ParseSingleArch(data, leMagic, is64Bit: leMagic == Magic64, littleEndian: true);
 
         return Invalid($"Unrecognized Mach-O magic: 0x{beMagic:X8}.");
     }
