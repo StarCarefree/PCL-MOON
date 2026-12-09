@@ -34,6 +34,7 @@ public class HeadlessWindowTests
                          {
                              NavPage.Launch,
                              NavPage.Instances,
+                             NavPage.Discover,
                              NavPage.Download,
                              NavPage.Logs,
                              NavPage.Settings

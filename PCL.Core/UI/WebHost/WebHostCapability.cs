@@ -80,4 +80,52 @@ public sealed record WebHostCapability(
                 "未知系统。没有系统 WebView2 可用。")
         };
     }
+
+    /// <summary>
+    /// 评估跨平台 Avalonia 宿主的页面宿主能力（保留 <see cref="Evaluate"/> 的旧版 WebView2 语义）。
+    /// </summary>
+    public static WebHostCapability EvaluateCrossPlatform(
+        WebHostOs os,
+        string? chromePath,
+        bool systemWebView2Installed = false,
+        bool macWkWebViewAvailable = true)
+    {
+        if (os == WebHostOs.Windows)
+            return Evaluate(os, chromePath, systemWebView2Installed);
+
+        var chrome = chromePath ?? "";
+        var canOpenChrome = chrome.Length > 0;
+        return os switch
+        {
+            WebHostOs.MacOS => new WebHostCapability(
+                "macos",
+                macWkWebViewAvailable ? "AvaloniaWkWebView" : "AvaloniaFallback",
+                CanEmbedWebView2: false,
+                CanEmbedSystemChrome: false,
+                canOpenChrome,
+                UsesSystemBrowser: macWkWebViewAvailable,
+                ShipsBrowserRuntime: false,
+                PageLayerPortable: true,
+                NativeWpfShellPortable: false,
+                chrome,
+                "",
+                macWkWebViewAvailable
+                    ? "macOS 跨平台外壳通过 Avalonia NativeControlHost 嵌入系统 WebKit WKWebView，并与 MacWebUiBridge 双向 JSON 通信，不打包任何浏览器运行时。"
+                    : "macOS 当前已回退到 Avalonia 原生资源探索面板，复用同一套 MacWebUiBridge 数据协议。"),
+            WebHostOs.Linux => new WebHostCapability(
+                "linux",
+                "AvaloniaFallback",
+                CanEmbedWebView2: false,
+                CanEmbedSystemChrome: false,
+                canOpenChrome,
+                UsesSystemBrowser: false,
+                ShipsBrowserRuntime: false,
+                PageLayerPortable: true,
+                NativeWpfShellPortable: false,
+                chrome,
+                "",
+                "Linux 跨平台外壳使用 Avalonia 原生资源探索面板，页面文件可移植。"),
+            _ => Evaluate(os, chromePath, systemWebView2Installed)
+        };
+    }
 }

@@ -32,6 +32,10 @@ public class MainWindowViewModelTests
         Assert.IsTrue(vm.IsInstancesSelected);
         Assert.AreSame(vm.InstancesPage, vm.CurrentPageViewModel);
 
+        vm.NavigateToCommand.Execute(NavPage.Discover);
+        Assert.IsTrue(vm.IsDiscoverSelected);
+        Assert.AreSame(vm.DiscoverPage, vm.CurrentPageViewModel);
+
         vm.NavigateToCommand.Execute(NavPage.Download);
         Assert.IsTrue(vm.IsDownloadSelected);
         Assert.AreSame(vm.DownloadPage, vm.CurrentPageViewModel);
@@ -116,11 +120,68 @@ public class MainWindowViewModelTests
             vm.SettingsPage.AddManualJavaCommand.Execute(null);
             Assert.AreEqual("/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home/bin/java",
                 vm.LaunchPage.SelectedJava?.ExecutablePath);
+            Assert.AreEqual("Test Keychain / Fallback Ready", vm.SettingsPage.SecretProtectorStatus);
         }
         finally
         {
             LocalizationService.Apply("zh-CN", save: false);
             Loc.Instance.Refresh();
         }
+    }
+
+    [TestMethod]
+    public async Task MicrosoftLoginAndDiscover_ShouldHandleDeviceCodeAndWebUiBridge()
+    {
+        var backend = new FakeLauncherBackend();
+        var pendingTcs = new TaskCompletionSource<AccountItem?>();
+        backend.CustomMicrosoftLoginAsync = async ct =>
+        {
+            await using var reg = ct.Register(() => pendingTcs.TrySetCanceled(ct));
+            return await pendingTcs.Task;
+        };
+
+        var vm = new MainWindowViewModel(backend);
+        await vm.InitializeAsync();
+
+        string? copiedCode = null;
+        vm.LaunchPage.CopyToClipboardAsync = code =>
+        {
+            copiedCode = code;
+            return Task.CompletedTask;
+        };
+
+        var loginTask = vm.LaunchPage.StartMicrosoftLoginCommand.ExecuteAsync(null);
+        await Task.Delay(30);
+        Assert.IsTrue(vm.LaunchPage.IsDeviceCodePending);
+        Assert.AreEqual("TEST-8899", vm.LaunchPage.DeviceUserCode);
+        Assert.IsTrue(vm.LaunchPage.HasDeviceCode);
+
+        await vm.LaunchPage.CopyDeviceCodeCommand.ExecuteAsync(null);
+        Assert.AreEqual("TEST-8899", copiedCode);
+
+        vm.LaunchPage.OpenDeviceVerificationUrlCommand.Execute(null);
+        Assert.AreEqual("https://www.microsoft.com/link", backend.LastOpenedUrl);
+
+        vm.LaunchPage.CancelMicrosoftLoginCommand.Execute(null);
+        await Assert.ThrowsAsync<TaskCanceledException>(() => loginTask);
+        Assert.IsFalse(vm.LaunchPage.IsDeviceCodePending);
+
+        // Discover 搜索、WebUi 桥接与原生页跳转
+        vm.DiscoverPage.SearchQuery = "Sodium";
+        await vm.DiscoverPage.SearchResourcesCommand.ExecuteAsync(null);
+        Assert.HasCount(1, vm.DiscoverPage.Resources);
+        Assert.AreEqual("Sodium", vm.DiscoverPage.SelectedResource?.Title);
+
+        vm.DiscoverPage.OpenSelectedUrlCommand.Execute(null);
+        Assert.AreEqual("https://modrinth.com/mod/sodium", backend.LastOpenedUrl);
+
+        string? posted = null;
+        vm.DiscoverPage.PostMessageToWebView = msg => posted = msg;
+        await vm.DiscoverPage.HandleWebMessageAsync("{\"type\":\"status\"}");
+        Assert.IsNotNull(posted);
+        Assert.IsTrue(posted.Contains("\"presented\":true", StringComparison.Ordinal));
+
+        vm.DiscoverPage.RequestNativeNavigation(NavPage.Settings);
+        Assert.AreEqual(NavPage.Settings, vm.CurrentPage);
     }
 }

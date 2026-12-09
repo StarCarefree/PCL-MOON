@@ -62,13 +62,18 @@
       <!-- macOS JDK Runtime Card -->
       <Border Grid.Column="1" Classes="card">
         <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10">
-          <TextBlock Grid.Row="0" Classes="section-title"
-                     Text="{Binding Source={x:Static loc:Loc.Instance}, Path=JdkSectionTitle}" />
+          <Grid Grid.Row="0" ColumnDefinitions="*,124" ColumnSpacing="8">
+            <TextBlock Grid.Column="0" Classes="section-title" VerticalAlignment="Center"
+                       Text="{Binding Source={x:Static loc:Loc.Instance}, Path=JdkSectionTitle}" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding JdkVendorOptions}" SelectedIndex="{Binding SelectedJdkVendorIndex}"
+                      HorizontalAlignment="Stretch" />
+          </Grid>
 
-          <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-            <ComboBox Grid.Column="0" ItemsSource="{Binding JdkMajorOptions}" SelectedIndex="{Binding SelectedJdkMajorIndex}" Width="64" />
-            <ComboBox Grid.Column="1" ItemsSource="{Binding JdkArchOptions}" SelectedIndex="{Binding SelectedJdkArchIndex}" HorizontalAlignment="Stretch" />
-            <ComboBox Grid.Column="2" ItemsSource="{Binding JdkVendorOptions}" SelectedIndex="{Binding SelectedJdkVendorIndex}" Width="116" />
+          <Grid Grid.Row="1" ColumnDefinitions="76,*" ColumnSpacing="8">
+            <ComboBox Grid.Column="0" ItemsSource="{Binding JdkMajorOptions}" SelectedIndex="{Binding SelectedJdkMajorIndex}"
+                      HorizontalAlignment="Stretch" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding JdkArchOptions}" SelectedIndex="{Binding SelectedJdkArchIndex}"
+                      HorizontalAlignment="Stretch" />
           </Grid>
 
           <ListBox Grid.Row="2" ItemsSource="{Binding JdkPackages}" SelectedItem="{Binding SelectedJdkPackage}">

@@ -23,8 +23,34 @@ public interface ILauncherBackend
     AccountItem AddOfflineAccount(string playerName);
     void DeleteAccount(string accountId);
     Task<AccountItem?> StartMicrosoftLoginAsync(
+        Action<McDeviceCodePromptInfo>? onDeviceCode,
         Action<string> statusCallback,
         CancellationToken cancellationToken = default);
+
+    Task<AccountItem> EnsureAccountFreshAsync(
+        AccountItem account,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<DiscoverResourceItem>> SearchDiscoverResourcesAsync(
+        string source,
+        string query,
+        CancellationToken cancellationToken = default);
+
+    Task<string> HandleWebUiMessageAsync(
+        string uplinkJson,
+        CancellationToken cancellationToken = default);
+
+    async Task<IReadOnlyList<string>> HandleWebUiMessagesAsync(
+        string uplinkJson,
+        CancellationToken cancellationToken = default)
+    {
+        var single = await HandleWebUiMessageAsync(uplinkJson, cancellationToken).ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(single) ? [] : [single];
+    }
+
+    string GetSecretProtectorStatus();
+
+    void OpenUrl(string url);
 
     Task<IReadOnlyList<InstanceSummary>> ScanInstancesAsync(
         string minecraftDirectory,

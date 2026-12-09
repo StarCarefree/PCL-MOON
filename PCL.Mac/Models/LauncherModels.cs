@@ -7,6 +7,7 @@ public enum NavPage
 {
     Launch,
     Instances,
+    Discover,
     Download,
     Logs,
     Settings
@@ -101,6 +102,23 @@ public sealed record GameLogLine(
         _ => "INFO"
     };
 }
+
+public sealed record DiscoverResourceItem(
+    string Id,
+    string Title,
+    string Author,
+    string Summary,
+    string SourceName,
+    string Category,
+    string DownloadsText,
+    string McVersionsText,
+    string? ProjectUrl = null);
+
+public sealed record McDeviceCodePromptInfo(
+    string UserCode,
+    string VerificationUri,
+    string Message,
+    int ExpiresInSeconds);
 
 public sealed record LauncherPreferencesState(
     string MinecraftDirectory,

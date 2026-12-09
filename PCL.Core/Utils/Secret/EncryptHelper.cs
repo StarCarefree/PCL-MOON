@@ -165,7 +165,7 @@ public static class EncryptHelper
     private static IPlatformSecretProtector _platformProtector = _CreateDefaultProtector();
 
     /// <summary>
-    /// 当前平台密钥保护器（阶段 3 可替换为 macOS Keychain 等实现）。
+    /// 当前平台密钥保护器（阶段 3 在 macOS 下默认使用 Keychain + POSIX 回退）。
     /// </summary>
     public static IPlatformSecretProtector PlatformProtector
     {
@@ -178,6 +178,30 @@ public static class EncryptHelper
                 _platformProtector = value;
                 _cachedKey = null;
             }
+        }
+    }
+
+    /// <summary>
+    /// 当前生效的密钥保护器描述，供日志与设置页展示。
+    /// </summary>
+    public static string PlatformProtectorDescription
+    {
+        get
+        {
+            var protector = PlatformProtector;
+            return protector switch
+            {
+#if WINDOWS
+                WindowsCngSecretProtector => "Windows CNG DPAPI",
+#else
+                PosixDerivedSecretProtector => "POSIX Machine/User Derived",
+#endif
+                FallbackSecretProtector fb => fb.IsUsingFallback
+                    ? "POSIX Derived (Keychain Fallback)"
+                    : "macOS Keychain (with POSIX Fallback)",
+                MacOsKeychainSecretProtector => "macOS Keychain",
+                _ => protector.GetType().Name
+            };
         }
     }
 
@@ -195,6 +219,10 @@ public static class EncryptHelper
 #if WINDOWS
         return new WindowsCngSecretProtector();
 #else
+        if (OperatingSystem.IsMacOS())
+            return new FallbackSecretProtector(
+                new MacOsKeychainSecretProtector(),
+                new PosixDerivedSecretProtector());
         return new PosixDerivedSecretProtector();
 #endif
     }
@@ -338,7 +366,7 @@ public static class EncryptHelper
             CngProtectedData.Unprotect(protectedData, _Key, DataProtectionScope.CurrentUser);
     }
 #else
-    private sealed class PosixDerivedSecretProtector : IPlatformSecretProtector
+    internal sealed class PosixDerivedSecretProtector : IPlatformSecretProtector
     {
         private const int NonceSize = 12;
         private const int TagSize = 16;

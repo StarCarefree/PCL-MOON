@@ -1,0 +1,116 @@
+name: Build macOS
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [dev, mac_dev]
+    paths:
+      - 'PCL.Core/**'
+      - 'PCL.Mac/**'
+      - 'PCL.Core.CrossPlatform.Test/**'
+      - 'PCL.Mac.Test/**'
+      - 'native/pcl-native/**'
+      - 'scripts/mac/**'
+      - '.github/workflows/build-macos.yml'
+  pull_request:
+    paths:
+      - 'PCL.Core/**'
+      - 'PCL.Mac/**'
+      - 'PCL.Core.CrossPlatform.Test/**'
+      - 'PCL.Mac.Test/**'
+      - 'native/pcl-native/**'
+      - 'scripts/mac/**'
+      - '.github/workflows/build-macos.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release short version'
+        required: false
+        default: '0.1.0-mac'
+
+jobs:
+  build-and-package:
+    runs-on: macos-15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Rust macOS targets
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Build universal libpcl_native.dylib
+        run: |
+          bash scripts/mac/build-pcl-native.sh --arch universal
+
+      - name: Run cross-platform unit tests
+        run: |
+          dotnet test PCL.Core.CrossPlatform.Test/PCL.Core.CrossPlatform.Test.csproj -c Release -p:UseSharedCompilation=false
+
+      - name: Run PCL.Mac headless tests
+        run: |
+          dotnet test PCL.Mac.Test/PCL.Mac.Test.csproj -c Release -p:UseSharedCompilation=false
+
+      - name: Import Apple signing certificate (if configured)
+        if: ${{ secrets.MACOS_CERT_P12 != '' && secrets.MACOS_CERT_PASSWORD != '' }}
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD || 'ci-temp-keychain' }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/pcl-build.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/cert.p12"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+
+      - name: Publish macOS bundles and DMGs
+        env:
+          APP_VERSION: ${{ inputs.version || '0.1.0-mac' }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          EXTRA_ARGS=()
+          if [[ -n "$MACOS_SIGN_IDENTITY" ]]; then
+            EXTRA_ARGS+=(--sign-identity "$MACOS_SIGN_IDENTITY")
+            if [[ -n "$APPLE_ID" && -n "$APPLE_TEAM_ID" && -n "$APPLE_APP_SPECIFIC_PASSWORD" ]]; then
+              EXTRA_ARGS+=(--notarize)
+            fi
+          fi
+          bash scripts/mac/publish-macos.sh --rid osx-arm64 --version "$APP_VERSION" --dmg ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+          bash scripts/mac/publish-macos.sh --rid osx-x64 --version "$APP_VERSION" --dmg ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+
+      - name: Cleanup temporary keychain
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/pcl-build.keychain-db" ]]; then
+            security delete-keychain "$RUNNER_TEMP/pcl-build.keychain-db" || true
+          fi
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcl-moon-macos
+          path: |
+            artifacts/mac/*.dmg
+            artifacts/mac/*.app.tar.gz
+            artifacts/mac/*.sha256
+          if-no-files-found: error

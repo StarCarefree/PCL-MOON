@@ -24,6 +24,8 @@ internal sealed class FakeLauncherBackend : ILauncherBackend
     public bool IsGameRunning { get; private set; }
     public bool ForceKillCalled { get; private set; }
     public string? LastOpenedFolder { get; private set; }
+    public string? LastOpenedUrl { get; private set; }
+    public Func<CancellationToken, Task<AccountItem?>>? CustomMicrosoftLoginAsync { get; set; }
     public LauncherPreferencesState Preferences { get; set; } = new(
         MinecraftDirectory: "/Users/tester/Library/Application Support/minecraft",
         SelectedMemoryMb: 4096,
@@ -72,14 +74,53 @@ internal sealed class FakeLauncherBackend : ILauncherBackend
             _selectedAccountId = _accounts.FirstOrDefault()?.Id;
     }
 
-    public Task<AccountItem?> StartMicrosoftLoginAsync(Action<string> statusCallback, CancellationToken cancellationToken = default)
+    public async Task<AccountItem?> StartMicrosoftLoginAsync(
+        Action<McDeviceCodePromptInfo>? onDeviceCode,
+        Action<string> statusCallback,
+        CancellationToken cancellationToken = default)
     {
-        statusCallback("Fake MSA login completed");
+        onDeviceCode?.Invoke(new McDeviceCodePromptInfo(
+            "TEST-8899",
+            "https://www.microsoft.com/link",
+            "Enter code TEST-8899",
+            900));
+        statusCallback("Fake MSA login waiting");
+
+        if (CustomMicrosoftLoginAsync is not null)
+            return await CustomMicrosoftLoginAsync(cancellationToken);
+
         var acc = new AccountItem("acc-msa-new", "NewPilot", "11112222333344445555666677778888", AccountKind.Microsoft, "token-new");
         _accounts.Add(acc);
         _selectedAccountId = acc.Id;
-        return Task.FromResult<AccountItem?>(acc);
+        return acc;
     }
+
+    public Task<AccountItem> EnsureAccountFreshAsync(AccountItem account, CancellationToken cancellationToken = default) =>
+        Task.FromResult(account);
+
+    public Task<IReadOnlyList<DiscoverResourceItem>> SearchDiscoverResourcesAsync(
+        string source,
+        string query,
+        CancellationToken cancellationToken = default)
+    {
+        var items = new List<DiscoverResourceItem>
+        {
+            new("sodium", "Sodium", "jellysquid3", "Rendering optimization", source == "All" ? "Modrinth" : source, "Optimization", "50M", "1.21.4", "https://modrinth.com/mod/sodium"),
+            new("starrail", "星穹铁道整合包", "PCL-MOON", "Built-in preset", "MCL", "Modpack", "100k", "1.20.1", "https://gitee.com")
+        };
+
+        var filtered = string.IsNullOrWhiteSpace(query)
+            ? items
+            : items.Where(i => i.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        return Task.FromResult<IReadOnlyList<DiscoverResourceItem>>(filtered);
+    }
+
+    public Task<string> HandleWebUiMessageAsync(string uplinkJson, CancellationToken cancellationToken = default) =>
+        Task.FromResult("{\"type\":\"status\",\"presented\":true}");
+
+    public string GetSecretProtectorStatus() => "Test Keychain / Fallback Ready";
+
+    public void OpenUrl(string url) => LastOpenedUrl = url;
 
     public Task<IReadOnlyList<InstanceSummary>> ScanInstancesAsync(string minecraftDirectory, CancellationToken cancellationToken = default) =>
         Task.FromResult(StubInstances);

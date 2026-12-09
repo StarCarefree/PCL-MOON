@@ -4,7 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using PCL.Core.App.Essentials;
 using PCL.Core.App.IoC;
-using PCL.Mac.Views;
+using PCL.Core.Logging;
+using PCL.Core.Utils.Secret;
 
 namespace PCL.Mac;
 
@@ -14,6 +15,7 @@ public static class Program
     public static int Main(string[] args)
     {
         App.SmokeScreenshotOutputDir = ParseSmokeScreenshotDir(args);
+        LogWrapper.Info("Security", $"Platform secret protector: {EncryptHelper.PlatformProtector.GetType().Name}");
 
         var appBuilder = BuildAvaloniaApp();
         Lifecycle.ApplicationRunner = () => appBuilder.StartWithClassicDesktopLifetime(args);

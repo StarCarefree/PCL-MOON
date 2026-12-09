@@ -26,9 +26,21 @@ public sealed class Loc : ObservableObject
 
     public string NavLaunch => T("启动", "Launch");
     public string NavInstances => T("实例管理", "Instances");
+    public string NavDiscover => T("资源探索", "Discover");
     public string NavDownload => T("下载中心", "Download");
     public string NavLogs => T("游戏日志", "Logs");
     public string NavSettings => T("设置", "Settings");
+
+    public string DiscoverTitle => T("资源探索", "Discover Resources");
+    public string DiscoverSubtitle => T("CurseForge / Modrinth / MCL 整合包与 MC百科跨平台浏览（WebUi 协议桥接）", "Browse CurseForge, Modrinth, MCL packs & MCMOD via WebUi bridge");
+    public string DiscoverSearchWatermark => T("搜索整合包、模组、光影或关键字...", "Search modpacks, mods, shaders or keywords...");
+    public string DiscoverSearchButton => T("搜索", "Search");
+    public string DiscoverRefreshButton => T("刷新目录", "Refresh");
+    public string DiscoverOpenLink => T("浏览器打开", "Open Link");
+    public string CopyDeviceCode => T("复制代码", "Copy Code");
+    public string OpenVerificationUrl => T("打开浏览器登录", "Open Browser");
+    public string CancelMicrosoftLogin => T("取消登录", "Cancel");
+    public string SecurityProtectorLabel => T("凭据密钥保护器", "Secret Protector");
 
     public string LaunchTitle => T("启动游戏", "Launch Minecraft");
     public string LaunchSubtitle => T("选择账号与游戏实例，配置并启动客户端", "Select account and instance to launch");

@@ -113,8 +113,13 @@
         <!-- macOS Launch Policy (Read-Only) -->
         <Border Classes="card" Background="#16181C" Padding="12">
           <StackPanel Spacing="4">
-            <TextBlock Classes="section-title" Foreground="#FFB942"
-                       Text="{Binding Source={x:Static loc:Loc.Instance}, Path=MacPolicyTitle}" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="section-title" Foreground="#FFB942" VerticalAlignment="Center"
+                         Text="{Binding Source={x:Static loc:Loc.Instance}, Path=MacPolicyTitle}" />
+              <Border Grid.Column="1" Classes="pill">
+                <TextBlock FontSize="11" Foreground="#4ADE80" Text="{Binding SecretProtectorStatus}" />
+              </Border>
+            </Grid>
             <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=MacPolicyBody}"
                        FontSize="12" Foreground="#9299A3" TextWrapping="Wrap" LineHeight="18" />
           </StackPanel>

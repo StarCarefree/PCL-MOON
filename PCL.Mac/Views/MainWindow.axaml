@@ -18,6 +18,9 @@
     <DataTemplate DataType="vm:InstancesPageViewModel">
       <views:InstancesView />
     </DataTemplate>
+    <DataTemplate DataType="vm:DiscoverPageViewModel">
+      <views:DiscoverView />
+    </DataTemplate>
     <DataTemplate DataType="vm:DownloadPageViewModel">
       <views:DownloadView />
     </DataTemplate>
@@ -76,6 +79,18 @@
             </Button>
             <Border Width="3" Height="22" CornerRadius="1.5" Background="#FFB942" HorizontalAlignment="Left"
                     IsVisible="{Binding IsInstancesSelected}" />
+          </Grid>
+
+          <Grid>
+            <Button Classes="nav" Classes.active="{Binding IsDiscoverSelected}"
+                    Command="{Binding NavigateToCommand}" CommandParameter="{x:Static models:NavPage.Discover}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="✦" FontSize="13" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Source={x:Static loc:Loc.Instance}, Path=NavDiscover}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Border Width="3" Height="22" CornerRadius="1.5" Background="#FFB942" HorizontalAlignment="Left"
+                    IsVisible="{Binding IsDiscoverSelected}" />
           </Grid>
 
           <Grid>

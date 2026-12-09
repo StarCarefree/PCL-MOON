@@ -20,6 +20,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public LaunchPageViewModel LaunchPage { get; }
     public InstancesPageViewModel InstancesPage { get; }
+    public DiscoverPageViewModel DiscoverPage { get; }
     public DownloadPageViewModel DownloadPage { get; }
     public LogsPageViewModel LogsPage { get; }
     public SettingsPageViewModel SettingsPage { get; }
@@ -27,6 +28,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLaunchSelected))]
     [NotifyPropertyChangedFor(nameof(IsInstancesSelected))]
+    [NotifyPropertyChangedFor(nameof(IsDiscoverSelected))]
     [NotifyPropertyChangedFor(nameof(IsDownloadSelected))]
     [NotifyPropertyChangedFor(nameof(IsLogsSelected))]
     [NotifyPropertyChangedFor(nameof(IsSettingsSelected))]
@@ -35,6 +37,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public bool IsLaunchSelected => CurrentPage == NavPage.Launch;
     public bool IsInstancesSelected => CurrentPage == NavPage.Instances;
+    public bool IsDiscoverSelected => CurrentPage == NavPage.Discover;
     public bool IsDownloadSelected => CurrentPage == NavPage.Download;
     public bool IsLogsSelected => CurrentPage == NavPage.Logs;
     public bool IsSettingsSelected => CurrentPage == NavPage.Settings;
@@ -42,6 +45,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public object CurrentPageViewModel => CurrentPage switch
     {
         NavPage.Instances => InstancesPage,
+        NavPage.Discover => DiscoverPage,
         NavPage.Download => DownloadPage,
         NavPage.Logs => LogsPage,
         NavPage.Settings => SettingsPage,
@@ -109,6 +113,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             });
 
         LogsPage = new LogsPageViewModel(_backend);
+
+        DiscoverPage = new DiscoverPageViewModel(_backend);
+        DiscoverPage.NativeNavigationRequested += NavigateTo;
 
         SettingsPage = new SettingsPageViewModel(
             _backend,
@@ -267,6 +274,40 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             LogsPage.AppendLog(new GameLogLine(DateTimeOffset.Now, GameLogLevel.Warn, "[main/WARN]: OpenAL initialized on CoreAudio device: MacBook Pro Speakers"));
             LogsPage.AppendLog(new GameLogLine(DateTimeOffset.Now, GameLogLevel.Stderr, "[Demo/STDERR]: Shader fallback test warning (non-fatal)"));
             LogsPage.StatusText = "正在监听游戏进程输出 (演示日志 6 行)";
+        }
+
+        if (DiscoverPage.Resources.Count == 0)
+        {
+            DiscoverPage.Resources.Add(new DiscoverResourceItem(
+                "starrail-harpy-express",
+                "StarRailHarpyExpress",
+                "PCL-MOON",
+                "SRE 哈比列车 · 内置跨平台测试整合包，支持原生 Apple Silicon 与 MacWebUiBridge 协议同步。",
+                "MCL", "整合包", "内置推荐", "1.21.4",
+                "https://gitee.com/canyue_1_0/mcl-index"));
+            DiscoverPage.Resources.Add(new DiscoverResourceItem(
+                "modrinth-fabulously-optimized",
+                "Fabulously Optimized",
+                "robotkoer",
+                "基于 Fabric 的高性能优化整合包，默认针对 macOS Metal/OpenGL 与 Sodium 渲染栈调优。",
+                "Modrinth", "整合包", "12,480,000", "1.21.4, 1.21.1",
+                "https://modrinth.com/modpack/fabulously-optimized"));
+            DiscoverPage.Resources.Add(new DiscoverResourceItem(
+                "curseforge-all-the-mods-10",
+                "All the Mods 10 - ATM10",
+                "ATMTeam",
+                "NeoForge 1.21.1 大型科技魔法全集成整合包，支持跨平台服务端与自动库校验。",
+                "CurseForge", "整合包", "4,920,000", "1.21.1",
+                "https://www.curseforge.com/minecraft/modpacks/all-the-mods-10"));
+            DiscoverPage.Resources.Add(new DiscoverResourceItem(
+                "mcmod-12345",
+                "暮色森林 (The Twilight Forest)",
+                "Benimatic",
+                "MC百科收录经典冒险维度模组，支持多加载器与跨平台客户端。",
+                "MC百科", "模组", "850,000 浏览", "1.21.1, 1.20.1",
+                "https://www.mcmod.cn/"));
+            DiscoverPage.SelectedResource = DiscoverPage.Resources[0];
+            DiscoverPage.BridgeStatusText = "MacWebUiBridge 协议就绪 · 已加载 4 个多源资源（WKWebView / 原生面板双模）";
         }
     }
 }

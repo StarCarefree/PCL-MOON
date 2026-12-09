@@ -17,6 +17,7 @@ public static class SmokeScreenshotRunner
     [
         (NavPage.Launch, "launch.png"),
         (NavPage.Instances, "instances.png"),
+        (NavPage.Discover, "discover.png"),
         (NavPage.Download, "download.png"),
         (NavPage.Logs, "logs.png"),
         (NavPage.Settings, "settings.png")

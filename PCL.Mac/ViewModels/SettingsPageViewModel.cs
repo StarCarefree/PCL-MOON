@@ -56,6 +56,9 @@ public sealed partial class SettingsPageViewModel : ViewModelBase
     [ObservableProperty]
     private int _languageIndex;
 
+    [ObservableProperty]
+    private string _secretProtectorStatus = string.Empty;
+
     public SettingsPageViewModel(
         ILauncherBackend backend,
         Action<LauncherPreferencesState> onPreferencesChanged,
@@ -65,6 +68,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase
         _onPreferencesChanged = onPreferencesChanged;
         _onPrimaryJavaChanged = onPrimaryJavaChanged;
         TotalPhysicalMemoryMb = Math.Max(4096, _backend.GetTotalPhysicalMemoryMb());
+        SecretProtectorStatus = _backend.GetSecretProtectorStatus();
     }
 
     public void LoadFromPreferences(LauncherPreferencesState prefs)

@@ -27,5 +27,24 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\Plain Craft Launcher 2\metadata.json" LogicalName="PCL.metadata.json" />
+    <EmbeddedResource Include="..\Plain Craft Launcher 2\Modules\WebUi\www\index.html" LogicalName="PCL.WebUi.www.index.html" />
+    <EmbeddedResource Include="..\Plain Craft Launcher 2\Modules\WebUi\www\app.css" LogicalName="PCL.WebUi.www.app.css" />
+    <EmbeddedResource Include="..\Plain Craft Launcher 2\Modules\WebUi\www\app.js" LogicalName="PCL.WebUi.www.app.js" />
+    <EmbeddedResource Include="..\Plain Craft Launcher 2\Modules\WebUi\www\explorer-identity.js" LogicalName="PCL.WebUi.www.explorer-identity.js" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('..\native\pcl-native\target\universal-apple-darwin\release\libpcl_native.dylib')">
+    <Content Include="..\native\pcl-native\target\universal-apple-darwin\release\libpcl_native.dylib">
+      <Link>libpcl_native.dylib</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup Condition="!Exists('..\native\pcl-native\target\universal-apple-darwin\release\libpcl_native.dylib') And Exists('..\native\pcl-native\target\release\libpcl_native.dylib')">
+    <Content Include="..\native\pcl-native\target\release\libpcl_native.dylib">
+      <Link>libpcl_native.dylib</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 </Project>

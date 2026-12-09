@@ -15,8 +15,10 @@ using PCL.Core.Minecraft.Java.Parser;
 using PCL.Core.Minecraft.Profile;
 using PCL.Core.Minecraft.Profile.Authentication;
 using PCL.Core.Minecraft.Profile.Models;
+using PCL.Core.Minecraft.Launcher;
 using PCL.Core.Utils;
 using PCL.Core.Utils.OS;
+using PCL.Core.Utils.Secret;
 using PCL.Mac.Models;
 
 namespace PCL.Mac.Services;
@@ -24,6 +26,8 @@ namespace PCL.Mac.Services;
 public sealed class LocalLauncherBackend : ILauncherBackend
 {
     private readonly McAccountStore _accountStore;
+    private readonly McMicrosoftAuthService _microsoftAuth;
+    private readonly MacWebUiBridge _webUiBridge;
     private readonly McVersionDownloadService _versionDownloadService;
     private readonly McJdkInstallService _jdkInstallService;
     private readonly McLaunchOrchestrator _orchestrator = new();
@@ -48,6 +52,9 @@ public sealed class LocalLauncherBackend : ILauncherBackend
     {
         _accountStore = new McAccountStore();
         _accountStore.Load();
+        _microsoftAuth = new McMicrosoftAuthService(_accountStore);
+        _webUiBridge = new MacWebUiBridge(new MacWebUiBridgeOptions { HttpClient = httpClient });
+        _webUiBridge.ExternalUrlRequested += (_, url) => OpenUrl(url);
         _versionDownloadService = new McVersionDownloadService(httpClient);
         _jdkInstallService = new McJdkInstallService(httpClient);
     }
@@ -115,38 +122,31 @@ public sealed class LocalLauncherBackend : ILauncherBackend
     }
 
     public async Task<AccountItem?> StartMicrosoftLoginAsync(
+        Action<McDeviceCodePromptInfo>? onDeviceCode,
         Action<string> statusCallback,
         CancellationToken cancellationToken = default)
     {
+        if (!_microsoftAuth.IsClientIdConfigured)
+        {
+            statusCallback("当前构建未配置微软登录 Client ID（构建时需设置 PCL_MS_CLIENT_ID），可使用离线账号或注入 Client ID 后重试。");
+            return null;
+        }
+
         try
         {
-            statusCallback("正在请求微软设备码...");
-            var request = new AuthenticationRequest
-            {
-                DeviceCodeHandler = async (ctx, ct) =>
+            var account = await _microsoftAuth.SignInWithDeviceCodeAsync(
+                prompt =>
                 {
-                    statusCallback($"请在浏览器打开 {ctx.Data.VerificationUri} 并输入代码: {ctx.Data.UserCode}");
-                    while (!ct.IsCancellationRequested)
-                    {
-                        var token = await ctx.PollAsync(ct).ConfigureAwait(false);
-                        if (token is not null) return token;
-                        await Task.Delay(TimeSpan.FromSeconds(Math.Max(ctx.Data.Interval ?? 5, 3)), ct).ConfigureAwait(false);
-                    }
-                    return null;
-                }
-            };
+                    onDeviceCode?.Invoke(new McDeviceCodePromptInfo(
+                        prompt.UserCode,
+                        prompt.VerificationUri,
+                        prompt.Message,
+                        prompt.ExpiresInSeconds));
+                    return Task.CompletedTask;
+                },
+                statusCallback,
+                cancellationToken).ConfigureAwait(false);
 
-            var profile = await ProfileService.AuthenticateAsync(
-                ProfileType.Microsoft, request, existing: null, select: true, cancellationToken).ConfigureAwait(false);
-
-            var account = _accountStore.UpsertMicrosoftAccount(
-                profile.UserName,
-                profile.Uuid,
-                profile.AccessToken,
-                profile.RefreshToken,
-                profile.ExpiresAt,
-                select: true);
-            _accountStore.Save();
             statusCallback($"已登录微软账号: {account.PlayerName}");
             return MapAccount(account);
         }
@@ -159,6 +159,131 @@ public sealed class LocalLauncherBackend : ILauncherBackend
         {
             statusCallback($"微软登录未完成: {ex.Message}");
             return null;
+        }
+    }
+
+    public async Task<AccountItem> EnsureAccountFreshAsync(
+        AccountItem account,
+        CancellationToken cancellationToken = default)
+    {
+        if (account.Kind != AccountKind.Microsoft) return account;
+        var coreAccount = _accountStore.Accounts.FirstOrDefault(a => string.Equals(a.Id, account.Id, StringComparison.Ordinal))
+                          ?? new McLauncherAccount(account.Id, McAccountType.Microsoft, account.PlayerName, account.Uuid, account.AccessToken, ExpiresAt: account.ExpiresAt);
+        var refreshed = await _microsoftAuth.EnsureFreshAccountAsync(coreAccount, cancellationToken).ConfigureAwait(false);
+        return MapAccount(refreshed);
+    }
+
+    public async Task<IReadOnlyList<DiscoverResourceItem>> SearchDiscoverResourcesAsync(
+        string source,
+        string query,
+        CancellationToken cancellationToken = default)
+    {
+        var results = new List<DiscoverResourceItem>();
+        var trimmed = query?.Trim() ?? string.Empty;
+
+        if (source is "All" or "MCL")
+        {
+            try
+            {
+                var catalog = await _webUiBridge.FetchCatalogAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+                foreach (var pack in catalog.Packs)
+                {
+                    if (!string.IsNullOrEmpty(trimmed) &&
+                        !pack.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase) &&
+                        !pack.Description.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    results.Add(new DiscoverResourceItem(
+                        pack.Id, pack.Name, string.IsNullOrWhiteSpace(pack.Author) ? "MCL" : pack.Author,
+                        pack.Description, "MCL", "整合包", "-", pack.Minecraft, pack.ShareUrl));
+                }
+            }
+            catch
+            {
+                var builtIn = PackCatalog.BuiltIn;
+                results.Add(new DiscoverResourceItem(
+                    builtIn.Id, builtIn.Name, builtIn.Author, builtIn.Description, "MCL", "整合包", "-", builtIn.Minecraft));
+            }
+        }
+
+        if (source is "All" or "Modrinth")
+        {
+            var page = await _webUiBridge.SearchPlatformAsync("modrinth", 1, trimmed, cancellationToken: cancellationToken).ConfigureAwait(false);
+            foreach (var p in page.Items)
+            {
+                results.Add(new DiscoverResourceItem(
+                    p.Id, p.Name, p.Authors.FirstOrDefault() ?? "Modrinth", p.Description,
+                    "Modrinth", p.ResourceType, $"{p.DownloadCount:N0}", string.Join(", ", p.MinecraftVersions.Take(3)), p.Website));
+            }
+        }
+
+        if (source is "All" or "CurseForge")
+        {
+            var page = await _webUiBridge.SearchPlatformAsync("curseforge", 1, trimmed, cancellationToken: cancellationToken).ConfigureAwait(false);
+            foreach (var p in page.Items)
+            {
+                results.Add(new DiscoverResourceItem(
+                    p.Id, p.Name, p.Authors.FirstOrDefault() ?? "CurseForge", p.Description,
+                    "CurseForge", p.ResourceType, $"{p.DownloadCount:N0}", string.Join(", ", p.MinecraftVersions.Take(3)), p.Website));
+            }
+        }
+
+        if (source is "All" or "MCMOD")
+        {
+            var page = await _webUiBridge.SearchMcmodAsync(1, cancellationToken: cancellationToken).ConfigureAwait(false);
+            foreach (var m in page.Items)
+            {
+                if (!string.IsNullOrEmpty(trimmed) &&
+                    !m.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase) &&
+                    !m.Description.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                results.Add(new DiscoverResourceItem(
+                    m.Id, m.Name, m.Authors.FirstOrDefault() ?? "MC百科", m.Description,
+                    "MC百科", m.ResourceType, $"{m.Views:N0} 浏览", string.Join(", ", m.MinecraftVersions.Take(3)), m.Website));
+            }
+        }
+
+        return results;
+    }
+
+    public async Task<string> HandleWebUiMessageAsync(
+        string uplinkJson,
+        CancellationToken cancellationToken = default)
+    {
+        var replies = await _webUiBridge.HandleMessageAsync(uplinkJson, cancellationToken).ConfigureAwait(false);
+        return replies.Count > 0 ? replies[^1] : string.Empty;
+    }
+
+    public Task<IReadOnlyList<string>> HandleWebUiMessagesAsync(
+        string uplinkJson,
+        CancellationToken cancellationToken = default) =>
+        _webUiBridge.HandleMessageAsync(uplinkJson, cancellationToken);
+
+    public string GetSecretProtectorStatus() => EncryptHelper.PlatformProtectorDescription;
+
+    public void OpenUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return;
+
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
+                return;
+            }
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = OperatingSystem.IsMacOS() ? "open" : "xdg-open",
+                UseShellExecute = false
+            };
+            psi.ArgumentList.Add(uri.AbsoluteUri);
+            Process.Start(psi);
+        }
+        catch
+        {
         }
     }
 
@@ -437,12 +562,18 @@ public sealed class LocalLauncherBackend : ILauncherBackend
         if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return;
         try
         {
-            if (OperatingSystem.IsMacOS())
-                Process.Start(new ProcessStartInfo("open", $"\"{path}\"") { UseShellExecute = false });
-            else if (OperatingSystem.IsWindows())
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = false });
-            else
-                Process.Start(new ProcessStartInfo("xdg-open", $"\"{path}\"") { UseShellExecute = false });
+            var fileName = OperatingSystem.IsMacOS()
+                ? "open"
+                : OperatingSystem.IsWindows()
+                    ? "explorer.exe"
+                    : "xdg-open";
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                UseShellExecute = false
+            };
+            psi.ArgumentList.Add(path);
+            Process.Start(psi);
         }
         catch
         {

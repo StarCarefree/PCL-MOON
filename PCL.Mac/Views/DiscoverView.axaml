@@ -1,0 +1,111 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:PCL.Mac.ViewModels"
+             xmlns:loc="clr-namespace:PCL.Mac.Localization"
+             xmlns:models="clr-namespace:PCL.Mac.Models"
+             xmlns:controls="clr-namespace:PCL.Mac.Controls"
+             x:Class="PCL.Mac.Views.DiscoverView"
+             x:DataType="vm:DiscoverPageViewModel">
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+    <StackPanel Grid.Row="0" Spacing="4">
+      <TextBlock Classes="page-title" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=DiscoverTitle}" />
+      <TextBlock Classes="muted" Text="{Binding Source={x:Static loc:Loc.Instance}, Path=DiscoverSubtitle}" />
+    </StackPanel>
+
+    <!-- macOS Native WKWebView Host -->
+    <Border Grid.Row="1" Classes="card" Padding="0" ClipToBounds="True"
+            IsVisible="{Binding IsNativeWebViewMode}">
+      <controls:MacWkWebViewHost x:Name="WebViewHost"
+                                 InitialDirectory="{Binding WebUiRootDirectory}" />
+    </Border>
+
+    <!-- Cross-Platform Native Avalonia Discover Panel (Windows / Linux / Headless) -->
+    <Grid Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="12"
+          IsVisible="{Binding IsFallbackPanelVisible}">
+      <Border Grid.Row="0" Classes="card" Padding="12">
+        <Grid ColumnDefinitions="150,*,Auto,Auto" ColumnSpacing="8">
+          <ComboBox Grid.Column="0" ItemsSource="{Binding SourceOptions}" SelectedIndex="{Binding SelectedSourceIndex}" />
+          <TextBox Grid.Column="1" Text="{Binding SearchQuery}"
+                   Watermark="{Binding Source={x:Static loc:Loc.Instance}, Path=DiscoverSearchWatermark}" />
+          <Button Grid.Column="2" Classes="primary"
+                  Command="{Binding SearchResourcesCommand}"
+                  Content="{Binding Source={x:Static loc:Loc.Instance}, Path=DiscoverSearchButton}" />
+          <Button Grid.Column="3" Classes="secondary"
+                  Command="{Binding SearchResourcesCommand}"
+                  Content="{Binding Source={x:Static loc:Loc.Instance}, Path=DiscoverRefreshButton}" />
+        </Grid>
+      </Border>
+
+      <Grid Grid.Row="1" ColumnDefinitions="1.2*,1*" ColumnSpacing="12">
+        <Border Grid.Column="0" Classes="card">
+          <ListBox ItemsSource="{Binding Resources}" SelectedItem="{Binding SelectedResource}">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="models:DiscoverResourceItem">
+                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,2">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Title}" FontWeight="SemiBold" FontSize="14"
+                             Foreground="#ECEDEF" TextTrimming="CharacterEllipsis" />
+                  <Border Grid.Row="0" Grid.Column="1" Classes="accent-pill">
+                    <TextBlock Text="{Binding SourceName}" FontSize="11" FontWeight="SemiBold" Foreground="#FFB942" />
+                  </Border>
+                  <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" FontSize="11" Foreground="#9299A3"
+                             TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding Category}" />
+                    <Run Text=" · " />
+                    <Run Text="{Binding Author}" />
+                    <Run Text=" · " />
+                    <Run Text="{Binding McVersionsText}" />
+                  </TextBlock>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+
+        <Border Grid.Column="1" Classes="card">
+          <Grid RowDefinitions="*,Auto" RowSpacing="12">
+            <ScrollViewer Grid.Row="0">
+              <StackPanel Spacing="10" IsVisible="{Binding HasSelectedResource}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Border Classes="accent-pill">
+                    <TextBlock Text="{Binding SelectedResource.SourceName}" FontSize="11" FontWeight="SemiBold" Foreground="#FFB942" />
+                  </Border>
+                  <Border Classes="pill">
+                    <TextBlock Text="{Binding SelectedResource.Category}" FontSize="11" Foreground="#ECEDEF" />
+                  </Border>
+                  <Border Classes="pill">
+                    <TextBlock Text="{Binding SelectedResource.DownloadsText}" FontSize="11" Foreground="#9299A3" />
+                  </Border>
+                </StackPanel>
+                <TextBlock Text="{Binding SelectedResource.Title}" FontSize="18" FontWeight="SemiBold"
+                           Foreground="#ECEDEF" TextWrapping="Wrap" />
+                <TextBlock FontSize="12" Foreground="#9299A3">
+                  <Run Text="Author: " />
+                  <Run Text="{Binding SelectedResource.Author}" />
+                  <Run Text=" · MC: " />
+                  <Run Text="{Binding SelectedResource.McVersionsText}" />
+                </TextBlock>
+                <Border Background="#141619" BorderBrush="#2A2D32" BorderThickness="1" CornerRadius="8" Padding="12">
+                  <TextBlock Text="{Binding SelectedResource.Summary}" FontSize="12" Foreground="#ECEDEF"
+                             TextWrapping="Wrap" LineHeight="19" />
+                </Border>
+              </StackPanel>
+            </ScrollViewer>
+
+            <Button Grid.Row="1" Classes="secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    IsEnabled="{Binding HasSelectedResource}"
+                    Command="{Binding OpenSelectedUrlCommand}"
+                    Content="{Binding Source={x:Static loc:Loc.Instance}, Path=DiscoverOpenLink}" />
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+
+    <Border Grid.Row="2" Background="#16181C" BorderBrush="#2A2D32" BorderThickness="1" CornerRadius="8" Padding="12,8">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+        <Border Width="8" Height="8" CornerRadius="4" Background="#FFB942" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="{Binding BridgeStatusText}" FontSize="12" Foreground="#9299A3"
+                   TextTrimming="CharacterEllipsis" />
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>
