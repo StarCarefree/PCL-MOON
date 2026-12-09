@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.RegularExpressions;
 
 namespace PCL.Core.Minecraft.Java.Scanner;
 
@@ -64,14 +63,15 @@ public class UnixPathJavaScanner : IJavaScanner
         }
     }
 
-    private static string[] SplitPathEntries(string pathVariable)
+    internal static string[] SplitPathEntries(string pathVariable)
     {
         if (pathVariable.Contains(';'))
             return pathVariable.Split(';', StringSplitOptions.RemoveEmptyEntries);
 
-        // Windows 下单测目录可能带盘符（如 C:\...），不能按冒号盲切。
-        if (Regex.IsMatch(pathVariable, @"[A-Za-z]:[/\\]"))
-            return [pathVariable];
+        // 仅当整条路径以单盘符（如 C:\...）开头时视作单条 Windows 路径，避免误把 POSIX PATH 中的 "bin:/var" 当盘符。
+        var trimmed = pathVariable.Trim().Trim('"');
+        if (trimmed.Length >= 3 && char.IsAsciiLetter(trimmed[0]) && trimmed[1] == ':' && trimmed[2] is '\\' or '/')
+            return [trimmed];
 
         return pathVariable.Split(':', StringSplitOptions.RemoveEmptyEntries);
     }

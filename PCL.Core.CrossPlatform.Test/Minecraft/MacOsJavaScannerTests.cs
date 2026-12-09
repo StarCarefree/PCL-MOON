@@ -82,4 +82,20 @@ public class MacOsJavaScannerTests
         Assert.IsTrue(results.Contains(Path.GetFullPath(fixture.Zulu21JavaPath), StringComparer.OrdinalIgnoreCase));
         Assert.IsTrue(results.Contains(Path.GetFullPath(fixture.PathJavaPath), StringComparer.OrdinalIgnoreCase));
     }
+
+    [TestMethod]
+    public void SplitPathEntries_ShouldHandlePosixColonsWithoutMisdetectingDriveLetters()
+    {
+        var posix = UnixPathJavaScanner.SplitPathEntries("/var/folders/xx/bin:/opt/homebrew/bin:/usr/bin");
+        CollectionAssert.AreEqual(new[] { "/var/folders/xx/bin", "/opt/homebrew/bin", "/usr/bin" }, posix);
+
+        var relativePosix = UnixPathJavaScanner.SplitPathEntries("relative/bin:/usr/local/bin");
+        CollectionAssert.AreEqual(new[] { "relative/bin", "/usr/local/bin" }, relativePosix);
+
+        var singleWin = UnixPathJavaScanner.SplitPathEntries(@"C:\Temp\jdk\bin");
+        CollectionAssert.AreEqual(new[] { @"C:\Temp\jdk\bin" }, singleWin);
+
+        var multiWin = UnixPathJavaScanner.SplitPathEntries(@"C:\Temp\a\bin;D:\Temp\b\bin");
+        CollectionAssert.AreEqual(new[] { @"C:\Temp\a\bin", @"D:\Temp\b\bin" }, multiWin);
+    }
 }
