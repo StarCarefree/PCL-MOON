@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using PCL.Core.App;
 using PCL.Core.App.Configuration;
 using PCL.Core.App.IoC;
+using PCL.Core.Logging;
 using PCL.Core.Minecraft.IdentityModel;
 using PCL.Core.Minecraft.Profile.Models;
 using PCL.Core.Minecraft.Profile.Authentication;
@@ -21,14 +22,18 @@ namespace PCL.Core.Minecraft.Profile;
 [LifecycleService(LifecycleState.Loaded)]
 public partial class ProfileService
 {
-    private static readonly ProfileManagement<McProfile> _profiles = new();
+    private static ProfileManagement<McProfile> _profiles = new();
     private static readonly object _saveLock = new();
     private static bool _canPersist = true;
+    private static string? _unreadableRawProfile;
+    private static string? _backupDirectoryOverride;
+    private static Func<string, bool>? _persistOverrideForTest;
 
     public static IReadOnlyList<McProfile> Profiles => _profiles.GetAll();
     public static McProfile? Current => _profiles.Current;
     public static int LastUsedProfile => _profiles.LastUsed;
     public static bool IsLoaded => _profiles.IsLoaded;
+    public static bool HasUnreadableStorage => !_canPersist;
     public static bool IsCreatingProfile { get; set; }
 
     [LifecycleStart]
@@ -47,18 +52,26 @@ public partial class ProfileService
     public static void Load()
     {
         if (_profiles.IsLoaded) return;
+        Load(ConfigService.GetProvider(ConfigSource.SharedEncrypt), ConfigService.GetProvider(ConfigSource.Shared));
+    }
 
-        var encryptedProvider = ConfigService.GetProvider(ConfigSource.SharedEncrypt);
+    internal static void Load(IConfigProvider encryptedProvider, IConfigProvider sharedProvider)
+    {
+        if (_profiles.IsLoaded) return;
+
         var hasConfiguredProfiles = encryptedProvider.GetValue<string>("Profile", out var configured);
-        if (!hasConfiguredProfiles && ConfigService.GetProvider(ConfigSource.Shared).GetValue<string>("Profile", out var rawProfile))
+        if (!hasConfiguredProfiles && sharedProvider.GetValue<string>("Profile", out var rawProfile))
         {
             if (_TryLoad(rawProfile))
             {
+                _canPersist = true;
+                _unreadableRawProfile = null;
                 _EnsureProfileIds();
                 Save();
                 return;
             }
-            Context.Error("档案加密配置无法读取；为避免覆盖原始凭据，本次不会保存档案配置。");
+            LogWrapper.Error("Profile", "档案加密配置无法读取；为避免空列表覆盖原始凭据，在用户主动添加新档案前不会保存档案配置。");
+            _unreadableRawProfile = rawProfile;
             _canPersist = false;
             _profiles.LoadFromString("{\"lastUsed\":-1,\"profiles\":[]}");
             return;
@@ -67,10 +80,13 @@ public partial class ProfileService
         {
             if (_TryLoad(configured))
             {
+                _canPersist = true;
+                _unreadableRawProfile = null;
                 _EnsureProfileIds();
                 return;
             }
-            Context.Error("档案配置格式无效；为避免覆盖原始凭据，本次不会保存档案配置。");
+            LogWrapper.Error("Profile", "档案配置格式无效；为避免空列表覆盖原始凭据，在用户主动添加新档案前不会保存档案配置。");
+            _unreadableRawProfile = configured;
             _canPersist = false;
             _profiles.LoadFromString("{\"lastUsed\":-1,\"profiles\":[]}");
             return;
@@ -78,11 +94,14 @@ public partial class ProfileService
 
         if (!_TryMigrateLegacy(out var migrated))
         {
-            Context.Error("迁移旧档案失败；为避免覆盖原始凭据，本次不会保存档案配置。");
+            LogWrapper.Error("Profile", "迁移旧档案失败；为避免空列表覆盖原始凭据，在用户主动添加新档案前不会保存档案配置。");
+            _unreadableRawProfile = null;
             _canPersist = false;
             _profiles.LoadFromString("{\"lastUsed\":-1,\"profiles\":[]}");
             return;
         }
+        _canPersist = true;
+        _unreadableRawProfile = null;
         _profiles.LoadFromString(migrated ?? "{\"lastUsed\":-1,\"profiles\":[]}");
         Save();
     }
@@ -91,7 +110,13 @@ public partial class ProfileService
     {
         if (!IsLoaded || !_canPersist) return;
         lock (_saveLock)
-            Config.System.ProfilesConfig.SetValue(_profiles.Serialize(), forceNewValue: true);
+        {
+            var serialized = _profiles.Serialize();
+            if (_persistOverrideForTest is not null)
+                _persistOverrideForTest(serialized);
+            else
+                Config.System.ProfilesConfig.SetValue(serialized, forceNewValue: true);
+        }
     }
 
     public static void Add(McProfile profile, bool select = true)
@@ -99,6 +124,8 @@ public partial class ProfileService
         _EnsureLoaded();
         if (string.IsNullOrWhiteSpace(profile.ProfileId)) profile.ProfileId = Guid.NewGuid().ToString("N");
         _profiles.Add(profile, select);
+        // 仅在用户主动添加新档案时恢复持久化，防止空列表自动覆盖损坏前的原始凭据。
+        if (!_canPersist && !_TryResumePersistenceOnUserWrite()) return;
         Save();
     }
 
@@ -313,7 +340,7 @@ public partial class ProfileService
         }
         catch (Exception ex)
         {
-            Context.Warn("读取新档案配置失败，将尝试迁移旧档案", ex);
+            LogWrapper.Warn(ex, "Profile", "读取新档案配置失败，将尝试迁移旧档案");
             return false;
         }
     }
@@ -398,7 +425,7 @@ public partial class ProfileService
         }
         catch (Exception ex)
         {
-            Context.Error("迁移旧档案失败", ex);
+            LogWrapper.Error(ex, "Profile", "迁移旧档案失败");
             return false;
         }
     }
@@ -408,5 +435,50 @@ public partial class ProfileService
         if (string.IsNullOrEmpty(value)) return string.Empty;
         try { return EncryptHelper.SecretDecrypt(value); }
         catch { return value; }
+    }
+
+    private static bool _TryResumePersistenceOnUserWrite()
+    {
+        if (_canPersist) return true;
+        // 先自检加密可用性，避免 DPAPI 或密钥文件处于瞬时故障时放开写盘。
+        try
+        {
+            _ = EncryptHelper.SecretEncrypt("{}");
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Error(ex, "Profile", "当前加密服务不可用，无法保存新添加的档案配置。");
+            return false;
+        }
+        _BackupUnreadableProfile();
+        _canPersist = true;
+        _unreadableRawProfile = null;
+        LogWrapper.Warn("Profile", "用户已添加新档案，已备份不可读的旧档案配置并恢复持久化保存。");
+        return true;
+    }
+
+    private static void _BackupUnreadableProfile()
+    {
+        if (string.IsNullOrEmpty(_unreadableRawProfile)) return;
+        try
+        {
+            var dir = _backupDirectoryOverride ?? Paths.SharedData;
+            Directory.CreateDirectory(dir);
+            var backupPath = Path.Combine(dir, $"profile-unreadable-{DateTime.Now:yyyyMMddHHmmssfff}.bak");
+            File.WriteAllText(backupPath, _unreadableRawProfile);
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "Profile", "备份不可读的旧档案配置失败");
+        }
+    }
+
+    internal static void ResetForTesting(string? backupDir = null, Func<string, bool>? persistOverride = null)
+    {
+        _profiles = new();
+        _canPersist = true;
+        _unreadableRawProfile = null;
+        _backupDirectoryOverride = backupDir;
+        _persistOverrideForTest = persistOverride;
     }
 }
