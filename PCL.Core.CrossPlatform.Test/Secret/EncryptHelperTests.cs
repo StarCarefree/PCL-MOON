@@ -125,4 +125,36 @@ public class EncryptHelperTests
         protectedBlob[^1] ^= 0xFF;
         Assert.Throws<AuthenticationTagMismatchException>(() => protector.Unprotect(protectedBlob));
     }
+
+    [TestMethod]
+    public void LoadKey_WindowsDpapiVersionOnNonWindowsBuild_ShouldNotQuarantineOrOverwrite()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "pcl-win-dpapi-guard-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        var keyFile = Path.Combine(tempDir, "UserKey.bin");
+        var originalBytes = EncryptHelper.EncryptionData.ToBytes(new EncryptHelper.EncryptionData
+        {
+            Version = 2,
+            Data = [1, 2, 3, 4, 5, 6, 7, 8]
+        });
+        File.WriteAllBytes(keyFile, originalBytes);
+
+        try
+        {
+            EncryptHelper.OverrideKeyFile(keyFile);
+            EncryptHelper.ResetPlatformProtector();
+            EncryptHelper.ResetKeyCache();
+
+            Assert.Throws<InvalidOperationException>(() => _ = EncryptHelper.EncryptionKey);
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(keyFile));
+            Assert.IsEmpty(Directory.GetFiles(tempDir, "UserKey.bin.broken-*"));
+        }
+        finally
+        {
+            EncryptHelper.OverrideKeyFile(null);
+            EncryptHelper.ResetPlatformProtector();
+            EncryptHelper.ResetKeyCache();
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
 }

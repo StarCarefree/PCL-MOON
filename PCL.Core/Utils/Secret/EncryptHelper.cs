@@ -279,6 +279,12 @@ public static class EncryptHelper
                 if (_TryProtect(legacyKey, out var migrated) && _WriteKeyFile(keyFile, migrated))
                     LogWrapper.Info("Encryption", $"用户密钥已迁移至 version 2（CNG DPAPI）：{keyFile}");
                 return legacyKey;
+#else
+            case 1:
+            case 2:
+                // Windows DPAPI 密钥不能被非 Windows 目标当成损坏文件隔离重建，避免破坏正式版凭据。
+                throw new InvalidOperationException(
+                    $"检测到 Windows DPAPI 密钥（version {data.Version}），当前跨平台构建无法解密，已中止以防覆盖正式版密钥：{keyFile}");
 #endif
             case 3:
                 return PlatformProtector.Unprotect(data.Data);

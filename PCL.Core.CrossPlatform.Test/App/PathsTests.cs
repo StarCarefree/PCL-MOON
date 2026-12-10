@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PCL.Core.App;
@@ -101,6 +102,28 @@ public class PathsTests
         Assert.AreEqual(Path.Combine(localAppData, "PCLCE"), release.SharedLocalData);
         Assert.AreEqual(Path.Combine(temp, "PCLCE"), release.Temp);
         Assert.AreEqual(Path.Combine(appData, ".PCLCE"), release.OldSharedData);
+    }
+
+    [TestMethod]
+    public void ResolveDefaultPaths_WindowsCrossPlatformBuild_ShouldIsolateFromWindowsNativePclce()
+    {
+        var exeDir = @"C:\Games\PCL";
+        var appData = @"C:\Users\tester\AppData\Roaming";
+        var localAppData = @"C:\Users\tester\AppData\Local";
+        var temp = @"C:\Temp";
+
+        var release = Paths.ResolveDefaultPaths(
+            "windows", @"C:\Users\tester", exeDir, temp, appData, localAppData, isDebug: false, useWindowsNativeStorage: false);
+        Assert.AreEqual(Path.Combine(appData, "PCL-MOON_CrossPlatform"), release.SharedData);
+        Assert.AreEqual(Path.Combine(localAppData, "PCL-MOON_CrossPlatform"), release.SharedLocalData);
+        Assert.AreEqual(Path.Combine(temp, "PCL-MOON_CrossPlatform"), release.Temp);
+        Assert.IsFalse(release.SharedData.Contains("PCLCE", StringComparison.OrdinalIgnoreCase));
+
+        var debug = Paths.ResolveDefaultPaths(
+            "windows", @"C:\Users\tester", exeDir, temp, appData, localAppData, isDebug: true, useWindowsNativeStorage: false);
+        Assert.AreEqual(Path.Combine(appData, "PCL-MOON_CrossPlatform_Debug"), debug.SharedData);
+        Assert.AreEqual(Path.Combine(localAppData, "PCL-MOON_CrossPlatform_Debug"), debug.SharedLocalData);
+        Assert.AreEqual(Path.Combine(temp, "PCL-MOON_CrossPlatform_Debug"), debug.Temp);
     }
 
     [TestMethod]

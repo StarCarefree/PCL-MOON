@@ -77,10 +77,23 @@ public static class Paths
         string localAppDataDir,
         bool isDebug,
         string? xdgDataHome = null,
-        string? xdgCacheHome = null)
+        string? xdgCacheHome = null,
+        bool useWindowsNativeStorage = true)
     {
         if (string.Equals(osName, "windows", StringComparison.OrdinalIgnoreCase))
         {
+            if (!useWindowsNativeStorage)
+            {
+                // 非 WINDOWS 目标构建在 Windows 上运行时不具备 CNG DPAPI，必须与正式版 PCLCE 隔离，防止覆盖 UserKey.bin 与共享配置。
+                var cpName = isDebug ? "PCL-MOON_CrossPlatform_Debug" : "PCL-MOON_CrossPlatform";
+                var cpOldName = isDebug ? ".PCL-MOON_CrossPlatform_Debug" : ".PCL-MOON_CrossPlatform";
+                return new PlatformPaths(
+                    Path.Combine(appDataDir, cpName),
+                    Path.Combine(appDataDir, cpName),
+                    Path.Combine(localAppDataDir, cpName),
+                    Path.Combine(tempDir, cpName),
+                    Path.Combine(appDataDir, cpOldName));
+            }
             var winName = isDebug ? "PCLCE_Debug" : "PCLCE";
             var winOldName = isDebug ? ".PCLCEDebug" : ".PCLCE";
             return new PlatformPaths(
@@ -137,6 +150,11 @@ public static class Paths
                 ? "osx"
                 : "linux";
 
+#if WINDOWS
+        const bool useWindowsNativeStorage = true;
+#else
+        const bool useWindowsNativeStorage = false;
+#endif
         var resolved = ResolveDefaultPaths(
             osName,
             homeDir,
@@ -146,7 +164,8 @@ public static class Paths
             Environment.GetFolderPath(Special.LocalApplicationData),
             isDebug,
             Environment.GetEnvironmentVariable("XDG_DATA_HOME"),
-            Environment.GetEnvironmentVariable("XDG_CACHE_HOME"));
+            Environment.GetEnvironmentVariable("XDG_CACHE_HOME"),
+            useWindowsNativeStorage: useWindowsNativeStorage);
 
         _data = resolved.Data;
         _sharedData = resolved.SharedData;
