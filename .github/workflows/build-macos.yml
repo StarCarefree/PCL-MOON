@@ -43,6 +43,7 @@ on:
 jobs:
   build-and-package:
     runs-on: ${{ github.event.inputs.runner || 'macos-15' }}
+    timeout-minutes: 45
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
@@ -98,6 +99,8 @@ jobs:
 
       - name: Setup Rust macOS targets
         run: |
+          uname -a
+          sw_vers
           rustc --version
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
