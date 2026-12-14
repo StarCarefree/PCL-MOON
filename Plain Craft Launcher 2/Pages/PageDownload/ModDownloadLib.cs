@@ -1652,7 +1652,7 @@ public static class ModDownloadLib
                 var neo = (ModDownload.DlNeoForgeListEntry)info;
                 var url = neo.UrlBase + "-installer.jar";
                 files.Add(new DownloadFile(
-                    new[] { url.Replace("maven.neoforged.net/releases", "bmclapi2.bangbang93.com/maven"), url }, target,
+                    ModDownload.DlSourceOrder([url], [url.Replace("maven.neoforged.net/releases", "bmclapi2.bangbang93.com/maven")]), target,
                     new ModBase.FileChecker(64 * 1024)));
             }
             else if (info.forgeType == ModDownload.DlForgelikeEntry.ForgelikeType.Cleanroom)
@@ -1666,12 +1666,10 @@ public static class ModDownloadLib
             {
                 // Forge
                 var forge = (ModDownload.DlForgeVersionEntry)info;
+                var officialForgeUrl = $"https://files.minecraftforge.net/maven/net/minecraftforge/forge/{forge.Inherit}-{forge.FileVersion}/forge-{forge.Inherit}-{forge.FileVersion}-{forge.Category}.{forge.FileExtension}";
+                var bmclapiForgeUrl = $"https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/{forge.Inherit}-{forge.FileVersion}/forge-{forge.Inherit}-{forge.FileVersion}-{forge.Category}.{forge.FileExtension}";
                 files.Add(new DownloadFile(
-                    new[]
-                    {
-                        $"https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/{forge.Inherit}-{forge.FileVersion}/forge-{forge.Inherit}-{forge.FileVersion}-{forge.Category}.{forge.FileExtension}",
-                        $"https://files.minecraftforge.net/maven/net/minecraftforge/forge/{forge.Inherit}-{forge.FileVersion}/forge-{forge.Inherit}-{forge.FileVersion}-{forge.Category}.{forge.FileExtension}"
-                    }, target, new ModBase.FileChecker(64 * 1024, hash: forge.Hash)));
+                    ModDownload.DlSourceOrder([officialForgeUrl], [bmclapiForgeUrl]), target, new ModBase.FileChecker(64 * 1024, hash: forge.Hash)));
             }
 
             // 构造加载器
@@ -2041,7 +2039,7 @@ public static class ModDownloadLib
                 var neo = (ModDownload.DlNeoForgeListEntry)info;
                 var url = neo.UrlBase + "-installer.jar";
                 files.Add(new DownloadFile(
-                    new[] { url.Replace("maven.neoforged.net/releases", "bmclapi2.bangbang93.com/maven"), url },
+                    ModDownload.DlSourceOrder([url], [url.Replace("maven.neoforged.net/releases", "bmclapi2.bangbang93.com/maven")]),
                     installerAddress, new ModBase.FileChecker(64 * 1024)));
             }
             else if (info.forgeType == ModDownload.DlForgelikeEntry.ForgelikeType.Cleanroom)
@@ -2058,11 +2056,10 @@ public static class ModDownloadLib
                 var fileName =
                     $"{forge.Inherit.Replace("-", "_")}-{forge.FileVersion}/forge-{forge.Inherit.Replace("-", "_")}-{forge.FileVersion}-{forge.Category}.{forge.FileExtension}";
                 files.Add(new DownloadFile(
-                    new[]
-                    {
-                        $"https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/{fileName}",
-                        $"https://files.minecraftforge.net/maven/net/minecraftforge/forge/{fileName}"
-                    }, installerAddress, new ModBase.FileChecker(64 * 1024, hash: forge.Hash)));
+                    ModDownload.DlSourceOrder(
+                        [$"https://files.minecraftforge.net/maven/net/minecraftforge/forge/{fileName}"],
+                        [$"https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/{fileName}"]),
+                    installerAddress, new ModBase.FileChecker(64 * 1024, hash: forge.Hash)));
             }
 
             task.output = files;
@@ -2943,7 +2940,7 @@ public static class ModDownloadLib
             var officialUrl = $"https://meta.fabricmc.net/v2/versions/loader/{safeName}/{fabricVersion}/profile/json";
 
             string json = null;
-            foreach (var url in new[] { bmclapiUrl, officialUrl })
+            foreach (var url in ModDownload.DlSourceOrder([officialUrl], [bmclapiUrl]))
             {
                 try
                 {

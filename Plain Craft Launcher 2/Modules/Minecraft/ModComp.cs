@@ -2942,10 +2942,10 @@ public static class ModComp
                     // TODO: 移除龙猫写的直接下载，换用提醒用户手动下载相关模组
                     if (string.IsNullOrWhiteSpace(url))
                         url =
-                            $"https://edge.forgecdn.net/files/{int.Parse(Id[..4])}/{int.Parse(Id[4..])}/{FileName}";
+                            $"https://mediafilez.forgecdn.net/files/{int.Parse(Id[..4])}/{int.Parse(Id[4..])}/{FileName}";
                     url = url.Replace(FileName, WebUtility.UrlEncode(FileName)); // 对文件名进行编码
                     url = url.Replace("+", "%20"); // 修正被编码成 + 的空格，CurseForge 会对 + 号也进行编码
-                    DownloadUrls = ModDownload.DlSourceModDownloadGet(HandleCurseForgeDownloadUrls(url)); // 添加镜像源
+                    DownloadUrls = [HandleCurseForgeDownloadUrls(url)];
                     // Dependencies
                     if (data.ContainsKey("dependencies"))
                     {
@@ -3011,7 +3011,7 @@ public static class ModComp
                     {
                         var file = data["files"].AsArray().FirstOrDefault(f => f?["primary"]?.GetValue<bool>() == true) ?? data["files"][0];
                         FileName = (string)file["filename"];
-                        DownloadUrls = ModDownload.DlSourceModDownloadGet(file["url"].ToString()); // 同时添加了镜像源
+                        DownloadUrls = [file["url"].ToString()];
                         Hash = (string)file["hashes"]["sha1"];
                     }
 
@@ -3198,7 +3198,8 @@ public static class ModComp
                 throw new InvalidCastException("DownloadUrls 为空");
             }
             
-            return new DownloadFile(HandleModrinthDownloadUrls(DownloadUrls, reason, version, modLoader),
+            var orderedUrls = ModDownload.DlSourceModDownloadGet(DownloadUrls);
+            return new DownloadFile(HandleModrinthDownloadUrls(orderedUrls, reason, version, modLoader),
                 localAddress + (localAddress.EndsWithF(@"\") ? CompFileNameSanitize(FileName) : ""),
                 new ModBase.FileChecker(hash: Hash), true);
         }
@@ -3208,8 +3209,9 @@ public static class ModComp
         /// </summary>
         public static string HandleCurseForgeDownloadUrls(string url)
         {
-            return url.Replace("-service.overwolf.wtf", ".forgecdn.net").Replace("://media.", "://edge.")
-                .Replace("://mediafilez.", "://edge.");
+            return url.Replace("-service.overwolf.wtf", ".forgecdn.net")
+                .Replace("://media.", "://mediafilez.")
+                .Replace("://edge.", "://mediafilez.");
         }
 
         /// <summary>

@@ -12,7 +12,6 @@ namespace PCL.Network;
 public static class FileDownloader
 {
     private const int RequestTimeoutMilliseconds = 30_000;
-    private const int MaxDownloadRetries = 3;
     // Authenticated file headers must not reach a redirect target or a shared cookie jar.
     private static readonly HttpClient PrivateDownloadClient = new(new HttpClientHandler
     {
@@ -65,42 +64,80 @@ public static class FileDownloader
         Directory.CreateDirectory(Path.GetDirectoryName(localPath) ?? throw new ArgumentException("下载路径无效", nameof(localPath)));
 
         Exception? lastException = null;
-        for (var retry = 0; retry <= MaxDownloadRetries; retry++)
+        var sourceErrors = HasPrivateHeaders(trackedFile) ? null : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var retry = 0; ; retry++)
         {
-            foreach (var url in urlList)
+            for (var urlIndex = 0; urlIndex < urlList.Count; urlIndex++)
             {
-                try
+                var url = urlList[urlIndex];
+                var retriedCurrentSource = false;
+                while (true)
                 {
-                    await DownloadSingleAsync(url, localPath, useBrowserUserAgent, customUserAgent, cancellationToken,
-                        enableParallelChunks, trackedFile).ConfigureAwait(false);
-                    return;
-                }
-                catch (OperationCanceledException)
-                {
-                    CleanupTempFiles(localPath);
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    lastException = HasPrivateHeaders(trackedFile) ? SafePrivateError(ex) : ex;
-                    CleanupTempFiles(localPath);
-                    ModBase.Log(lastException, $"[Download] 下载源失败：{DownloadSource(url, trackedFile)}", ModBase.LogLevel.Debug);
-                    if (HasPrivateHeaders(trackedFile) && ex is HttpRequestException { StatusCode: { } status }
-                        && (int)status is >= 300 and < 500)
-                        throw lastException;
+                    try
+                    {
+                        await DownloadSingleAsync(url, localPath, useBrowserUserAgent, customUserAgent, cancellationToken,
+                            enableParallelChunks, trackedFile).ConfigureAwait(false);
+                        return;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        CleanupTempFiles(localPath);
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        lastException = HasPrivateHeaders(trackedFile) ? SafePrivateError(ex) : ex;
+                        CleanupTempFiles(localPath);
+                        if (HasPrivateHeaders(trackedFile) && ex is HttpRequestException { StatusCode: { } status }
+                            && (int)status is >= 300 and < 500)
+                        {
+                            ModBase.Log(lastException, $"[Download] 下载源失败：{DownloadSource(url, trackedFile)}");
+                            throw lastException;
+                        }
+
+                        if (sourceErrors is not null)
+                        {
+                            var host = Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed.Host : url;
+                            sourceErrors[host] = FormatSourceErrorSummary(ex);
+                        }
+
+                        if (!retriedCurrentSource && urlList.Count > 1 && retry == 0 &&
+                            DownloadSourcePolicy.ShouldRetryCurrentSourceBeforeFallback(ex))
+                        {
+                            retriedCurrentSource = true;
+                            ModBase.Log(lastException, $"[Download] 下载源首跳抖动，原地重试一次：{DownloadSource(url, trackedFile)}");
+                            await Task.Delay(RandomUtils.NextInt(250, 450), cancellationToken).ConfigureAwait(false);
+                            continue;
+                        }
+
+                        var nextHint = urlIndex + 1 < urlList.Count
+                            ? $"，切换至备用源：{DownloadSource(urlList[urlIndex + 1], trackedFile)}"
+                            : string.Empty;
+                        ModBase.Log(lastException, $"[Download] 下载源失败：{DownloadSource(url, trackedFile)}{nextHint}");
+                        break;
+                    }
                 }
             }
 
-            if (retry >= MaxDownloadRetries)
+            var maxRetries = DownloadSourcePolicy.GetMaxDownloadRetries(lastException);
+            if (retry >= maxRetries)
                 break;
 
-            ModBase.Log(lastException, $"[Download] 重试 {retry + 1}/{MaxDownloadRetries}：{localPath}",
-                ModBase.LogLevel.Debug);
-            await Task.Delay(RandomUtils.NextInt(300, 500 + retry * 300), cancellationToken).ConfigureAwait(false);
+            var delayMs = DownloadSourcePolicy.GetRetryDelayMilliseconds(lastException, retry, RandomUtils.NextInt(0, 400));
+            ModBase.Log(lastException, $"[Download] 重试 {retry + 1}/{maxRetries}（等待 {delayMs}ms）：{localPath}");
+            await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
         }
+
+        if (sourceErrors is { Count: > 1 })
+            throw new IOException($"下载失败：{localPath}（{string.Join("; ", sourceErrors.Select(kv => $"{kv.Key}: {kv.Value}"))}）", lastException);
 
         throw new IOException($"下载失败：{localPath}", lastException);
     }
+
+    private static string FormatSourceErrorSummary(Exception ex)
+        => ex is HttpRequestException { StatusCode: { } code }
+            ? $"HTTP {(int)code}"
+            : ex.GetType().Name;
 
     private static async Task DownloadSingleAsync(string url, string localPath, bool useBrowserUserAgent,
         string customUserAgent, CancellationToken cancellationToken, bool enableParallelChunks, DownloadFile? trackedFile)

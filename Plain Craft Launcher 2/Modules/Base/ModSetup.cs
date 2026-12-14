@@ -35,6 +35,12 @@ public class ModSetup
             e => ToolDownloadFileConnection((int)e.Value!)));
         Config.Download.SpeedLimitConfig.Observe(new ConfigObserver(ConfigEvent.Changed,
             e => ToolDownloadSpeed((int)e.Value!)));
+        Config.Download.FileSourceConfig.Observe(new ConfigObserver(ConfigEvent.Changed,
+            _ => ModDownload.ResetPreferMojang()));
+        Config.Download.VersionListSourceConfig.Observe(new ConfigObserver(ConfigEvent.Changed,
+            _ => ModDownload.ResetPreferMojang()));
+        Config.Download.Comp.CompSourceSolutionConfig.Observe(new ConfigObserver(ConfigEvent.Changed,
+            _ => ModComp.compFilesCache.Clear()));
 
         // === UI - Launcher ===
         Config.Preference.Theme.WindowOpacityConfig.Observe(new ConfigObserver(ConfigEvent.Changed,

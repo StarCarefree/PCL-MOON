@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using PCL.Core.IO.Net;
 
 namespace PCL.Network;
 
@@ -54,7 +55,10 @@ internal static class DownloadResourceManager
         DownloadQuotaLease? hostLease = null;
         try
         {
-            hostLease = await hostEntry.Quota.AcquireAsync(1, () => ModNet.NetTaskConnectionsPerHostLimit,
+            hostLease = await hostEntry.Quota.AcquireAsync(1,
+                () => Math.Min(ModNet.NetTaskConnectionsPerHostLimit,
+                    DownloadSourcePolicy.GetHostConnectionLimit(host,
+                        Math.Clamp(ModNet.NetTaskConnectionLimit, 1, ModNet.NetTaskConnectionLimitMax))),
                 cancellationToken)
             .ConfigureAwait(false);
             var globalLease = await ConnectionQuota.AcquireAsync(1,
@@ -85,6 +89,8 @@ internal static class DownloadResourceManager
     public static void OnConnectionLimitChanged()
     {
         ConnectionQuota.NotifyCapacityChanged();
+        foreach (var entry in HostConnectionQuotas.Values)
+            entry.Quota.NotifyCapacityChanged();
     }
 
     #region Throttle

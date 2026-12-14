@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using PCL.Core.App;
 using PCL.Core.App.Localization;
+using PCL.Core.IO.Net;
 using PCL.Core.IO.Net.Http;
 using PCL.Core.Utils;
 using PCL.Network;
@@ -319,6 +320,15 @@ public static class ModDownload
             }
         }
 
+        if (loader.IsAborted || loader.output.Value is null)
+            return;
+
+        if (Config.Download.VersionListSource == 1 && !loader.output.IsOfficial)
+        {
+            dlPreferMojang = false;
+            ModBase.Log("[Download] Mojang 版本列表加载缓慢或失败，已由镜像源返回，后续下载将优先使用镜像源");
+        }
+
         // 提取所有 Drop 序数
         var drops = new List<int>();
         foreach (JsonObject version in loader.output.Value["versions"].AsArray())
@@ -347,6 +357,10 @@ public static class ModDownload
             var versions = (JsonArray)json["versions"];
             if (versions.Count < 200)
                 throw new Exception(Lang.Text("Minecraft.Download.Error.VersionListOperationFailed", "Mojang", json));
+            // 仅统计 Mojang 官方清单耗时，避免后续第三方 UVMC 请求污染测速
+            var deltaTime = TimeUtils.GetTimeTick() - startTime;
+            dlPreferMojang = deltaTime < 4000;
+            ModBase.Log($"[Download] Mojang 官方源加载耗时：{deltaTime}ms，{(dlPreferMojang ? "可优先使用官方源" : "不优先使用官方源")}");
             // 添加 UVMC 项
             var cacheFilePath = ModBase.pathTemp + @"Cache\uvmc-download.json";
             if (!File.Exists(cacheFilePath))
@@ -369,14 +383,6 @@ public static class ModDownload
             catch (Exception ex)
             {
                 ModBase.Log(ex, "[Download] UVMC 列表加载失败，忽略列表内容");
-            }
-
-            // 确定官方源是否可用
-            if (!dlPreferMojang)
-            {
-                var deltaTime = TimeUtils.GetTimeTick() - startTime;
-                dlPreferMojang = deltaTime < 4000;
-                ModBase.Log($"[Download] Mojang 官方源加载耗时：{deltaTime}ms，{(dlPreferMojang ? "可优先使用官方源" : "不优先使用官方源")}");
             }
 
             // 添加 PCL 特供项
@@ -490,17 +496,19 @@ public static class ModDownload
             {
                 case ModBase.LoadState.Finished:
                 {
-                    // 从当前的结果获取目标版本…
-                    foreach (JsonObject Version in dlClientListLoader.output.Value["versions"].AsArray())
-                        if ((string)Version["id"] == id)
-                            return Version["url"].ToString();
+                    if (TryFindClientVersionUrl(dlClientListLoader.output.Value, id) is { } finishedUrl)
+                        return finishedUrl;
                     // …如果没有，则重新尝试获取（在版本刚更新时可能出现这种情况，#5195）
                     dlClientListLoader.WaitForExit(id, isForceRestart: true);
                     break;
                 }
                 case ModBase.LoadState.Loading:
                 {
-                    dlClientListLoader.WaitForExit(id);
+                    // 先等待正在进行的列表加载完成，避免不同 input 强行重启并误杀共享子加载器
+                    dlClientListLoader.WaitForExit(dlClientListLoader.input);
+                    if (TryFindClientVersionUrl(dlClientListLoader.output.Value, id) is { } loadedUrl)
+                        return loadedUrl;
+                    dlClientListLoader.WaitForExit(id, isForceRestart: true);
                     break;
                 }
                 case ModBase.LoadState.Failed:
@@ -513,9 +521,8 @@ public static class ModDownload
             }
 
             // 重新查找版本
-            foreach (JsonObject Version in dlClientListLoader.output.Value["versions"].AsArray())
-                if ((string)Version["id"] == id)
-                    return Version["url"].ToString();
+            if (TryFindClientVersionUrl(dlClientListLoader.output.Value, id) is { } url)
+                return url;
             ModBase.Log($"未发现版本 {id} 的 json 下载地址，版本列表返回为：{"\r\n"}{dlClientListLoader.output.Value}",
                 ModBase.LogLevel.Debug);
             return null;
@@ -525,6 +532,16 @@ public static class ModDownload
             ModBase.Log(ex, $"获取版本 {id} 的 json 下载地址失败");
             return null;
         }
+    }
+
+    private static string? TryFindClientVersionUrl(JsonObject? manifest, string id)
+    {
+        if (manifest?["versions"] is not JsonArray versions)
+            return null;
+        foreach (JsonObject version in versions)
+            if ((string?)version["id"] == id)
+                return version["url"]?.ToString();
+        return null;
     }
 
     #endregion
@@ -1986,43 +2003,19 @@ public static class ModDownload
     public static T DlModRequest<T>(string url, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var urls = new List<KeyValuePair<string, int>>();
         var mcimUrl = DlSourceModGet(url);
-        if ((mcimUrl ?? "") != (url ?? ""))
-            switch (Config.Download.Comp.CompSourceSolution)
-            {
-                case 0:
-                {
-                    urls.Add(new KeyValuePair<string, int>(mcimUrl, 5));
-                    urls.Add(new KeyValuePair<string, int>(mcimUrl, 10));
-                    urls.Add(new KeyValuePair<string, int>(url, 15));
-                    break;
-                }
-                case 1:
-                {
-                    urls.Add(new KeyValuePair<string, int>(url, 5));
-                    urls.Add(new KeyValuePair<string, int>(mcimUrl, 5));
-                    urls.Add(new KeyValuePair<string, int>(url, 15));
-                    urls.Add(new KeyValuePair<string, int>(mcimUrl, 10));
-                    break;
-                }
-
-                default:
-                {
-                    urls.Add(new KeyValuePair<string, int>(url, 5));
-                    urls.Add(new KeyValuePair<string, int>(url, 15));
-                    urls.Add(new KeyValuePair<string, int>(mcimUrl, 10));
-                    break;
-                }
-            }
+        var attempts = DownloadSourcePolicy.BuildCommunityApiAttempts(url, mcimUrl, Config.Download.Comp.CompSourceSolution);
 
         var exs = "";
-        foreach (var Source in urls)
+        Exception? lastEx = null;
+        for (var i = 0; i < attempts.Count; i++)
+        {
+            var attempt = attempts[i];
             try
             {
-                var json = Requester.FetchString(Source.Key, new RequestParam
+                var json = Requester.FetchString(attempt.Url, new RequestParam
                 {
-                    Timeout = Source.Value * 1000,
+                    Timeout = attempt.TimeoutSeconds * 1000,
                     UseBrowserUserAgent = true
                 }, cancellationToken);
                 if (typeof(T) == typeof(string)) return (T)(object)json;
@@ -2030,11 +2023,15 @@ public static class ModDownload
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
+                lastEx = ex;
+                ModBase.Log($"[Download] 社区资源接口失败（{attempt.Url}，超时 {attempt.TimeoutSeconds}s）：{ex.GetType().Name}: {ex.Message}" +
+                            (i + 1 < attempts.Count ? $"，尝试下一源：{attempts[i + 1].Url}" : ""));
                 // 镜像源可能随机爆炸，忽略就好（异常消息不含 URL，按请求的源判断）
-                if (!Source.Key.ContainsF("mcimirror")) exs += ex.Message + "\r\n";
+                if (!attempt.Url.ContainsF("mcimirror")) exs += ex.Message + "\r\n";
             }
+        }
 
-        throw new Exception(exs);
+        throw new Exception(string.IsNullOrWhiteSpace(exs) ? lastEx?.Message ?? "社区资源接口请求失败" : exs, lastEx);
     }
 
     /// <summary>
@@ -2053,85 +2050,66 @@ public static class ModDownload
         bool allowMirror = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var urls = new List<KeyValuePair<string, int>>();
         var mcimUrl = DlSourceModGet(url);
-        if ((mcimUrl ?? "") != (url ?? ""))
-            switch (allowMirror ? Config.Download.Comp.CompSourceSolution : 2)
-            {
-                case 0:
-                {
-                    urls.Add(new KeyValuePair<string, int>(mcimUrl, 5));
-                    urls.Add(new KeyValuePair<string, int>(mcimUrl, 10));
-                    urls.Add(new KeyValuePair<string, int>(url, 15));
-                    break;
-                }
-                case 1:
-                {
-                    urls.Add(new KeyValuePair<string, int>(url, 5));
-                    urls.Add(new KeyValuePair<string, int>(mcimUrl, 5));
-                    urls.Add(new KeyValuePair<string, int>(url, 15));
-                    urls.Add(new KeyValuePair<string, int>(mcimUrl, 10));
-                    break;
-                }
-
-                default:
-                {
-                    urls.Add(new KeyValuePair<string, int>(url, 5));
-                    urls.Add(new KeyValuePair<string, int>(url, 15));
-                    urls.Add(new KeyValuePair<string, int>(mcimUrl, 10));
-                    break;
-                }
-            }
+        var solution = allowMirror ? Config.Download.Comp.CompSourceSolution : 2;
+        var attempts = DownloadSourcePolicy.BuildCommunityApiAttempts(url, mcimUrl, solution);
 
         var exs = "";
-        foreach (var Source in urls)
+        Exception? lastEx = null;
+        for (var i = 0; i < attempts.Count; i++)
+        {
+            var attempt = attempts[i];
             try
             {
-                string json = Requester.Fetch(Source.Key, new FetchParam
+                string json = Requester.Fetch(attempt.Url, new FetchParam
                 {
                     Method = method,
                     Content = data, 
                     ContentType = contentType,
-                    Timeout = Source.Value * 1000
+                    Timeout = attempt.TimeoutSeconds * 1000
                 }, cancellationToken);
                 if (typeof(T) == typeof(string)) return (T)(object)json; // 沟槽的，为什么不能写 T is string
                 return (T)(object)ModBase.GetJson(json);
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                if (!Source.Key.ContainsF("mcimirror")) exs += ex.Message + "\r\n";
+                lastEx = ex;
+                ModBase.Log($"[Download] 社区资源接口失败（{attempt.Url}，超时 {attempt.TimeoutSeconds}s）：{ex.GetType().Name}: {ex.Message}" +
+                            (i + 1 < attempts.Count ? $"，尝试下一源：{attempts[i + 1].Url}" : ""));
+                if (!attempt.Url.ContainsF("mcimirror")) exs += ex.Message + "\r\n";
             }
+        }
 
-        throw new Exception(exs);
+        throw new Exception(string.IsNullOrWhiteSpace(exs) ? lastEx?.Message ?? "社区资源接口请求失败" : exs, lastEx);
     }
 
     #endregion
 
     #region DlSource | 镜像下载源
 
-    private static bool dlPreferMojang;
+    private static bool dlPreferMojang = true;
+
+    public static void ResetPreferMojang() => dlPreferMojang = true;
 
     /// <summary>
     ///     下载文件（而非获取版本列表）的时候，是否优先使用官方源。
     /// </summary>
     public static bool DlSourcePreferMojang =>
-        Config.Download.FileSource == 2 ||
-        (Config.Download.FileSource == 1 && dlPreferMojang);
+        DownloadSourcePolicy.PreferOfficial(Config.Download.FileSource, dlPreferMojang);
 
     /// <summary>
     ///     下载文件（而非获取版本列表）的时候，根据是否优先使用官方源决定使用 Url 的顺序。
     /// </summary>
     public static IEnumerable<string> DlSourceOrder(IEnumerable<string> officialUrls, IEnumerable<string> mirrorUrls)
     {
-        return DlSourcePreferMojang ? officialUrls.Union(mirrorUrls) : mirrorUrls.Union(officialUrls);
+        return DownloadSourcePolicy.OrderSources(officialUrls, mirrorUrls, DlSourcePreferMojang);
     }
 
     /// <summary>
     ///     获取版本列表（而非下载文件）的时候，是否优先使用官方源。
     /// </summary>
     public static bool DlVersionListPreferMojang =>
-        Config.Download.VersionListSource == 2 ||
-        (Config.Download.VersionListSource == 1 && dlPreferMojang);
+        DownloadSourcePolicy.PreferOfficial(Config.Download.VersionListSource, dlPreferMojang);
 
     /// <summary>
     ///     获取版本列表（而非下载文件）的时候，根据是否优先使用官方源决定使用 Url 的顺序。
@@ -2139,7 +2117,7 @@ public static class ModDownload
     public static IEnumerable<string> DlVersionListOrder(IEnumerable<string> officialUrls,
         IEnumerable<string> mirrorUrls)
     {
-        return DlVersionListPreferMojang ? officialUrls.Union(mirrorUrls) : mirrorUrls.Union(officialUrls);
+        return DownloadSourcePolicy.OrderSources(officialUrls, mirrorUrls, DlVersionListPreferMojang);
     }
 
 
@@ -2235,42 +2213,14 @@ public static class ModDownload
     /// <returns></returns>
     public static List<string> DlSourceModDownloadGet(string original)
     {
-        var res = new List<string>();
-        var mirrorDl = original.Replace("https://cdn.modrinth.com", "https://mod.mcimirror.top")
-            .Replace("https://edge.forgecdn.net",
-                "https://mod.mcimirror.top"); // like https://cdn.modrinth.com/data/P7dR8mSH/versions/X2hTodix/fabric-api-0.129.0%2B1.21.8.jar
-        // like https://edge.forgecdn.net/files/6767/951/jei-1.21.5-neoforge-21.4.0.27.jar
-        switch (Config.Download.Comp.CompSourceSolution)
-        {
-            case 0: // 镜像源
-            {
-                res.Add(mirrorDl);
-                res.Add(mirrorDl);
-                break;
-            }
-            case 1: // 平衡
-            {
-                res.Add(original);
-                res.Add(mirrorDl);
-                break;
-            }
-            case 2: // 官方源
-            {
-                res.Add(original);
-                res.Add(original); // 错误
-                break;
-            }
+        return DlSourceModDownloadGet([original]);
+    }
 
-            default:
-            {
-                Config.Download.Comp.CompSourceSolution = 1;
-                res.Add(original);
-                break;
-            }
-        }
-
-        res.Add(original);
-        return res;
+    public static List<string> DlSourceModDownloadGet(IEnumerable<string> urls)
+    {
+        if (Config.Download.Comp.CompSourceSolution is < 0 or > 2)
+            Config.Download.Comp.CompSourceSolution = 1;
+        return DownloadSourcePolicy.OrderCommunityDownloadUrls(urls, Config.Download.Comp.CompSourceSolution).ToList();
     }
 
     // Loader 自动切换
@@ -2297,6 +2247,8 @@ public static class ModDownload
                     beforeLoadersAllFailed = false;
                 if (SubLoader.Key.State == ModBase.LoadState.Finished)
                 {
+                    if (mainLoader.IsAborted)
+                        return;
                     // 检查加载器成功
                     mainLoader.output = SubLoader.Key.output;
                     DlSourceLoaderAbort(loaderList);
@@ -2312,6 +2264,8 @@ public static class ModDownload
             // 第一轮时：既然不直接使用已经加载好的结果，那就启动第一个加载器
             if (waitCycle == 0)
             {
+                if (mainLoader.IsAborted)
+                    return;
                 loaderList.First().Key.Start(mainLoader.input, isForceRestart);
                 foreach (var Loader in loaderList.Skip(1))
                     Loader.Key.State = ModBase.LoadState.Waiting; // 将其他源标记为未启动，以确保可以切换下载源（#184）
@@ -2329,6 +2283,8 @@ public static class ModDownload
                 }
                 else
                 {
+                    if (mainLoader.IsAborted)
+                        return;
                     // 若没有，则失败
                     Exception errorInfo = null;
                     for (int ii = 0, loopTo1 = loaderList.Count - 1; ii <= loopTo1; ii++)
@@ -2354,7 +2310,9 @@ public static class ModDownload
             // 检查父加载器中断
             if (mainLoader.IsAborted)
             {
-                DlSourceLoaderAbort(loaderList);
+                // 仅在父加载器真正取消时中断共享子加载器；若已由新运行接管（State == Loading），不能误杀新运行的子加载器
+                if (mainLoader.State == ModBase.LoadState.Aborted)
+                    DlSourceLoaderAbort(loaderList);
                 return;
             }
         }
