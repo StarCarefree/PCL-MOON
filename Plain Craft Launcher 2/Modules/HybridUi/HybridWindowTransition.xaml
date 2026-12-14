@@ -14,8 +14,8 @@
             <Rectangle>
                 <Rectangle.Fill>
                     <RadialGradientBrush Center="0.5,0.48" GradientOrigin="0.5,0.48" RadiusX="0.46" RadiusY="0.54">
-                        <GradientStop Color="#28FFB942" Offset="0" />
-                        <GradientStop Color="#10E0A24A" Offset="0.38" />
+                        <GradientStop Color="#16D8B474" Offset="0" />
+                        <GradientStop Color="#08CFA866" Offset="0.42" />
                         <GradientStop Color="#00111315" Offset="1" />
                     </RadialGradientBrush>
                 </Rectangle.Fill>
@@ -23,7 +23,7 @@
         </Grid>
 
         <!-- 顶缘星月流金光轨 -->
-        <Border x:Name="TopBeam" Height="2" VerticalAlignment="Top" Opacity="0" RenderTransformOrigin="0.5,0.5">
+        <Border x:Name="TopBeam" Height="1.5" VerticalAlignment="Top" Opacity="0" RenderTransformOrigin="0.5,0.5">
             <Border.RenderTransform>
                 <ScaleTransform x:Name="TopBeamScale" ScaleX="1" ScaleY="1" />
             </Border.RenderTransform>
@@ -33,63 +33,54 @@
                         <LinearGradientBrush.RelativeTransform>
                             <TranslateTransform x:Name="TopBeamShift" X="-1" />
                         </LinearGradientBrush.RelativeTransform>
-                        <GradientStop Color="#00FFB942" Offset="0.08" />
-                        <GradientStop Color="#D8E0A24A" Offset="0.36" />
-                        <GradientStop Color="#FFFFE2A8" Offset="0.5" />
-                        <GradientStop Color="#D8E0A24A" Offset="0.64" />
-                        <GradientStop Color="#00FFB942" Offset="0.92" />
+                        <GradientStop Color="#00D6B478" Offset="0.1" />
+                        <GradientStop Color="#A8D6B478" Offset="0.38" />
+                        <GradientStop Color="#ECEAD5A8" Offset="0.5" />
+                        <GradientStop Color="#A8D6B478" Offset="0.62" />
+                        <GradientStop Color="#00D6B478" Offset="0.9" />
                     </LinearGradientBrush>
                 </Rectangle.Fill>
             </Rectangle>
         </Border>
 
-        <!-- 星月轨道徽记与品牌字标 -->
-        <StackPanel x:Name="Emblem" HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Opacity="0" RenderTransformOrigin="0.5,0.5">
-            <StackPanel.RenderTransform>
+        <!-- 星月轨道徽记 -->
+        <Grid x:Name="Emblem" Width="128" Height="128" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Opacity="0" RenderTransformOrigin="0.5,0.5">
+            <Grid.RenderTransform>
                 <TransformGroup>
                     <ScaleTransform x:Name="EmblemScale" ScaleX="0.92" ScaleY="0.92" />
-                    <TranslateTransform x:Name="EmblemOffset" X="0" Y="6" />
+                    <TranslateTransform x:Name="EmblemOffset" X="0" Y="4" />
                 </TransformGroup>
-            </StackPanel.RenderTransform>
-            <Grid Width="128" Height="128" HorizontalAlignment="Center">
-                <Ellipse Width="116" Height="116" Stroke="#3D3528" StrokeThickness="1" />
-                <Ellipse Width="88" Height="88" Stroke="#272B30" StrokeThickness="1" />
-                <Ellipse Width="82" Height="82">
-                    <Ellipse.Fill>
-                        <RadialGradientBrush>
-                            <GradientStop Color="#44FFB942" Offset="0" />
-                            <GradientStop Color="#16E0A24A" Offset="0.52" />
-                            <GradientStop Color="#00111315" Offset="1" />
-                        </RadialGradientBrush>
-                    </Ellipse.Fill>
-                </Ellipse>
-                <!-- 外轨道绕行金星 -->
-                <Grid Width="116" Height="116" RenderTransformOrigin="0.5,0.5">
-                    <Grid.RenderTransform>
-                        <RotateTransform x:Name="OrbitRotation" Angle="-24" />
-                    </Grid.RenderTransform>
-                    <Ellipse Width="5.5" Height="5.5" Fill="#FFB942" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-2.5,0,0" />
-                </Grid>
-                <!-- 弯月与四芒星 -->
-                <Path Data="M 73,41 A 25,25 0 1 0 73,87 A 23.5,23.5 0 0 1 73,41 Z" Fill="#EFCF94" />
-                <Path Data="M 82,37 L 83.6,42.4 L 89,44 L 83.6,45.6 L 82,51 L 80.4,45.6 L 75,44 L 80.4,42.4 Z" Fill="#FFB942" />
-                <Path Data="M 28,91 L 28,96 M 25.5,93.5 L 30.5,93.5" Stroke="#8B7855" StrokeThickness="1" />
-                <Ellipse Width="2.5" Height="2.5" Fill="#9299A3" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,22,26" />
-            </Grid>
-            <StackPanel HorizontalAlignment="Center" Margin="0,12,0,0">
-                <TextBlock Text="P C L - M O O N" Foreground="#ECEDEF" FontSize="12" FontWeight="SemiBold"
-                           HorizontalAlignment="Center" />
-                <Border Width="34" Height="1.5" Margin="0,7,0,0" CornerRadius="1" HorizontalAlignment="Center">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                            <GradientStop Color="#00FFB942" Offset="0" />
-                            <GradientStop Color="#FFFFB942" Offset="0.5" />
-                            <GradientStop Color="#00FFB942" Offset="1" />
+            </Grid.RenderTransform>
+            <Ellipse Width="104" Height="104" Stroke="#2C918166" StrokeThickness="0.85" />
+            <Canvas Width="104" Height="104" RenderTransformOrigin="0.5,0.5">
+                <Canvas.RenderTransform>
+                    <RotateTransform x:Name="OrbitRotation" Angle="-24" />
+                </Canvas.RenderTransform>
+                <Path Data="M 0.7,56.49 A 51.5,51.5 0 0 1 52,0.5"
+                      StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                    <Path.Stroke>
+                        <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
+                            <GradientStop Color="#00CFA866" Offset="0" />
+                            <GradientStop Color="#66D4B274" Offset="0.55" />
+                            <GradientStop Color="#DDD8B77A" Offset="1" />
                         </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
-            </StackPanel>
-        </StackPanel>
+                    </Path.Stroke>
+                </Path>
+                <Ellipse Width="3.8" Height="3.8" Fill="#D8B36F" Canvas.Left="50.1" Canvas.Top="-1.4" />
+            </Canvas>
+            <Canvas Width="128" Height="128">
+                <Path Data="M 73,41 A 25,25 0 1 0 73,87 A 23.5,23.5 0 0 1 73,41 Z">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint="0.15,0.05" EndPoint="0.85,0.95">
+                            <GradientStop Color="#E8D2A3" Offset="0" />
+                            <GradientStop Color="#D6B87D" Offset="1" />
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+                <Path Data="M 82,37 L 83.6,42.4 L 89,44 L 83.6,45.6 L 82,51 L 80.4,45.6 L 75,44 L 80.4,42.4 Z"
+                      Fill="#D9B063" />
+            </Canvas>
+        </Grid>
     </Grid>
 </UserControl>

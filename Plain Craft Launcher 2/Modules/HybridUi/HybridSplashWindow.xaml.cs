@@ -37,71 +37,101 @@ public partial class HybridSplashWindow : Window
         SetWindowLong(hwnd, GwlExStyle, style | WsExTransparent | WsExToolWindow | WsExNoActivate);
     }
 
-    private void CardSurface_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (e.NewSize.Width <= 0 || e.NewSize.Height <= 0) return;
-        var clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 15, 15);
-        clip.Freeze();
-        CardSurface.Clip = clip;
-    }
-
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (!SystemParameters.ClientAreaAnimation)
         {
-            CardRoot.Opacity = 1;
-            CardScale.ScaleX = 1;
-            CardScale.ScaleY = 1;
-            CardOffset.Y = 0;
+            EmblemRoot.Opacity = 1;
+            EmblemScale.ScaleX = 1;
+            EmblemScale.ScaleY = 1;
+            OrbitScale.ScaleX = 1;
+            OrbitScale.ScaleY = 1;
+            MoonRotation.Angle = 0;
+            StarPath.Opacity = 1;
+            StarScale.ScaleX = 1;
+            StarScale.ScaleY = 1;
+            StarRotation.Angle = 0;
             return;
         }
 
         var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var easeQuartOut = new QuarticEase { EasingMode = EasingMode.EaseOut };
         var easeSine = new SineEase { EasingMode = EasingMode.EaseInOut };
 
-        // 卡片入场浮现
-        CardRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
+        EmblemRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
         {
             EasingFunction = easeOut,
             FillBehavior = FillBehavior.HoldEnd
         });
-        var scaleIn = new DoubleAnimation(0.92, 1, TimeSpan.FromMilliseconds(280))
+        var rootScaleIn = new DoubleAnimation(0.92, 1, TimeSpan.FromMilliseconds(320))
         {
-            EasingFunction = new QuinticEase { EasingMode = EasingMode.EaseOut },
+            EasingFunction = easeQuartOut,
             FillBehavior = FillBehavior.HoldEnd
         };
-        CardScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleIn);
-        CardScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleIn.Clone());
-        CardOffset.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(260))
+        EmblemScale.BeginAnimation(ScaleTransform.ScaleXProperty, rootScaleIn);
+        EmblemScale.BeginAnimation(ScaleTransform.ScaleYProperty, rootScaleIn.Clone());
+
+        var orbitScaleIn = new DoubleAnimation(0.95, 1, TimeSpan.FromMilliseconds(320))
         {
-            EasingFunction = easeOut,
+            EasingFunction = easeQuartOut,
+            FillBehavior = FillBehavior.HoldEnd
+        };
+        OrbitScale.BeginAnimation(ScaleTransform.ScaleXProperty, orbitScaleIn);
+        OrbitScale.BeginAnimation(ScaleTransform.ScaleYProperty, orbitScaleIn.Clone());
+
+        MoonRotation.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-6, 0, TimeSpan.FromMilliseconds(360))
+        {
+            EasingFunction = easeQuartOut,
             FillBehavior = FillBehavior.HoldEnd
         });
 
-        // 独立线程持续循环动效：轨道金星公转、月晕呼吸、顶缘流金扫掠
+        var starDelay = TimeSpan.FromMilliseconds(60);
+        StarPath.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))
+        {
+            BeginTime = starDelay,
+            EasingFunction = easeOut,
+            FillBehavior = FillBehavior.HoldEnd
+        });
+        var starScaleIn = new DoubleAnimation(0.65, 1, TimeSpan.FromMilliseconds(280))
+        {
+            BeginTime = starDelay,
+            EasingFunction = easeQuartOut,
+            FillBehavior = FillBehavior.HoldEnd
+        };
+        StarScale.BeginAnimation(ScaleTransform.ScaleXProperty, starScaleIn);
+        StarScale.BeginAnimation(ScaleTransform.ScaleYProperty, starScaleIn.Clone());
+        StarRotation.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-14, 0, TimeSpan.FromMilliseconds(320))
+        {
+            BeginTime = starDelay,
+            EasingFunction = easeQuartOut,
+            FillBehavior = FillBehavior.HoldEnd
+        });
+
         OrbitRotation.BeginAnimation(RotateTransform.AngleProperty,
-            new DoubleAnimation(-24, 336, TimeSpan.FromMilliseconds(3200))
+            new DoubleAnimation(-24, 336, TimeSpan.FromMilliseconds(2600))
             {
                 RepeatBehavior = RepeatBehavior.Forever
             });
-        MoonGlow.BeginAnimation(OpacityProperty,
-            new DoubleAnimation(0.55, 1.0, TimeSpan.FromMilliseconds(1400))
-            {
-                AutoReverse = true,
-                RepeatBehavior = RepeatBehavior.Forever,
-                EasingFunction = easeSine
-            });
-        TopBeamShift.BeginAnimation(TranslateTransform.XProperty,
-            new DoubleAnimation(-1, 1, TimeSpan.FromMilliseconds(1500))
-            {
-                RepeatBehavior = RepeatBehavior.Forever,
-                EasingFunction = easeSine
-            });
+
+        var breatheDelay = TimeSpan.FromMilliseconds(360);
+        StarPath.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, 0.86, TimeSpan.FromMilliseconds(1500))
+        {
+            BeginTime = breatheDelay,
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = easeSine
+        }, HandoffBehavior.Compose);
+        var starBreathe = new DoubleAnimation(1.0, 0.94, TimeSpan.FromMilliseconds(1500))
+        {
+            BeginTime = breatheDelay,
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = easeSine
+        };
+        StarScale.BeginAnimation(ScaleTransform.ScaleXProperty, starBreathe, HandoffBehavior.Compose);
+        StarScale.BeginAnimation(ScaleTransform.ScaleYProperty, starBreathe.Clone(), HandoffBehavior.Compose);
     }
 
-    /// <summary>
-    /// 播放星月绽放淡出退场，并在结束后关闭自身及独立 Dispatcher。
-    /// </summary>
     internal void DismissAnimated(double speedScale)
     {
         if (_dismissing) return;
@@ -114,27 +144,27 @@ public partial class HybridSplashWindow : Window
         }
 
         var scale = double.IsFinite(speedScale) && speedScale > 0 ? Math.Clamp(speedScale, 0.25, 4.0) : 1.0;
-        var durationMs = Math.Max(80, (int)Math.Round(220 / scale));
+        var durationMs = Math.Max(70, (int)Math.Round(180 / scale));
         var duration = TimeSpan.FromMilliseconds(durationMs);
         var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-        var currentOpacity = Math.Clamp(CardRoot.Opacity, 0, 1);
-        var currentScale = double.IsFinite(CardScale.ScaleX) && CardScale.ScaleX > 0.5 ? CardScale.ScaleX : 1.0;
-        var currentOffsetY = double.IsFinite(CardOffset.Y) ? CardOffset.Y : 0.0;
+        var currentOpacity = Math.Clamp(EmblemRoot.Opacity, 0, 1);
+        var currentScale = double.IsFinite(EmblemScale.ScaleX) && EmblemScale.ScaleX > 0.5 ? EmblemScale.ScaleX : 1.0;
+        var currentOrbit = double.IsFinite(OrbitRotation.Angle) ? OrbitRotation.Angle : 0.0;
 
-        CardRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(currentOpacity, 0, duration)
+        EmblemRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(currentOpacity, 0, duration)
         {
             EasingFunction = easeOut,
             FillBehavior = FillBehavior.HoldEnd
         });
-        var scaleOut = new DoubleAnimation(currentScale, 1.07, duration)
+        var scaleOut = new DoubleAnimation(currentScale, 1.05, duration)
         {
             EasingFunction = easeOut,
             FillBehavior = FillBehavior.HoldEnd
         };
-        CardScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleOut);
-        CardScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleOut.Clone());
-        CardOffset.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(currentOffsetY, -6, duration)
+        EmblemScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleOut);
+        EmblemScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleOut.Clone());
+        OrbitRotation.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(currentOrbit, currentOrbit + 20, duration)
         {
             EasingFunction = easeOut,
             FillBehavior = FillBehavior.HoldEnd

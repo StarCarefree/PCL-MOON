@@ -38,11 +38,10 @@ public partial class HybridWindowTransition : UserControl
 
         if (hadSplash)
         {
-            // 闪屏接力模式：星月加载卡片刚在中央散开，主窗体顺势泛起一缕暖金微光并掠过全宽顶缘流金光束
             Emblem.Opacity = 0;
 
-            Veil.Opacity = 0.28;
-            Veil.BeginAnimation(OpacityProperty, new DoubleAnimation(0.28, 0, Duration(360, scale))
+            Veil.Opacity = 0.14;
+            Veil.BeginAnimation(OpacityProperty, new DoubleAnimation(0.14, 0, Duration(320, scale))
             {
                 EasingFunction = easeOut,
                 FillBehavior = FillBehavior.HoldEnd
