@@ -313,11 +313,11 @@ public partial class MyRadioBox : IMyRadio
             {
                 // 不可用
                 ModAnimation.AniStart(
-                    ModAnimation.AaColor(ShapeBorder, Shape.StrokeProperty, ThemeManager.colorGray4 - ShapeBorder.Stroke,
+                    ModAnimation.AaColor(ShapeBorder, Shape.StrokeProperty, "ColorBrushGray4",
                         animationTimeOfMouseOut), "MyRadioBox BorderColor " + Uuid);
                 ModAnimation.AniStart(
                     ModAnimation.AaColor(LabText, TextBlock.ForegroundProperty,
-                        ThemeManager.colorGray4 - LabText.Foreground, animationTimeOfMouseOut),
+                        "ColorBrushGray4", animationTimeOfMouseOut),
                     "MyRadioBox TextColor " + Uuid);
             }
         }

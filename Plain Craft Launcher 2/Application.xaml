@@ -347,7 +347,7 @@
                                         HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                         VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                         BorderThickness="0">
-                                    <TextBlock x:Name="labHint" Foreground="{StaticResource ColorBrushGray4}"
+                                    <TextBlock x:Name="labHint" Foreground="{DynamicResource ColorBrushGray4}"
                                                Margin="7,0,0,0" Padding="{TemplateBinding BorderThickness}"
                                                FontSize="{TemplateBinding FontSize}"
                                                FontFamily="{DynamicResource LaunchFontFamily}" />

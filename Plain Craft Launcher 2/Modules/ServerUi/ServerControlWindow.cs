@@ -16,7 +16,6 @@ internal sealed class ServerControlWindow : Window
     private readonly TextBox _log = new()
     {
         IsReadOnly = true, AcceptsReturn = true, FontFamily = new FontFamily("Consolas"), FontSize = 13,
-        Background = new SolidColorBrush(Color.FromRgb(22, 26, 35)), Foreground = Brushes.WhiteSmoke,
         Padding = new Thickness(12), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
     };
     private readonly TextBox _command = new() { Padding = new Thickness(8), MinHeight = 34, Margin = new Thickness(0, 0, 8, 8) };
@@ -30,6 +29,8 @@ internal sealed class ServerControlWindow : Window
     internal ServerControlWindow(ServerProfile profile)
     {
         ServerUi.ApplyTheme(this);
+        _log.SetResourceReference(Control.BackgroundProperty, "Hybrid.ConsoleBg");
+        _log.SetResourceReference(Control.ForegroundProperty, "Hybrid.ConsoleText");
         _profile = profile;
         _session = ServerUi.Manager.GetSession(profile);
         Title = profile.Name + " · 服务端控制面板";

@@ -2,17 +2,17 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="224">
     <UserControl.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="HybridTheme.xaml" /></ResourceDictionary.MergedDictionaries></ResourceDictionary></UserControl.Resources>
-    <Border Background="{StaticResource Hybrid.Sidebar}" BorderBrush="{StaticResource Hybrid.Line}" BorderThickness="0,0,1,0">
+    <Border Background="{DynamicResource Hybrid.Sidebar}" BorderBrush="{DynamicResource Hybrid.Line}" BorderThickness="0,0,1,0">
         <Grid>
             <Grid.RowDefinitions><RowDefinition Height="66" /><RowDefinition Height="Auto" /><RowDefinition Height="*" MinHeight="160" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="22,0">
-                 <TextBlock Text="PCL-MOON" Foreground="{StaticResource Hybrid.Text}" FontSize="22" FontWeight="Bold" />
+                 <TextBlock Text="PCL-MOON" Foreground="{DynamicResource Hybrid.Text}" FontSize="22" FontWeight="Bold" />
             </StackPanel>
             <StackPanel Grid.Row="1" x:Name="Nav">
                 <Button x:Name="Browse" Tag="browse" Click="Navigate_Click" Style="{StaticResource Hybrid.Nav}" AutomationProperties.AutomationId="Hybrid.Browse"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE721;" Width="30" FontSize="18" VerticalAlignment="Center" /><TextBlock Text="{DynamicResource Hybrid.Browse}" VerticalAlignment="Center" /></StackPanel></Button>
                 <Button x:Name="Games" Tag="games" Click="Navigate_Click" Style="{StaticResource Hybrid.Nav}" AutomationProperties.AutomationId="Hybrid.Games"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7FC;" Width="30" FontSize="18" VerticalAlignment="Center" /><TextBlock Text="{DynamicResource Hybrid.Games}" VerticalAlignment="Center" /></StackPanel></Button>
                 <Button x:Name="Multiplayer" Tag="multiplayer" Click="Navigate_Click" Style="{StaticResource Hybrid.Nav}" AutomationProperties.AutomationId="Hybrid.Multiplayer"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE902;" Width="30" FontSize="18" VerticalAlignment="Center" /><TextBlock Text="多人游戏" VerticalAlignment="Center" /></StackPanel></Button>
-                <Border Height="1" Background="{StaticResource Hybrid.Line}" Margin="22,8,22,8" />
+                <Border Height="1" Background="{DynamicResource Hybrid.Line}" Margin="22,8,22,8" />
                 <Button x:Name="Settings" Tag="settings" Click="Navigate_Click" Style="{StaticResource Hybrid.Nav}" AutomationProperties.AutomationId="Hybrid.Settings"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" Width="30" FontSize="18" VerticalAlignment="Center" /><TextBlock Text="{DynamicResource Main.Tab.Settings}" VerticalAlignment="Center" /></StackPanel></Button>
                 <Button x:Name="Download" Tag="download" Click="Navigate_Click" Style="{StaticResource Hybrid.Nav}" AutomationProperties.AutomationId="Hybrid.Download"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE896;" Width="30" FontSize="18" VerticalAlignment="Center" /><TextBlock Text="{DynamicResource Main.Tab.Download}" VerticalAlignment="Center" /></StackPanel></Button>
                 <Button x:Name="Tools" Tag="tools" Click="Navigate_Click" Style="{StaticResource Hybrid.Nav}" AutomationProperties.AutomationId="Hybrid.Tools"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE90F;" Width="30" FontSize="18" VerticalAlignment="Center" /><TextBlock Text="{DynamicResource Main.Tab.Tools}" VerticalAlignment="Center" /></StackPanel></Button>
@@ -24,8 +24,8 @@
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <Border Height="1" Background="{StaticResource Hybrid.Line}" Margin="22,2,22,10" />
-                <TextBlock Grid.Row="1" Text="{DynamicResource Hybrid.LocalVersions}" Foreground="{StaticResource Hybrid.Muted}" FontSize="11" HorizontalAlignment="Left" TextAlignment="Left" Margin="26,0,18,8" />
+                <Border Height="1" Background="{DynamicResource Hybrid.Line}" Margin="22,2,22,10" />
+                <TextBlock Grid.Row="1" Text="{DynamicResource Hybrid.LocalVersions}" Foreground="{DynamicResource Hybrid.Muted}" FontSize="11" HorizontalAlignment="Left" TextAlignment="Left" Margin="26,0,18,8" />
                 <ListBox x:Name="Versions" Grid.Row="2" Background="Transparent" BorderThickness="0" Padding="0" SelectionChanged="Version_SelectionChanged"
                          PreviewMouseLeftButtonDown="Version_PreviewMouseLeftButtonDown"
                          MouseMove="Versions_MouseMove" MouseLeave="Versions_MouseLeave"
@@ -55,7 +55,7 @@
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" FontSize="12" />
-                                        <Border Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0,0,0" Padding="5,0" Background="#242629" CornerRadius="8" IsHitTestVisible="False">
+                                        <Border Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0,0,0" Padding="5,0" Background="{DynamicResource Hybrid.BadgeBg}" CornerRadius="8" IsHitTestVisible="False">
                                             <Border.Style>
                                                 <Style TargetType="Border">
                                                     <Setter Property="Visibility" Value="Visible" />
@@ -67,7 +67,7 @@
                                                 </Style>
                                             </Border.Style>
                                             <Grid>
-                                                <TextBlock Text="{Binding RunningCount}" FontSize="10" Foreground="{StaticResource Hybrid.Accent}" HorizontalAlignment="Center">
+                                                <TextBlock Text="{Binding RunningCount}" FontSize="10" Foreground="{DynamicResource Hybrid.Accent}" HorizontalAlignment="Center">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
                                                             <Setter Property="Visibility" Value="Visible" />
@@ -79,7 +79,7 @@
                                                         </Style>
                                                     </TextBlock.Style>
                                                 </TextBlock>
-                                                <TextBlock Text="{Binding RunningLabel}" FontSize="10" Foreground="{StaticResource Hybrid.Accent}" HorizontalAlignment="Center">
+                                                <TextBlock Text="{Binding RunningLabel}" FontSize="10" Foreground="{DynamicResource Hybrid.Accent}" HorizontalAlignment="Center">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
                                                             <Setter Property="Visibility" Value="Collapsed" />
@@ -116,25 +116,25 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <TextBlock x:Name="Empty" Grid.Row="2" Text="{DynamicResource Hybrid.NoVersions}" Foreground="{StaticResource Hybrid.Muted}" FontSize="11" TextWrapping="Wrap" HorizontalAlignment="Left" TextAlignment="Left" Margin="26,4,18,0" VerticalAlignment="Top" IsHitTestVisible="False" />
+                <TextBlock x:Name="Empty" Grid.Row="2" Text="{DynamicResource Hybrid.NoVersions}" Foreground="{DynamicResource Hybrid.Muted}" FontSize="11" TextWrapping="Wrap" HorizontalAlignment="Left" TextAlignment="Left" Margin="26,4,18,0" VerticalAlignment="Top" IsHitTestVisible="False" />
                 <Button x:Name="VersionList" Grid.Row="3" Tag="versions" Click="Navigate_Click" Style="{StaticResource Hybrid.QuietButton}" Margin="14,8,14,0" HorizontalContentAlignment="Stretch" MouseEnter="VersionList_MouseEnter" MouseLeave="VersionList_MouseLeave">
                     <Grid>
                         <TextBlock Text="{DynamicResource Hybrid.VersionList}" VerticalAlignment="Center" HorizontalAlignment="Left" />
-                        <Border x:Name="VersionListRunning" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#242629" CornerRadius="8" Padding="6,1" Visibility="Collapsed" IsHitTestVisible="False">
-                            <TextBlock x:Name="VersionListRunningText" FontSize="10" Foreground="{StaticResource Hybrid.Accent}" />
+                        <Border x:Name="VersionListRunning" HorizontalAlignment="Right" VerticalAlignment="Center" Background="{DynamicResource Hybrid.BadgeBg}" CornerRadius="8" Padding="6,1" Visibility="Collapsed" IsHitTestVisible="False">
+                            <TextBlock x:Name="VersionListRunningText" FontSize="10" Foreground="{DynamicResource Hybrid.Accent}" />
                         </Border>
                     </Grid>
                 </Button>
             </Grid>
             <StackPanel Grid.Row="3" Margin="14,0,14,10">
-                <Border Height="1" Background="{StaticResource Hybrid.Line}" Margin="8,0,8,10" />
+                <Border Height="1" Background="{DynamicResource Hybrid.Line}" Margin="8,0,8,10" />
                 <Button x:Name="AccountButton" Tag="account" Click="Navigate_Click" Style="{StaticResource Hybrid.QuietButton}" Height="46" Padding="8,0" AutomationProperties.AutomationId="Hybrid.Account">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="38" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Border Background="#282B30" CornerRadius="5" Width="30" Height="30" ClipToBounds="True"><Grid><TextBlock x:Name="AvatarLetter" Text="?" Foreground="{StaticResource Hybrid.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="15" /><Image x:Name="Avatar" Width="22" Height="22" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" HorizontalAlignment="Center" VerticalAlignment="Center" /><Image x:Name="AvatarFore" Width="26" Height="26" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Grid></Border>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0"><TextBlock x:Name="Account" Foreground="{StaticResource Hybrid.Text}" FontSize="12" TextTrimming="CharacterEllipsis" /><TextBlock Text="{DynamicResource Hybrid.Account}" FontSize="10" Opacity="0.65" /></StackPanel>
+                        <Border Background="{DynamicResource Hybrid.AvatarBg}" CornerRadius="5" Width="30" Height="30" ClipToBounds="True"><Grid><TextBlock x:Name="AvatarLetter" Text="?" Foreground="{DynamicResource Hybrid.Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="15" /><Image x:Name="Avatar" Width="22" Height="22" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" HorizontalAlignment="Center" VerticalAlignment="Center" /><Image x:Name="AvatarFore" Width="26" Height="26" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Grid></Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0"><TextBlock x:Name="Account" Foreground="{DynamicResource Hybrid.Text}" FontSize="12" TextTrimming="CharacterEllipsis" /><TextBlock Text="{DynamicResource Hybrid.Account}" FontSize="10" Opacity="0.65" /></StackPanel>
                     </Grid>
                 </Button>
-                <TextBlock x:Name="Runtime" Foreground="#707781" FontSize="9" Margin="8,8,0,0" />
+                <TextBlock x:Name="Runtime" Foreground="{DynamicResource Hybrid.Faint}" FontSize="9" Margin="8,8,0,0" />
             </StackPanel>
         </Grid>
     </Border>

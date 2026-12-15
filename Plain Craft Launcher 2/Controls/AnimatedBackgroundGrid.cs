@@ -11,6 +11,7 @@ public class AnimatedBackgroundGrid : Grid
         new PropertyMetadata(new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)), _BackgroundBrushChanged));
 
     private readonly DependencyProperty _animatableBrushProperty;
+    private int _backgroundGeneration;
 
     public readonly int uuid = ModBase.GetUuid();
 
@@ -48,14 +49,19 @@ public class AnimatedBackgroundGrid : Grid
     {
         var grid = (AnimatedBackgroundGrid)d;
         var brush = (SolidColorBrush)e.NewValue;
-        if (!(grid.IsLoaded && grid.IsVisible))
+        var generation = ++grid._backgroundGeneration;
+        // 统一调色板由窗口级月晕快照承接过渡，容器底色需同步落定以免 300ms 延迟回调竞态覆写旧色
+        if (PCL.Core.UI.Theme.ThemeService.UseUnifiedDesktopPalette || !(grid.IsLoaded && grid.IsVisible))
         {
+            ModAnimation.AniStop("MyCard Theme " + grid.uuid);
             grid.AnimatableBrush = brush;
+            grid.IsAnimating = false;
             return;
         }
 
         grid.Dispatcher.BeginInvoke(new Func<Task>(async () =>
         {
+            if (generation != grid._backgroundGeneration) return;
             grid.IsAnimating = true;
             ModAnimation.AniStart(
                 new[]
@@ -64,6 +70,7 @@ public class AnimatedBackgroundGrid : Grid
                         new ModBase.MyColor(brush) - grid.AnimatableBrush, 300)
                 }, "MyCard Theme " + grid.uuid);
             await Task.Delay(300);
+            if (generation != grid._backgroundGeneration) return;
             grid.AnimatableBrush = brush;
             grid.IsAnimating = false;
         }));

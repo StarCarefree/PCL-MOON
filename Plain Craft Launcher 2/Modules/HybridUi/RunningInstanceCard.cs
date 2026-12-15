@@ -27,8 +27,8 @@ public sealed class RunningInstanceCard : Border
         _processId = processId;
         _window = window;
         _lines = lines;
-        Background = new SolidColorBrush(Color.FromRgb(27, 29, 33));
-        BorderBrush = new SolidColorBrush(Color.FromRgb(48, 50, 55));
+        SetResourceReference(BackgroundProperty, "Hybrid.Surface");
+        SetResourceReference(BorderBrushProperty, "Hybrid.Line");
         BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(8);
         Margin = new Thickness(0);
@@ -55,13 +55,14 @@ public sealed class RunningInstanceCard : Border
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var body = new StackPanel();
-        body.Children.Add(new TextBlock
+        var title = new TextBlock
         {
             Text = name,
-            Foreground = new SolidColorBrush(Color.FromRgb(236, 237, 239)),
             FontSize = 15,
             FontWeight = FontWeights.SemiBold
-        });
+        };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "Hybrid.Text");
+        body.Children.Add(title);
         var stats = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
         cpu = Stat("CPU");
         memory = Stat("内存");
@@ -83,13 +84,13 @@ public sealed class RunningInstanceCard : Border
             FontSize = 18,
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
-            Foreground = new SolidColorBrush(Color.FromRgb(182, 187, 193)),
             BorderThickness = new Thickness(0),
             Cursor = Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Top,
             ToolTip = "关闭游戏",
             Template = IconButtonTemplate()
         };
+        close.SetResourceReference(Control.ForegroundProperty, "Hybrid.Muted");
         close.Click += (_, _) => CloseGame();
         Grid.SetColumn(close, 1);
         grid.Children.Add(body);
@@ -97,16 +98,20 @@ public sealed class RunningInstanceCard : Border
         return grid;
     }
 
-    private static Button QuietButton(string label) => new()
+    private static Button QuietButton(string label)
     {
-        Content = label,
-        Padding = new Thickness(10, 4, 10, 4),
-        Background = new SolidColorBrush(Color.FromRgb(36, 38, 41)),
-        Foreground = new SolidColorBrush(Color.FromRgb(255, 185, 66)),
-        BorderBrush = new SolidColorBrush(Color.FromRgb(58, 61, 66)),
-        BorderThickness = new Thickness(1),
-        Cursor = Cursors.Hand
-    };
+        var btn = new Button
+        {
+            Content = label,
+            Padding = new Thickness(10, 4, 10, 4),
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand
+        };
+        btn.SetResourceReference(Control.BackgroundProperty, "Hybrid.ControlBg");
+        btn.SetResourceReference(Control.ForegroundProperty, "Hybrid.Accent");
+        btn.SetResourceReference(Control.BorderBrushProperty, "Hybrid.ControlBorder");
+        return btn;
+    }
     private static ControlTemplate IconButtonTemplate()
     {
         var template = new ControlTemplate(typeof(Button));
@@ -118,13 +123,17 @@ public sealed class RunningInstanceCard : Border
     }
 
 
-    private static TextBlock Stat(string label) => new()
+    private static TextBlock Stat(string label)
     {
-        Text = label + " —",
-        Foreground = new SolidColorBrush(Color.FromRgb(182, 187, 193)),
-        FontSize = 12,
-        Margin = new Thickness(0, 0, 18, 0)
-    };
+        var text = new TextBlock
+        {
+            Text = label + " —",
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 18, 0)
+        };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "Hybrid.Muted");
+        return text;
+    }
 
     private void Sample()
     {

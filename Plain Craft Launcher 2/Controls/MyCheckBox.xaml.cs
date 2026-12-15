@@ -305,11 +305,11 @@ public partial class MyCheckBox
                 // 不可用
                 ModAnimation.AniStart(
                     ModAnimation.AaColor(ShapeBorder, Border.BorderBrushProperty,
-                        ThemeManager.colorGray4 - ShapeBorder.BorderBrush, animationTimeOfMouseOut),
+                        "ColorBrushGray4", animationTimeOfMouseOut),
                     "MyCheckBox BorderColor " + Uuid);
                 ModAnimation.AniStart(
                     ModAnimation.AaColor(LabText, TextBlock.ForegroundProperty,
-                        ThemeManager.colorGray4 - LabText.Foreground, animationTimeOfMouseOut),
+                        "ColorBrushGray4", animationTimeOfMouseOut),
                     "MyCheckBox TextColor " + Uuid);
             }
         }

@@ -114,11 +114,14 @@ public partial class FormMain
         // 刷新主题
         // ThemeCheckAll(False)
         // ThemeRefreshColor()
+        ThemeService.ColorModeChanging += BeginThemeTransition;
         ThemeService.ColorModeChanged += (_, _) => ThemeManager.ThemeRefresh();
         ThemeService.ColorThemeChanged += theme => ThemeManager.ThemeRefresh((int)theme);
         // 窗体参数初始化
         ModMain.frmMain = this;
         ThemeService.UseUnifiedDesktopPalette = true;
+        // 在子页面构造前先同步一次主题色板，确保浅色启动首帧不闪黑
+        UnifiedDesktopPalette.ApplyAll(Lifecycle.CurrentApplication.Resources, ThemeService.IsDarkMode);
         ModMain.frmLaunchLeft = new PageLaunchLeft();
         ModMain.frmLaunchRight = new PageLaunchRight();
         // 版本号改变
@@ -1295,8 +1298,6 @@ public partial class FormMain
             if (Marshal.PtrToStringAuto(lParam) == "ImmersiveColorSet")
             {
                 ModBase.Log($"[System] 系统主题更改，深色模式：{SystemTheme.IsSystemInDarkMode()}");
-                if (Config.Preference.Theme.ColorMode == ColorMode.System &&
-                    (ThemeManager.IsDarkMode != SystemTheme.IsSystemInDarkMode())) ThemeService.RefreshColorMode();
             }
         }
 

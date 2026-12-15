@@ -204,7 +204,7 @@ public partial class PageLaunchRight
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Padding = new Thickness(10, 0, 10, 0);
         button.Margin = new Thickness(0, 0, 0, 6);
-        button.Background = new SolidColorBrush(Color.FromRgb(0x20, 0x22, 0x26));
+        button.SetResourceReference(Control.BackgroundProperty, "Hybrid.ControlBg");
         button.IsEnabled = !_dashboardEditing;
         button.ToolTip = "选择版本；使用右侧启动按钮开始游戏";
         return button;

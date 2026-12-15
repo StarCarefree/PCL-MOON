@@ -223,7 +223,8 @@ public class MyCard : AnimatedBackgroundGrid
             aniList.Add(ModAnimation.AaColor(MainSwap, Shape.FillProperty, "ColorBrush1", 90));
         aniList.AddRange(new[]
         {
-            ModAnimation.AaColor(MainChrome, MyDropShadow.ColorProperty, "ColorObject1", 90),
+            ModAnimation.AaColor(MainChrome, MyDropShadow.ColorProperty,
+                PCL.Core.UI.Theme.ThemeService.UseUnifiedDesktopPalette ? "ColorObjectShadow" : "ColorObject1", 90),
             ModAnimation.AaOpacity(MainChrome, dropShadowIdleOpacity - MainChrome.Opacity, 90)
         });
         if (!IsAnimating)

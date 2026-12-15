@@ -126,7 +126,7 @@ public partial class MyButton
             }, "MyButton Color " + Uuid);
     }
 
-    private void RefreshColor(object obj = null, object e = null)
+    internal void RefreshColor(object obj = null, object e = null)
     {
         try
         {
@@ -136,7 +136,7 @@ public partial class MyButton
                 if (IsEnabled)
                     PanFore.SetResourceReference(BorderBrushProperty, GetBorderBrushResourceKey());
                 else
-                    PanFore.BorderBrush = ThemeManager.colorGray4;
+                    PanFore.SetResourceReference(BorderBrushProperty, "ColorBrushGray4");
                 return;
             }
 
@@ -146,12 +146,7 @@ public partial class MyButton
                     StartBorderBrushAnimation(GetBorderBrushResourceKey(), IsMouseOver ? animationColorIn : animationColorOut);
                 else
                     // 不可用（Gray 4）
-                    ModAnimation.AniStart(
-                        new[]
-                        {
-                            ModAnimation.AaColor(PanFore, BorderBrushProperty,
-                                ThemeManager.colorGray4 - PanFore.BorderBrush, animationColorOut)
-                        }, "MyButton Color " + Uuid);
+                    StartBorderBrushAnimation("ColorBrushGray4", animationColorOut);
             }
             else
             {
@@ -159,7 +154,7 @@ public partial class MyButton
                 if (IsEnabled)
                     PanFore.SetResourceReference(BorderBrushProperty, GetBorderBrushResourceKey());
                 else
-                    PanFore.BorderBrush = ThemeManager.colorGray4;
+                    PanFore.SetResourceReference(BorderBrushProperty, "ColorBrushGray4");
             }
         }
         catch (Exception ex)

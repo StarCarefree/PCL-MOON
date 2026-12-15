@@ -97,7 +97,7 @@ internal sealed partial class WebUiController : IDisposable
             Environment.SetEnvironmentVariable(SystemWebView2Plan.LoaderOverride, folder);
             _runtimeVersion = CoreWebView2Environment.GetAvailableBrowserVersionString(folder);
             _library ??= new LauncherLibrary();
-            var view = new WebView2 { Focusable = true, DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 20, 20, 20) };
+            var view = new WebView2 { Focusable = true, DefaultBackgroundColor = WebViewBackgroundColor() };
             _view = view;
             _loading = new HybridBrowseLoading();
             form.PanBrowse.Children.Add(_loading);
@@ -389,10 +389,40 @@ internal sealed partial class WebUiController : IDisposable
     }
     private static void PostJson(CoreWebView2 core, JsonObject reply) => core.PostWebMessageAsJson(reply.ToJsonString());
 
+    public void SyncTheme()
+    {
+        if (_disposed) return;
+        if (_form?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+        {
+            PostUi(SyncTheme);
+            return;
+        }
+        if (_view is not null)
+        {
+            try { _view.DefaultBackgroundColor = WebViewBackgroundColor(); }
+            catch (Exception ex) { ModBase.Log(ex, "更新浏览页默认背景色失败", ModBase.LogLevel.Debug); }
+        }
+        if (!_ready || _view?.CoreWebView2 is not { } core) return;
+        try
+        {
+            core.PostWebMessageAsJson(new JsonObject
+            {
+                ["type"] = "theme",
+                ["theme"] = ThemeManager.IsDarkMode ? "dark" : "light"
+            }.ToJsonString());
+        }
+        catch (Exception ex) { ModBase.Log(ex, "同步浏览页主题失败", ModBase.LogLevel.Debug); }
+    }
+
+    private static System.Drawing.Color WebViewBackgroundColor() => ThemeManager.IsDarkMode
+        ? System.Drawing.Color.FromArgb(255, 20, 20, 20)
+        : System.Drawing.Color.FromArgb(255, 243, 245, 248);
+
     private void SendBootstrap(CoreWebView2 core) => core.PostWebMessageAsJson(new JsonObject
     {
         ["type"] = "bootstrap", ["primaryUi"] = "native", ["view"] = "browse",
         ["language"] = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName,
+        ["theme"] = ThemeManager.IsDarkMode ? "dark" : "light",
         ["version"] = Basics.VersionName, ["branch"] = Basics.VersionBranch,
         ["runtimeVersion"] = _runtimeVersion, ["bundledRuntime"] = _bundledRuntime
     }.ToJsonString());

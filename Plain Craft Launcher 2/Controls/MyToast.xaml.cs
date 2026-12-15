@@ -213,12 +213,15 @@ public partial class MyToast
         var accent = new ModBase.MyColor().FromHSL2(baseHue, 75, 60);
         var bg = ThemeService.IsDarkMode
             ? new SolidColorBrush(LabColor.FromLch(0.35))
-            : (Brush)res["ColorBrushBackground"];
+            : (Brush)res["ColorBrushWhite"];
+        var border = ThemeService.IsDarkMode
+            ? bg
+            : (Brush)res["ColorBrushControlBorder"];
         var text = (SolidColorBrush)res["ColorBrushGray1"];
         var accentBrush = new SolidColorBrush(accent);
 
         Root.Background = bg;
-        Root.BorderBrush = bg;
+        Root.BorderBrush = border;
         TitleText.Foreground = text;
         ProgressBar.Fill = accentBrush;
         BtnClose.Foreground = text;

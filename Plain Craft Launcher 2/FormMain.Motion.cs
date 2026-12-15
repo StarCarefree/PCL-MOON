@@ -1,7 +1,9 @@
 using System;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using PCL.Core.App;
 
@@ -22,6 +24,12 @@ public partial class FormMain
     private DispatcherTimer? _startupSidebarTimer;
     private DispatcherTimer? _shutdownTimer;
     private DispatcherTimer? _shutdownGuardTimer;
+    private Point? _pendingThemeOrigin;
+    private DateTime _pendingThemeOriginAt;
+    private int _activeThemeTransitionGen;
+    private bool _hasPendingThemeReveal;
+    private bool _pendingThemeTargetIsDark;
+    private Size _themeTransitionSize;
 
     /// <summary>
     /// 在窗口显示前初始化透明度与起始几何变换，确保启动淡入不被用户透明度设置覆盖。
@@ -281,6 +289,158 @@ public partial class FormMain
         }
         if (isElement) ((UIElement)target).BeginAnimation(property, animation);
         else ((Animatable)target).BeginAnimation(property, animation);
+    }
+
+    /// <summary>
+    /// 记录触发主题切换的控件锚点（单选框精准取圆点中心），供月晕波纹过渡从此扩散。
+    /// </summary>
+    internal void MarkThemeTransitionOrigin(FrameworkElement? source)
+    {
+        if (source is null || PanForm is null || !source.IsLoaded || !PanForm.IsLoaded) return;
+        try
+        {
+            var localAnchor = source is MyRadioBox
+                ? new Point(10d, source.ActualHeight * 0.5)
+                : new Point(source.ActualWidth * 0.5, source.ActualHeight * 0.5);
+            var point = source.TransformToVisual(PanForm).Transform(localAnchor);
+            if (!double.IsFinite(point.X) || !double.IsFinite(point.Y)) return;
+            _pendingThemeOrigin = new Point(
+                Math.Clamp(point.X, 0d, Math.Max(1d, PanForm.ActualWidth)),
+                Math.Clamp(point.Y, 0d, Math.Max(1d, PanForm.ActualHeight)));
+            _pendingThemeOriginAt = DateTime.UtcNow;
+        }
+        catch
+        {
+            // 控件尚未接入视觉树时忽略，后续自动回退到指针或默认象限
+        }
+    }
+
+    /// <summary>
+    /// 在应用资源字典切色之前截取当前窗口快照并暂存覆盖，保证底层同步换色零闪烁。
+    /// </summary>
+    internal void BeginThemeTransition(bool targetIsDark)
+    {
+        _hasPendingThemeReveal = false;
+        if (!CanPlayThemeTransition()) return;
+
+        var snapshot = CapturePanFormSnapshot(out var viewportSize);
+        if (snapshot is null) return;
+
+        _themeTransitionSize = viewportSize;
+        _pendingThemeTargetIsDark = targetIsDark;
+        _activeThemeTransitionGen = WindowTransitionOverlay.HoldThemeSnapshot(snapshot, GetWindowMotionSpeed());
+        _hasPendingThemeReveal = true;
+    }
+
+    /// <summary>
+    /// 新主题资源与控件状态刷新完成后，待布局就绪起播月晕羽化揭幕动画。
+    /// </summary>
+    internal void CommitThemeTransition()
+    {
+        if (!_hasPendingThemeReveal) return;
+        _hasPendingThemeReveal = false;
+        if (!CanPlayThemeTransition())
+        {
+            WindowTransitionOverlay.Stop();
+            return;
+        }
+
+        var generation = _activeThemeTransitionGen;
+        var targetIsDark = _pendingThemeTargetIsDark;
+        var viewportSize = _themeTransitionSize;
+        var origin = ResolveThemeTransitionOrigin(viewportSize);
+        var speed = GetWindowMotionSpeed();
+
+        // 等本帧主题资源失效后的布局完成再起播，避免首帧重排吃掉揭幕前半段
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (_isClosing || WindowState == WindowState.Minimized || Hidden)
+            {
+                WindowTransitionOverlay.Stop();
+                return;
+            }
+            WindowTransitionOverlay.RevealThemeSnapshot(generation, origin, viewportSize, targetIsDark, speed);
+        });
+    }
+
+    private void CancelThemeTransitionOnResize()
+    {
+        if (WindowTransitionOverlay is null || !WindowTransitionOverlay.IsThemeTransitionActive) return;
+        if (Math.Abs(PanForm.ActualWidth - _themeTransitionSize.Width) > 2d ||
+            Math.Abs(PanForm.ActualHeight - _themeTransitionSize.Height) > 2d)
+        {
+            _hasPendingThemeReveal = false;
+            WindowTransitionOverlay.Stop();
+        }
+    }
+
+    private bool CanPlayThemeTransition()
+        => _startupCompleted &&
+           IsLoaded &&
+           !_isClosing &&
+           !Hidden &&
+           Visibility == Visibility.Visible &&
+           WindowState != WindowState.Minimized &&
+           SystemParameters.ClientAreaAnimation &&
+           PanForm is not null &&
+           WindowTransitionOverlay is not null &&
+           PanForm.ActualWidth >= 2d &&
+           PanForm.ActualHeight >= 2d;
+
+    private RenderTargetBitmap? CapturePanFormSnapshot(out Size viewportSize)
+    {
+        viewportSize = new Size(PanForm.ActualWidth, PanForm.ActualHeight);
+        try
+        {
+            var dpi = VisualTreeHelper.GetDpi(PanForm);
+            var pixelWidth = Math.Max(1, (int)Math.Round(viewportSize.Width * dpi.DpiScaleX));
+            var pixelHeight = Math.Max(1, (int)Math.Round(viewportSize.Height * dpi.DpiScaleY));
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                // 指定 Absolute Viewbox，防止子元素阴影外溢导致 VisualBrush 自动偏移缩放
+                var brush = new VisualBrush(PanForm)
+                {
+                    Stretch = Stretch.None,
+                    AlignmentX = AlignmentX.Left,
+                    AlignmentY = AlignmentY.Top,
+                    ViewboxUnits = BrushMappingMode.Absolute,
+                    Viewbox = new Rect(0d, 0d, viewportSize.Width, viewportSize.Height)
+                };
+                dc.DrawRectangle(brush, null, new Rect(0d, 0d, viewportSize.Width, viewportSize.Height));
+            }
+            var bitmap = new RenderTargetBitmap(pixelWidth, pixelHeight, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            bitmap.Freeze();
+            return bitmap;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private Point ResolveThemeTransitionOrigin(Size viewportSize)
+    {
+        if (_pendingThemeOrigin is { } origin && (DateTime.UtcNow - _pendingThemeOriginAt).TotalMilliseconds <= 1500)
+        {
+            _pendingThemeOrigin = null;
+            return new Point(Math.Clamp(origin.X, 0d, viewportSize.Width), Math.Clamp(origin.Y, 0d, viewportSize.Height));
+        }
+        _pendingThemeOrigin = null;
+        try
+        {
+            var mouse = Mouse.GetPosition(PanForm);
+            if (double.IsFinite(mouse.X) && double.IsFinite(mouse.Y) &&
+                mouse.X >= 0d && mouse.X <= viewportSize.Width &&
+                mouse.Y >= 0d && mouse.Y <= viewportSize.Height)
+                return mouse;
+        }
+        catch
+        {
+            // 非鼠标触发时回落默认星月象限
+        }
+        return new Point(viewportSize.Width * 0.78, viewportSize.Height * 0.16);
     }
 
     private static double GetWindowMotionSpeed()

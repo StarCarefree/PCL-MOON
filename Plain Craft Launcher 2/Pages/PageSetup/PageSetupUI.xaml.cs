@@ -42,6 +42,11 @@ public partial class PageSetupUI
     {
         try
         {
+            // 主题模式（非浅色均视为默认深色，不跟随系统）
+            var isLight = Config.Preference.Theme.ColorMode == ColorMode.Light;
+            RadioColorModeDark.Checked = !isLight;
+            RadioColorModeLight.Checked = isLight;
+
             // 启动器
             SliderLauncherOpacity.Value = Config.Preference.Theme.WindowOpacity;
             CheckLauncherLogo.Checked = Config.Preference.ShowStartupLogo;
@@ -211,6 +216,20 @@ public partial class PageSetupUI
         var sender = (MyTextBox)senderRaw;
         if (ModAnimation.AniControlEnabled == 0)
             SetByTag(sender.Tag?.ToString(), sender.Text);
+    }
+
+    private void ColorModeRadioChange(object senderRaw, ModBase.RouteEventArgs e)
+    {
+        if (ModAnimation.AniControlEnabled != 0) return;
+        var sender = (MyRadioBox)senderRaw;
+        var mode = sender.Name == nameof(RadioColorModeLight)
+            ? ColorMode.Light
+            : ColorMode.Dark;
+        if (Config.Preference.Theme.ColorMode != mode)
+        {
+            ModMain.frmMain?.MarkThemeTransitionOrigin(sender);
+            Config.Preference.Theme.ColorMode = mode;
+        }
     }
 
     private void RadioBoxChange(object senderRaw, ModBase.RouteEventArgs e)

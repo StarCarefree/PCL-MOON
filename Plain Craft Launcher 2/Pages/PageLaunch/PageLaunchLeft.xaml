@@ -8,19 +8,19 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="../../Modules/HybridUi/HybridTheme.xaml" /></ResourceDictionary.MergedDictionaries>
             <Style x:Key="Launch.DetailLabel" TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{StaticResource Hybrid.Muted}" />
+                <Setter Property="Foreground" Value="{DynamicResource Hybrid.Muted}" />
                 <Setter Property="FontSize" Value="11" />
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
             <Style x:Key="Launch.DetailValue" TargetType="TextBlock" BasedOn="{StaticResource Launch.DetailLabel}">
-                <Setter Property="Foreground" Value="{StaticResource Hybrid.Text}" />
+                <Setter Property="Foreground" Value="{DynamicResource Hybrid.Text}" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                 <Setter Property="Margin" Value="8,0,0,0" />
             </Style>
             <Style x:Key="Launch.ShutdownButton" TargetType="Button">
-                <Setter Property="Background" Value="#24262B" />
-                <Setter Property="BorderBrush" Value="#3A3D42" />
-                <Setter Property="Foreground" Value="#E7B1A6" />
+                <Setter Property="Background" Value="{DynamicResource Hybrid.DangerBg}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource Hybrid.ControlBorder}" />
+                <Setter Property="Foreground" Value="{DynamicResource Hybrid.Danger}" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="Focusable" Value="True" />
                 <Setter Property="Template">
@@ -30,9 +30,9 @@
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                             <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Plate" Property="Background" Value="#3A241E" /><Setter TargetName="Plate" Property="BorderBrush" Value="#C48B7C" /><Setter Property="Foreground" Value="#FFD2C7" /></Trigger>
-                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Plate" Property="Background" Value="#4A2A22" /></Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Plate" Property="BorderBrush" Value="{StaticResource Hybrid.Accent}" /></Trigger>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Plate" Property="Background" Value="{DynamicResource Hybrid.DangerHoverBg}" /><Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource Hybrid.DangerBorder}" /><Setter Property="Foreground" Value="{DynamicResource Hybrid.DangerHover}" /></Trigger>
+                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Plate" Property="Background" Value="{DynamicResource Hybrid.DangerPressedBg}" /></Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource Hybrid.Accent}" /></Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Setter.Value>
@@ -40,15 +40,15 @@
             </Style>
         </ResourceDictionary>
     </local:MyPageLeft.Resources>
-    <Border x:Name="LaunchDock" Margin="14,4,24,24" Padding="20,18" Background="#1B1D21" BorderBrush="#51412A" BorderThickness="1" CornerRadius="10">
+    <Border x:Name="LaunchDock" Margin="14,4,24,24" Padding="20,18" Background="{DynamicResource Hybrid.Surface}" BorderBrush="{DynamicResource LaunchDock.Border}" BorderThickness="1" CornerRadius="10">
         <Grid>
             <Grid Name="PanInput" RenderTransformOrigin="0.5,0.5">
                 <Grid.RenderTransform><ScaleTransform /></Grid.RenderTransform>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="24" /><ColumnDefinition Width="280" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Let's Go! / 走起！" Foreground="{StaticResource Hybrid.Accent}" FontSize="10" FontWeight="SemiBold" />
-                    <TextBlock x:Name="LabVersion" Text="{DynamicResource Launch.Home.VersionList.Loading}" Foreground="{StaticResource Hybrid.Text}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,7,0,5" />
-                    <TextBlock Text="选择你的世界，开始下一段冒险。" Foreground="{StaticResource Hybrid.Muted}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="Let's Go! / 走起！" Foreground="{DynamicResource Hybrid.Accent}" FontSize="10" FontWeight="SemiBold" />
+                    <TextBlock x:Name="LabVersion" Text="{DynamicResource Launch.Home.VersionList.Loading}" Foreground="{DynamicResource Hybrid.Text}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,7,0,5" />
+                    <TextBlock Text="选择你的世界，开始下一段冒险。" Foreground="{DynamicResource Hybrid.Muted}" FontSize="11" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <Grid Grid.Column="2" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                     <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="AprilScaleTrans" /><TranslateTransform x:Name="AprilPosTrans" /></TransformGroup></Grid.RenderTransform>
@@ -84,21 +84,19 @@
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="44" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="20" /><ColumnDefinition Width="112" /></Grid.ColumnDefinitions>
                     <Viewbox Width="32" Height="36" Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Left">
-                        <local:MyLoading x:Name="LoadLaunching" AutoRun="False" Width="60" Height="60" Foreground="{StaticResource Hybrid.Accent}">
-                            <local:MyLoading.Resources><SolidColorBrush x:Key="ColorBrush3" Color="#FFB942" /></local:MyLoading.Resources>
-                        </local:MyLoading>
+                        <local:MyLoading x:Name="LoadLaunching" AutoRun="False" Width="60" Height="60" Foreground="{DynamicResource Hybrid.Accent}" />
                     </Viewbox>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                        <TextBlock x:Name="LabLaunchingTitle" Text="{DynamicResource Launch.Status.Title.Launching}" Foreground="{StaticResource Hybrid.Accent}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="LabLaunchingName" Foreground="{StaticResource Hybrid.Muted}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                        <TextBlock x:Name="LabLaunchingTitle" Text="{DynamicResource Launch.Status.Title.Launching}" Foreground="{DynamicResource Hybrid.Accent}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="LabLaunchingName" Foreground="{DynamicResource Hybrid.Muted}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
-                        <TextBlock x:Name="LabLaunchingProgressLeft" Text="{DynamicResource Launch.Status.LaunchProgress}" Foreground="{StaticResource Hybrid.Muted}" FontSize="10" HorizontalAlignment="Right" />
-                        <TextBlock x:Name="LabLaunchingProgress" Text="0%" Foreground="{StaticResource Hybrid.Accent}" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                        <TextBlock x:Name="LabLaunchingProgressLeft" Text="{DynamicResource Launch.Status.LaunchProgress}" Foreground="{DynamicResource Hybrid.Muted}" FontSize="10" HorizontalAlignment="Right" />
+                        <TextBlock x:Name="LabLaunchingProgress" Text="0%" Foreground="{DynamicResource Hybrid.Accent}" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Right" />
                     </StackPanel>
                     <local:MyButton Grid.Column="4" x:Name="BtnCancel" Height="44" VerticalAlignment="Center" Click="BtnCancel_Click" Text="{DynamicResource Common.Action.Cancel}" AutomationProperties.AutomationId="Native.CancelLaunch" />
                 </Grid>
-                <Border Grid.Row="1" CornerRadius="3" Background="#34373D" Height="7" Margin="0,12,0,10" ClipToBounds="True">
+                <Border Grid.Row="1" CornerRadius="3" Background="{DynamicResource LaunchDock.Track}" Height="7" Margin="0,12,0,10" ClipToBounds="True">
                     <Grid x:Name="LaunchProgressTrack">
                         <Grid.ColumnDefinitions><ColumnDefinition x:Name="ProgressLaunchingFinished" Width="0*" /><ColumnDefinition x:Name="ProgressLaunchingUnfinished" Width="1*" /></Grid.ColumnDefinitions>
                         <Rectangle Grid.Column="0">
@@ -115,7 +113,7 @@
                     <TextBlock Grid.Column="6" x:Name="LabLaunchingDownloadLeft" Text="{DynamicResource Launch.Status.DownloadSpeed}" Style="{StaticResource Launch.DetailLabel}" Visibility="Collapsed" Opacity="0" />
                     <TextBlock Grid.Column="7" x:Name="LabLaunchingDownload" Style="{StaticResource Launch.DetailValue}" Visibility="Collapsed" Opacity="0" />
                 </Grid>
-                <Grid Grid.Row="2" x:Name="PanLaunchingHint" Background="#1B1D21" Visibility="Collapsed" Opacity="0" VerticalAlignment="Center">
+                <Grid Grid.Row="2" x:Name="PanLaunchingHint" Background="{DynamicResource Hybrid.Surface}" Visibility="Collapsed" Opacity="0" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                     <TextBlock Text="{DynamicResource Launch.Status.Trivia}" Style="{StaticResource Launch.DetailLabel}" />
                     <TextBlock Grid.Column="1" x:Name="LabLaunchingHint" TextTrimming="CharacterEllipsis" Style="{StaticResource Launch.DetailValue}" />

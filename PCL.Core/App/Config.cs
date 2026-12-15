@@ -218,9 +218,9 @@ public static partial class Config
         [ConfigGroup("Theme")] partial class ThemeConfigGroup
         {
             /// <summary>
-            /// 配色主题模式。
+            /// 配色主题模式（默认保持原有深色主题）。
             /// </summary>
-            [ConfigItem<ColorMode>("UiDarkMode", ColorMode.System)] public partial ColorMode ColorMode { get; set; }
+            [ConfigItem<ColorMode>("UiDarkMode", ColorMode.Dark)] public partial ColorMode ColorMode { get; set; }
 
             /// <summary>
             /// 暗色配色主题。

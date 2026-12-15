@@ -132,8 +132,11 @@ public partial class PageLaunchRight
                 button.Padding = new Thickness(0);
                 button.Margin = new Thickness(2);
                 button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                button.Background = new SolidColorBrush(day.Seconds >= 7200 ? Color.FromRgb(120, 82, 31) : day.Seconds >= 1800 ? Color.FromRgb(83, 64, 35) : day.Seconds > 0 || day.Sessions > 0 ? Color.FromRgb(53, 49, 36) : Color.FromRgb(32, 34, 38));
-                button.BorderBrush = date == state.Selected ? DashboardBrush("Hybrid.Accent") : isToday ? new SolidColorBrush(Color.FromRgb(140, 112, 64)) : Brushes.Transparent;
+                var dark = PCL.Core.UI.Theme.UnifiedDesktopPalette.CurrentIsDarkMode;
+                button.Background = new SolidColorBrush(dark
+                    ? (day.Seconds >= 7200 ? Color.FromRgb(120, 82, 31) : day.Seconds >= 1800 ? Color.FromRgb(83, 64, 35) : day.Seconds > 0 || day.Sessions > 0 ? Color.FromRgb(53, 49, 36) : Color.FromRgb(32, 34, 38))
+                    : (day.Seconds >= 7200 ? Color.FromRgb(232, 184, 106) : day.Seconds >= 1800 ? Color.FromRgb(242, 211, 156) : day.Seconds > 0 || day.Sessions > 0 ? Color.FromRgb(251, 240, 217) : Color.FromRgb(235, 238, 244)));
+                button.BorderBrush = date == state.Selected ? DashboardBrush("Hybrid.Accent") : isToday ? new SolidColorBrush(dark ? Color.FromRgb(140, 112, 64) : Color.FromRgb(201, 139, 46)) : Brushes.Transparent;
                 button.ToolTip = $"{date:yyyy-MM-dd} · {DashboardDuration(day.Seconds)} · {day.Sessions} 次会话" + (note.Length > 0 ? "\n" + note : "");
                 var position = offset + date.Day - 1;
                 Grid.SetRow(button, position / 7 + 1);

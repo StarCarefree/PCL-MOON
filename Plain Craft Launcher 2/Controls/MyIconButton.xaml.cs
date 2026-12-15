@@ -48,8 +48,16 @@ public partial class MyIconButton
         MouseLeave += (_, _) => Button_MouseLeave();
         MouseEnter += (_, _) => RefreshAnim();
         MouseLeave += (_, _) => RefreshAnim();
-        Loaded += (_, _) => RefreshAnim();
+        Loaded += (_, _) =>
+        {
+            PCL.Core.UI.Theme.ThemeService.ColorModeChanged -= OnThemeColorModeChanged;
+            PCL.Core.UI.Theme.ThemeService.ColorModeChanged += OnThemeColorModeChanged;
+            RefreshAnim();
+        };
+        Unloaded += (_, _) => PCL.Core.UI.Theme.ThemeService.ColorModeChanged -= OnThemeColorModeChanged;
     }
+
+    private void OnThemeColorModeChanged(bool _, PCL.Core.App.ColorTheme __) => RefreshAnim();
 
     public string Logo
     {

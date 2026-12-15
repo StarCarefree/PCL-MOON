@@ -33,7 +33,7 @@
                 <TextBlock Text="科技" Foreground="{DynamicResource ColorBrush2}" FontSize="11" />
             </Border>
         </StackPanel>
-        <TextBlock Grid.Row="2" SnapsToDevicePixels="False" UseLayoutRounding="False" HorizontalAlignment="Left" x:Name="LabInfo" IsHitTestVisible="False" Grid.Column="2" TextTrimming="CharacterEllipsis" Visibility="Collapsed" FontSize="12" Foreground="{StaticResource ColorBrushGray2}" Margin="4,0,0,0" />
+        <TextBlock Grid.Row="2" SnapsToDevicePixels="False" UseLayoutRounding="False" HorizontalAlignment="Left" x:Name="LabInfo" IsHitTestVisible="False" Grid.Column="2" TextTrimming="CharacterEllipsis" Visibility="Collapsed" FontSize="12" Foreground="{DynamicResource ColorBrushGray2}" Margin="4,0,0,0" />
     </StackPanel>-->
     <!--</StackPanel>-->
 </Grid>

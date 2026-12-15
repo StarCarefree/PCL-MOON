@@ -17,9 +17,9 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid>
-        <Border x:Name="Backdrop" Background="#C0080A0C" MouseLeftButtonDown="Backdrop_Click" />
+        <Border x:Name="Backdrop" Background="{DynamicResource Hybrid.Backdrop}" MouseLeftButtonDown="Backdrop_Click" />
         <Border x:Name="Card" Width="920" MaxHeight="620" HorizontalAlignment="Center" VerticalAlignment="Center"
-                Background="#16181C" BorderBrush="#34302A" BorderThickness="1" CornerRadius="8"
+                Background="{DynamicResource Hybrid.CardOverlay}" BorderBrush="{DynamicResource Hybrid.CardOverlayBorder}" BorderThickness="1" CornerRadius="8"
                 MouseLeftButtonDown="Card_Click">
             <Grid Margin="22">
                 <Grid.RowDefinitions>
@@ -28,8 +28,8 @@
                 </Grid.RowDefinitions>
                 <Grid Margin="0,0,0,16">
                     <StackPanel>
-                        <TextBlock Text="{DynamicResource Hybrid.Account.Title}" Foreground="{StaticResource Hybrid.Text}" FontSize="22" FontWeight="SemiBold" />
-                        <TextBlock Text="{DynamicResource Hybrid.Account.SwitchHint}" Foreground="{StaticResource Hybrid.Muted}" FontSize="12" Margin="0,4,0,0" />
+                        <TextBlock Text="{DynamicResource Hybrid.Account.Title}" Foreground="{DynamicResource Hybrid.Text}" FontSize="22" FontWeight="SemiBold" />
+                        <TextBlock Text="{DynamicResource Hybrid.Account.SwitchHint}" Foreground="{DynamicResource Hybrid.Muted}" FontSize="12" Margin="0,4,0,0" />
                     </StackPanel>
                     <Button HorizontalAlignment="Right" VerticalAlignment="Top" Click="Close_Click" Style="{StaticResource Hybrid.QuietButton}"
                             Width="36" Height="36" Content="×" FontSize="18" AutomationProperties.AutomationId="Hybrid.Account.Close" />
@@ -40,16 +40,16 @@
                         <ColumnDefinition Width="18" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="LeftPane" Background="#1B1D21" BorderBrush="#2A2D32" BorderThickness="1" CornerRadius="6" Padding="14">
+                    <Border x:Name="LeftPane" Background="{DynamicResource Hybrid.Surface}" BorderBrush="{DynamicResource Hybrid.Line}" BorderThickness="1" CornerRadius="6" Padding="14">
                         <DockPanel>
-                            <TextBlock DockPanel.Dock="Top" Text="{DynamicResource Hybrid.Account.Existing}" Foreground="{StaticResource Hybrid.Muted}" FontSize="11" Margin="2,0,0,10" />
-                            <TextBlock x:Name="EmptyAccounts" DockPanel.Dock="Top" Text="{DynamicResource Hybrid.Account.Empty}" Foreground="{StaticResource Hybrid.Muted}" FontSize="12" TextWrapping="Wrap" Margin="2,8,2,0" Visibility="Collapsed" />
+                            <TextBlock DockPanel.Dock="Top" Text="{DynamicResource Hybrid.Account.Existing}" Foreground="{DynamicResource Hybrid.Muted}" FontSize="11" Margin="2,0,0,10" />
+                            <TextBlock x:Name="EmptyAccounts" DockPanel.Dock="Top" Text="{DynamicResource Hybrid.Account.Empty}" Foreground="{DynamicResource Hybrid.Muted}" FontSize="12" TextWrapping="Wrap" Margin="2,8,2,0" Visibility="Collapsed" />
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel x:Name="AccountList" />
                             </ScrollViewer>
                         </DockPanel>
                     </Border>
-                    <Border x:Name="RightPane" Grid.Column="2" Background="#1B1D21" BorderBrush="#2A2D32" BorderThickness="1" CornerRadius="6" Padding="16">
+                    <Border x:Name="RightPane" Grid.Column="2" Background="{DynamicResource Hybrid.Surface}" BorderBrush="{DynamicResource Hybrid.Line}" BorderThickness="1" CornerRadius="6" Padding="16">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
                                 <Button x:Name="CurrentTab" Content="{DynamicResource Hybrid.Account.Current}" Click="Current_Click" Style="{StaticResource Hybrid.QuietButton}" AutomationProperties.AutomationId="Hybrid.Account.Current" />
@@ -65,26 +65,26 @@
                                 <StackPanel x:Name="Methods">
                                     <Button Click="LittleSkin_Click" Style="{StaticResource Method}" AutomationProperties.AutomationId="Hybrid.Account.LittleSkin">
                                         <StackPanel>
-                                            <TextBlock Text="{DynamicResource Hybrid.Account.LittleSkin}" Foreground="{StaticResource Hybrid.Accent}" FontSize="14" FontWeight="SemiBold" />
-                                            <TextBlock Text="{DynamicResource Hybrid.Account.LittleSkinHint}" Foreground="{StaticResource Hybrid.Muted}" FontSize="11" Margin="0,3,0,0" />
+                                            <TextBlock Text="{DynamicResource Hybrid.Account.LittleSkin}" Foreground="{DynamicResource Hybrid.Accent}" FontSize="14" FontWeight="SemiBold" />
+                                            <TextBlock Text="{DynamicResource Hybrid.Account.LittleSkinHint}" Foreground="{DynamicResource Hybrid.Muted}" FontSize="11" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </Button>
                                     <Button Click="Microsoft_Click" Style="{StaticResource Method}" AutomationProperties.AutomationId="Hybrid.Account.Microsoft">
                                         <StackPanel>
-                                            <TextBlock Text="{DynamicResource Hybrid.Account.Microsoft}" Foreground="{StaticResource Hybrid.Text}" FontSize="14" FontWeight="SemiBold" />
-                                            <TextBlock Text="{DynamicResource Hybrid.Account.MicrosoftHint}" Foreground="{StaticResource Hybrid.Muted}" FontSize="11" Margin="0,3,0,0" />
+                                            <TextBlock Text="{DynamicResource Hybrid.Account.Microsoft}" Foreground="{DynamicResource Hybrid.Text}" FontSize="14" FontWeight="SemiBold" />
+                                            <TextBlock Text="{DynamicResource Hybrid.Account.MicrosoftHint}" Foreground="{DynamicResource Hybrid.Muted}" FontSize="11" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </Button>
                                     <Button Click="Offline_Click" Style="{StaticResource Method}" AutomationProperties.AutomationId="Hybrid.Account.Offline">
                                         <StackPanel>
-                                            <TextBlock Text="{DynamicResource Hybrid.Account.Offline}" Foreground="{StaticResource Hybrid.Text}" FontSize="14" FontWeight="SemiBold" />
-                                            <TextBlock Text="{DynamicResource Hybrid.Account.OfflineHint}" Foreground="{StaticResource Hybrid.Muted}" FontSize="11" Margin="0,3,0,0" />
+                                            <TextBlock Text="{DynamicResource Hybrid.Account.Offline}" Foreground="{DynamicResource Hybrid.Text}" FontSize="14" FontWeight="SemiBold" />
+                                            <TextBlock Text="{DynamicResource Hybrid.Account.OfflineHint}" Foreground="{DynamicResource Hybrid.Muted}" FontSize="11" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </Button>
                                     <Button Click="Custom_Click" Style="{StaticResource Method}" AutomationProperties.AutomationId="Hybrid.Account.Custom">
                                         <StackPanel>
-                                            <TextBlock Text="{DynamicResource Hybrid.Account.Custom}" Foreground="{StaticResource Hybrid.Text}" FontSize="14" FontWeight="SemiBold" />
-                                            <TextBlock Text="{DynamicResource Hybrid.Account.CustomHint}" Foreground="{StaticResource Hybrid.Muted}" FontSize="11" Margin="0,3,0,0" />
+                                            <TextBlock Text="{DynamicResource Hybrid.Account.Custom}" Foreground="{DynamicResource Hybrid.Text}" FontSize="14" FontWeight="SemiBold" />
+                                            <TextBlock Text="{DynamicResource Hybrid.Account.CustomHint}" Foreground="{DynamicResource Hybrid.Muted}" FontSize="11" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>

@@ -64,6 +64,12 @@ public partial class PageLaunchRight
         RenderDashboard();
     }
 
+    internal void RefreshDashboardTheme()
+    {
+        if (_dashboard is null) return;
+        RenderDashboard();
+    }
+
     private void BeginDashboardEdit()
     {
         if (_dashboardEditing || _dashboard is null) return;

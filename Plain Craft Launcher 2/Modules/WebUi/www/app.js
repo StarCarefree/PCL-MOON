@@ -791,7 +791,14 @@ function render() {
   renderQuarkDownload();
 }
 
+function applyTheme(theme) {
+  const light = theme === "light";
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+  document.documentElement.classList.toggle("dark", !light);
+  document.documentElement.classList.toggle("light", light);
+}
 function applyBoot(data) {
+  if (data.theme) applyTheme(data.theme);
   state.language = String(data.language || "zh").toLowerCase().startsWith("zh") ? "zh" : "en";
   state.version = String(data.version || "");
   state.branch = String(data.branch || "");
@@ -862,6 +869,7 @@ function receive(data) {
   try {
     if (!data || typeof data !== "object") return;
     if (data.type === "bootstrap") applyBoot(data);
+    else if (data.type === "theme") applyTheme(data.theme);
     else if (data.type === "browse" || data.type === "page") applySnapshot(data);
     else if (data.type === "error") showHostError(data.message);
     else if (data.type === "presentation") applyPresentation(data.visible);

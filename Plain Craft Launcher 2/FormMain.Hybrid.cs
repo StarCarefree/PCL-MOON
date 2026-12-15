@@ -31,8 +31,11 @@ public partial class FormMain
         _hybridTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(750) };
         _hybridTimer.Tick += HybridTick;
         _hybridTimer.Start();
+        PanForm.SizeChanged += (_, _) => CancelThemeTransitionOnResize();
         Closed += (_, _) =>
         {
+            PCL.Core.UI.Theme.ThemeService.ColorModeChanging -= BeginThemeTransition;
+            WindowTransitionOverlay?.Stop();
             InstanceActivity.Flush();
             _hybridTimer.Stop();
             _hybridTimer.Tick -= HybridTick;
@@ -53,17 +56,36 @@ public partial class FormMain
         var launch = ModMain.frmLaunchLeft;
         if (launch is not null)
         {
-            // Only the original launch button gets the warm CTA treatment; user page themes remain intact.
-            foreach (var key in new[] { "ColorBrush2", "ColorBrush3", "ColorBrushHalfWhite" })
-                launch.BtnLaunch.Resources[key] = new SolidColorBrush(Color.FromRgb(255, 185, 66));
-            launch.BtnLaunch.Resources["ColorBrush1"] = new SolidColorBrush(Color.FromRgb(22, 24, 27));
-            launch.BtnLaunch.Resources["ColorBrush7"] = new SolidColorBrush(Color.FromRgb(255, 206, 112));
             launch.BtnLaunch.LabText.FontSize = 18;
             launch.BtnLaunch.LabText.FontWeight = FontWeights.SemiBold;
-            launch.BtnLaunch.LabText.Foreground = new SolidColorBrush(Color.FromRgb(22, 24, 27));
             launch.BtnLaunch.Opacity = launch.BtnLaunch.IsEnabled ? 1 : 0.48;
             launch.BtnLaunch.IsEnabledChanged += (_, _) => launch.BtnLaunch.Opacity = launch.BtnLaunch.IsEnabled ? 1 : 0.48;
         }
+        ApplyHybridThemeChrome();
+    }
+
+    internal void ApplyHybridThemeChrome()
+    {
+        var isDark = ThemeManager.IsDarkMode;
+        if (ModMain.frmLaunchLeft is { } launch)
+        {
+            var btnFill = new SolidColorBrush(isDark ? Color.FromRgb(255, 185, 66) : Color.FromRgb(224, 155, 54));
+            var btnHover = new SolidColorBrush(isDark ? Color.FromRgb(255, 206, 112) : Color.FromRgb(206, 136, 35));
+            var btnInk = new SolidColorBrush(isDark ? Color.FromRgb(22, 24, 27) : Color.FromRgb(26, 20, 11));
+            btnFill.Freeze();
+            btnHover.Freeze();
+            btnInk.Freeze();
+            foreach (var key in new[] { "ColorBrush2", "ColorBrush3", "ColorBrushHalfWhite" })
+                launch.BtnLaunch.Resources[key] = btnFill;
+            launch.BtnLaunch.Resources["ColorBrush1"] = btnInk;
+            launch.BtnLaunch.Resources["ColorBrush7"] = btnHover;
+            launch.BtnLaunch.LabText.Foreground = btnInk;
+            launch.BtnLaunch.RefreshColor();
+        }
+        foreach (var btn in new[] { BtnTitleClose, BtnTitleMin, BtnTitleHelp, BtnTitleInner })
+            btn?.RefreshAnim();
+        ModMain.frmLaunchRight?.RefreshDashboardTheme();
+        _webUi.SyncTheme();
     }
 
     private bool _packCheckRunning;
@@ -217,7 +239,7 @@ public partial class FormMain
     }
     internal void ApplyHybridGameLayout(bool gameLayout)
     {
-        if (gameLayout) PanForm.Background = (Brush)FindResource("Hybrid.Background");
+        if (gameLayout) PanForm.SetResourceReference(Panel.BackgroundProperty, "Hybrid.Background");
         if (_hybridGameLayout == gameLayout) return;
         _hybridGameLayout = gameLayout;
         // A dedicated bottom row keeps the primary action visible without covering cards.

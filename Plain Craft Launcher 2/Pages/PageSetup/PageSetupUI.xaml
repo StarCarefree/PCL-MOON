@@ -10,6 +10,24 @@
     PanScroll="{Binding ElementName=PanBack}">
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
         <StackPanel x:Name="PanMain" Margin="25,10">
+            <local:MyCard Margin="0,15,0,0" Title="{DynamicResource Setup.Ui.Theme.Title}" x:Name="CardTheme">
+                <StackPanel Margin="25,40,25,15">
+                    <Grid Margin="-1,0,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="0.2*" />
+                        </Grid.ColumnDefinitions>
+                        <local:MyRadioBox Text="{DynamicResource Setup.Ui.Theme.Dark}" x:Name="RadioColorModeDark" Height="22"
+                                          Grid.Column="0" Check="ColorModeRadioChange"
+                                          ToolTip="默认炭黑暖金配色" />
+                        <local:MyRadioBox Text="{DynamicResource Setup.Ui.Theme.Light}" x:Name="RadioColorModeLight" Height="22"
+                                          Grid.Column="1" Check="ColorModeRadioChange"
+                                          ToolTip="霜月清晖冷月灰白浅色配色" />
+                    </Grid>
+                </StackPanel>
+            </local:MyCard>
             <local:MyCard Margin="0,15" Title="{DynamicResource Setup.Ui.Basic.Title}" x:Name="CardLauncher">
                 <Grid Margin="25,40,25,10">
                     <StackPanel>

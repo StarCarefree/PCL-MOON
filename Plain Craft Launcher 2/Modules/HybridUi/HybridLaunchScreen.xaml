@@ -9,20 +9,6 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="HybridTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <SolidColorBrush x:Key="Launch.Error" Color="#F08C83" />
-            <SolidColorBrush x:Key="Launch.GoldSoft" Color="#EFCF94" />
-            <SolidColorBrush x:Key="Launch.LineMuted" Color="#23262C" />
-            <!-- 氛围星晕刷（全窗一体柔金漫反射） -->
-            <RadialGradientBrush x:Key="Launch.AmbientGold" Center="0.84,0.25" GradientOrigin="0.84,0.25" RadiusX="0.54" RadiusY="0.62">
-                <GradientStop Color="#2EFFB942" Offset="0" />
-                <GradientStop Color="#12E0A24A" Offset="0.46" />
-                <GradientStop Color="#000D0F12" Offset="1" />
-            </RadialGradientBrush>
-            <RadialGradientBrush x:Key="Launch.AmbientError" Center="0.84,0.25" GradientOrigin="0.84,0.25" RadiusX="0.54" RadiusY="0.62">
-                <GradientStop Color="#2CF08C83" Offset="0" />
-                <GradientStop Color="#10D06A62" Offset="0.46" />
-                <GradientStop Color="#000D0F12" Offset="1" />
-            </RadialGradientBrush>
             <!-- 确定进度流金刷 -->
             <LinearGradientBrush x:Key="Launch.ProgressGold" StartPoint="0,0" EndPoint="1,0">
                 <GradientStop Color="#C48224" Offset="0" />
@@ -46,22 +32,6 @@
                 <GradientStop Color="#CCF08C83" Offset="0.5" />
                 <GradientStop Color="#00F08C83" Offset="1" />
             </LinearGradientBrush>
-            <!-- 阶段卡片渐变背景 -->
-            <LinearGradientBrush x:Key="Launch.StepActiveBg" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#241E14" Offset="0" />
-                <GradientStop Color="#17191D" Offset="1" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="Launch.StepErrorBg" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#261818" Offset="0" />
-                <GradientStop Color="#17191D" Offset="1" />
-            </LinearGradientBrush>
-            <SolidColorBrush x:Key="Launch.StepDoneBg" Color="#14171B" />
-            <SolidColorBrush x:Key="Launch.StepIdleBg" Color="#111317" />
-            <LinearGradientBrush x:Key="Launch.BridgeActive" StartPoint="0,0" EndPoint="1,0">
-                <GradientStop Color="#594729" Offset="0" />
-                <GradientStop Color="#FFB942" Offset="1" />
-            </LinearGradientBrush>
-            <SolidColorBrush x:Key="Launch.BridgeIdle" Color="#282C33" />
 
             <!-- 次级操作按钮（收起窗口） -->
             <Style x:Key="Launch.Action" TargetType="Button" BasedOn="{StaticResource Hybrid.QuietButton}">
@@ -69,9 +39,9 @@
                 <Setter Property="Height" Value="34" />
                 <Setter Property="Padding" Value="15,0" />
                 <Setter Property="FontSize" Value="12" />
-                <Setter Property="Foreground" Value="#D6DBE2" />
-                <Setter Property="Background" Value="#181B20" />
-                <Setter Property="BorderBrush" Value="#2D323A" />
+                <Setter Property="Foreground" Value="{DynamicResource Launch.ActionFg}" />
+                <Setter Property="Background" Value="{DynamicResource Launch.ActionBg}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource Launch.ActionBorder}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="Template">
                     <Setter.Value>
@@ -83,16 +53,16 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Plate" Property="Background" Value="#23272F" />
-                                    <Setter TargetName="Plate" Property="BorderBrush" Value="#4A4132" />
-                                    <Setter Property="Foreground" Value="#F3F4F6" />
+                                    <Setter TargetName="Plate" Property="Background" Value="{DynamicResource Launch.ActionHoverBg}" />
+                                    <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource Launch.ActionHoverBorder}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Launch.ActionHoverFg}" />
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="Plate" Property="Background" Value="#2C261D" />
-                                    <Setter TargetName="Plate" Property="BorderBrush" Value="#695434" />
+                                    <Setter TargetName="Plate" Property="Background" Value="{DynamicResource Launch.ActionPressedBg}" />
+                                    <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource Launch.ActionPressedBorder}" />
                                 </Trigger>
                                 <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="Plate" Property="BorderBrush" Value="{StaticResource Hybrid.Accent}" />
+                                    <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource Hybrid.Accent}" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter Property="Opacity" Value="0.4" />
@@ -105,9 +75,9 @@
             </Style>
             <!-- 克制暖金描边按钮（取消启动） -->
             <Style x:Key="Launch.CancelAction" TargetType="Button" BasedOn="{StaticResource Launch.Action}">
-                <Setter Property="Foreground" Value="#EAB865" />
-                <Setter Property="Background" Value="#1E1A14" />
-                <Setter Property="BorderBrush" Value="#4C3D25" />
+                <Setter Property="Foreground" Value="{DynamicResource Launch.CancelFg}" />
+                <Setter Property="Background" Value="{DynamicResource Launch.CancelBg}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource Launch.CancelBorder}" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -118,16 +88,16 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Plate" Property="Background" Value="#2D2317" />
-                                    <Setter TargetName="Plate" Property="BorderBrush" Value="#7A5D31" />
-                                    <Setter Property="Foreground" Value="#FFD282" />
+                                    <Setter TargetName="Plate" Property="Background" Value="{DynamicResource Launch.CancelHoverBg}" />
+                                    <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource Launch.CancelHoverBorder}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Launch.CancelHoverFg}" />
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="Plate" Property="Background" Value="#3A2B18" />
-                                    <Setter TargetName="Plate" Property="BorderBrush" Value="#FFB942" />
+                                    <Setter TargetName="Plate" Property="Background" Value="{DynamicResource Launch.CancelPressedBg}" />
+                                    <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource Hybrid.Accent}" />
                                 </Trigger>
                                 <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="Plate" Property="BorderBrush" Value="{StaticResource Hybrid.Accent}" />
+                                    <Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource Hybrid.Accent}" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter Property="Opacity" Value="0.38" />
@@ -142,32 +112,25 @@
     </UserControl.Resources>
 
     <Grid ClipToBounds="True">
-        <!-- 背景氛围层：右上星月暖金漫反射 + 左下极微冷炭平衡光 + 底部隐约远山剪影 -->
+        <!-- 背景氛围层：右上星月暖金漫反射 + 左下极微冷青平衡光 + 底部隐约远山剪影 -->
         <Grid IsHitTestVisible="False">
-            <Rectangle x:Name="AmbientGlow" Fill="{StaticResource Launch.AmbientGold}" Opacity="0.88" />
-            <Rectangle>
-                <Rectangle.Fill>
-                    <RadialGradientBrush Center="0.12,0.92" GradientOrigin="0.12,0.92" RadiusX="0.52" RadiusY="0.56">
-                        <GradientStop Color="#16283938" Offset="0" />
-                        <GradientStop Color="#000D0F12" Offset="1" />
-                    </RadialGradientBrush>
-                </Rectangle.Fill>
-            </Rectangle>
+            <Rectangle x:Name="AmbientGlow" Fill="{DynamicResource Launch.AmbientGold}" Opacity="0.88" />
+            <Rectangle Fill="{DynamicResource Launch.AmbientCool}" />
             <!-- 与主页面 HeroCard 同源的极简远山剪影，低透明度托底空间层次 -->
-            <Border VerticalAlignment="Bottom" Height="156" Margin="40,0,-30,-8" Opacity="0.11">
+            <Border VerticalAlignment="Bottom" Height="156" Margin="40,0,-30,-8" Opacity="0.14">
                 <Border.Background>
                     <DrawingBrush Stretch="Fill">
                         <DrawingBrush.Drawing>
-                            <GeometryDrawing Brush="#2C4541" Geometry="M0,170 L95,80 170,130 270,15 380,95 490,30 620,150 730,85 900,180 900,350 0,350 Z" />
+                            <GeometryDrawing Brush="{DynamicResource Launch.RidgeFar}" Geometry="M0,170 L95,80 170,130 270,15 380,95 490,30 620,150 730,85 900,180 900,350 0,350 Z" />
                         </DrawingBrush.Drawing>
                     </DrawingBrush>
                 </Border.Background>
             </Border>
-            <Border VerticalAlignment="Bottom" Height="112" Margin="-20,0,-20,-10" Opacity="0.32">
+            <Border VerticalAlignment="Bottom" Height="112" Margin="-20,0,-20,-10" Opacity="0.22">
                 <Border.Background>
                     <DrawingBrush Stretch="Fill">
                         <DrawingBrush.Drawing>
-                            <GeometryDrawing Brush="#07090C" Geometry="M0,190 L100,120 230,160 330,70 440,150 580,80 680,135 790,100 900,170 900,300 0,300 Z" />
+                            <GeometryDrawing Brush="{DynamicResource Launch.RidgeNear}" Geometry="M0,190 L100,120 230,160 330,70 440,150 580,80 680,135 790,100 900,170 900,300 0,300 Z" />
                         </DrawingBrush.Drawing>
                     </DrawingBrush>
                 </Border.Background>
@@ -205,19 +168,19 @@
                     <ColumnDefinition Width="164" />
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,18,4">
-                    <TextBlock Text="P C L - M O O N   /   L A U N C H" Foreground="#CFA054" FontSize="10" FontWeight="SemiBold" />
-                    <TextBlock x:Name="LaunchTitle" Text="正在准备启动" Foreground="#F3F4F6"
+                    <TextBlock Text="P C L - M O O N   /   L A U N C H" Foreground="{DynamicResource Launch.Kicker}" FontSize="10" FontWeight="SemiBold" />
+                    <TextBlock x:Name="LaunchTitle" Text="正在准备启动" Foreground="{DynamicResource Launch.Title}"
                                FontSize="26" FontWeight="SemiBold" Margin="0,6,0,10" TextTrimming="CharacterEllipsis" />
-                    <Border Background="#99171A20" BorderBrush="#282C34" BorderThickness="1" CornerRadius="12"
+                    <Border Background="{DynamicResource Launch.PillBg}" BorderBrush="{DynamicResource Launch.PillBorder}" BorderThickness="1" CornerRadius="12"
                             Padding="10,4" HorizontalAlignment="Left">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Ellipse x:Name="VersionDot" Width="5.5" Height="5.5" Fill="{StaticResource Hybrid.Accent}"
+                            <Ellipse x:Name="VersionDot" Width="5.5" Height="5.5" Fill="{DynamicResource Hybrid.Accent}"
                                      VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <TextBlock x:Name="VersionName" Grid.Column="1" Text="等待选择游戏版本" Foreground="#B5BCC6"
+                            <TextBlock x:Name="VersionName" Grid.Column="1" Text="等待选择游戏版本" Foreground="{DynamicResource Launch.PillText}"
                                        FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         </Grid>
                     </Border>
@@ -241,15 +204,15 @@
                         </Ellipse>
 
                         <!-- 外轨道静环 -->
-                        <Ellipse Width="122" Height="122" Stroke="#3A3123" StrokeThickness="1" />
+                        <Ellipse Width="122" Height="122" Stroke="{DynamicResource Launch.OrbitOuter}" StrokeThickness="1" />
 
                         <!-- 中轨道逆向虚线星环 -->
                         <Grid x:Name="InnerOrbit" Width="94" Height="94" RenderTransformOrigin="0.5,0.5">
                             <Grid.RenderTransform>
                                 <RotateTransform x:Name="InnerOrbitRotation" Angle="18" />
                             </Grid.RenderTransform>
-                            <Ellipse Width="94" Height="94" Stroke="#2D323A" StrokeThickness="1" StrokeDashArray="3 5" />
-                            <Ellipse Width="3.5" Height="3.5" Fill="#9AA3B0" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-1.5" />
+                            <Ellipse Width="94" Height="94" Stroke="{DynamicResource Launch.OrbitInner}" StrokeThickness="1" StrokeDashArray="3 5" />
+                            <Ellipse Width="3.5" Height="3.5" Fill="{DynamicResource Launch.OrbitDot}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-1.5" />
                         </Grid>
 
                         <!-- 内层柔金月晕 -->
@@ -293,23 +256,16 @@
                         <!-- 弯月与星芒（与 HybridSplashWindow 一致的品牌徽记） -->
                         <Viewbox Width="118" Height="118">
                             <Canvas Width="128" Height="128">
-                                <Path x:Name="Moon" Data="M 73,41 A 25,25 0 1 0 73,87 A 23.5,23.5 0 0 1 73,41 Z">
-                                    <Path.Fill>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                            <GradientStop Color="#FFF1CB" Offset="0" />
-                                            <GradientStop Color="#EFCF94" Offset="0.55" />
-                                            <GradientStop Color="#D4A356" Offset="1" />
-                                        </LinearGradientBrush>
-                                    </Path.Fill>
-                                </Path>
+                                <Path x:Name="Moon" Data="M 73,41 A 25,25 0 1 0 73,87 A 23.5,23.5 0 0 1 73,41 Z"
+                                      Fill="{DynamicResource Launch.MoonFill}" />
                                 <Path x:Name="StarSparkle" Data="M 82,37 L 83.6,42.4 L 89,44 L 83.6,45.6 L 82,51 L 80.4,45.6 L 75,44 L 80.4,42.4 Z"
-                                      Fill="#FFB942" RenderTransformOrigin="0.5,0.5">
+                                      Fill="{DynamicResource Launch.StarMain}" RenderTransformOrigin="0.5,0.5">
                                     <Path.RenderTransform>
                                         <ScaleTransform x:Name="SparkleScale" CenterX="82" CenterY="44" ScaleX="1" ScaleY="1" />
                                     </Path.RenderTransform>
                                 </Path>
-                                <Path Data="M 28,91 L 28,96 M 25.5,93.5 L 30.5,93.5" Stroke="#8B7855" StrokeThickness="1" />
-                                <Ellipse Canvas.Left="102" Canvas.Top="98" Width="2.5" Height="2.5" Fill="#8A929E" />
+                                <Path Data="M 28,91 L 28,96 M 25.5,93.5 L 30.5,93.5" Stroke="{DynamicResource Launch.StarCross}" StrokeThickness="1" />
+                                <Ellipse Canvas.Left="102" Canvas.Top="98" Width="2.5" Height="2.5" Fill="{DynamicResource Launch.StarTiny}" />
                             </Canvas>
                         </Viewbox>
                     </Grid>
@@ -323,7 +279,7 @@
                     <ColumnDefinition Width="26" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Border x:Name="LauncherStep" Background="{StaticResource Launch.StepActiveBg}" BorderBrush="#6E552C"
+                <Border x:Name="LauncherStep" Background="{DynamicResource Launch.StepActiveBg}" BorderBrush="{DynamicResource Launch.StepActiveBorder}"
                         BorderThickness="1" CornerRadius="10" Padding="12,0,14,0">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -332,19 +288,19 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Border x:Name="LauncherBar" Width="2.5" Height="18" CornerRadius="1.5" Background="{StaticResource Hybrid.Accent}"
+                        <Border x:Name="LauncherBar" Width="2.5" Height="18" CornerRadius="1.5" Background="{DynamicResource Hybrid.Accent}"
                                 VerticalAlignment="Center" Margin="0,0,10,0" />
                         <TextBlock x:Name="LauncherNumber" Grid.Column="1" Text="01" FontSize="11" FontFamily="Consolas"
-                                   Foreground="{StaticResource Hybrid.Accent}" VerticalAlignment="Center" />
+                                   Foreground="{DynamicResource Hybrid.Accent}" VerticalAlignment="Center" />
                         <TextBlock x:Name="LauncherLabel" Grid.Column="2" Text="启动器准备" FontSize="12" FontWeight="Medium"
-                                   Foreground="{StaticResource Hybrid.Text}" VerticalAlignment="Center" />
+                                   Foreground="{DynamicResource Hybrid.Text}" VerticalAlignment="Center" />
                         <TextBlock x:Name="LauncherState" Grid.Column="3" Text="进行中" FontSize="11"
-                                   Foreground="{StaticResource Hybrid.Accent}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                   Foreground="{DynamicResource Hybrid.Accent}" VerticalAlignment="Center" Margin="8,0,0,0" />
                     </Grid>
                 </Border>
-                <Border x:Name="StepBridge" Grid.Column="1" Height="1.5" Background="{StaticResource Launch.BridgeIdle}"
+                <Border x:Name="StepBridge" Grid.Column="1" Height="1.5" Background="{DynamicResource Launch.BridgeIdle}"
                         CornerRadius="1" Margin="6,0" VerticalAlignment="Center" />
-                <Border x:Name="GameStep" Grid.Column="2" Background="{StaticResource Launch.StepIdleBg}" BorderBrush="{StaticResource Launch.LineMuted}"
+                <Border x:Name="GameStep" Grid.Column="2" Background="{DynamicResource Launch.StepIdleBg}" BorderBrush="{DynamicResource Launch.LineMuted}"
                         BorderThickness="1" CornerRadius="10" Padding="12,0,14,0">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -353,14 +309,14 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Border x:Name="GameBar" Width="2.5" Height="18" CornerRadius="1.5" Background="#2D3138"
+                        <Border x:Name="GameBar" Width="2.5" Height="18" CornerRadius="1.5" Background="{DynamicResource Launch.StepIdleBar}"
                                 VerticalAlignment="Center" Margin="0,0,10,0" />
                         <TextBlock x:Name="GameNumber" Grid.Column="1" Text="02" FontSize="11" FontFamily="Consolas"
-                                   Foreground="{StaticResource Hybrid.Muted}" VerticalAlignment="Center" />
+                                   Foreground="{DynamicResource Hybrid.Muted}" VerticalAlignment="Center" />
                         <TextBlock x:Name="GameLabel" Grid.Column="2" Text="游戏加载" FontSize="12" FontWeight="Medium"
-                                   Foreground="{StaticResource Hybrid.Muted}" VerticalAlignment="Center" />
+                                   Foreground="{DynamicResource Hybrid.Muted}" VerticalAlignment="Center" />
                         <TextBlock x:Name="GameState" Grid.Column="3" Text="待开始" FontSize="11"
-                                   Foreground="{StaticResource Hybrid.Muted}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                   Foreground="{DynamicResource Hybrid.Muted}" VerticalAlignment="Center" Margin="8,0,0,0" />
                     </Grid>
                 </Border>
             </Grid>
@@ -370,7 +326,7 @@
                 <Grid.RenderTransform>
                     <TranslateTransform x:Name="StatusTranslation" />
                 </Grid.RenderTransform>
-                <Border Background="#B814171B" BorderBrush="#23272E" BorderThickness="1" CornerRadius="10" Padding="16,12,16,12">
+                <Border Background="{DynamicResource Launch.StatusCardBg}" BorderBrush="{DynamicResource Launch.StatusCardBorder}" BorderThickness="1" CornerRadius="10" Padding="16,12,16,12">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="26" />
@@ -385,15 +341,15 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="78" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="StageName" Text="准备启动环境" Foreground="#F0F2F5" FontSize="14" FontWeight="Medium"
+                            <TextBlock x:Name="StageName" Text="准备启动环境" Foreground="{DynamicResource Launch.StageText}" FontSize="14" FontWeight="Medium"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
-                            <TextBlock x:Name="Percentage" Grid.Column="1" Text="--" Foreground="{StaticResource Hybrid.Accent}"
+                            <TextBlock x:Name="Percentage" Grid.Column="1" Text="--" Foreground="{DynamicResource Hybrid.Accent}"
                                        FontSize="22" FontWeight="SemiBold" FontFamily="Consolas"
                                        HorizontalAlignment="Right" VerticalAlignment="Center" />
                         </Grid>
-                        <TextBlock x:Name="CountText" Grid.Row="1" Text="" Foreground="#868E99" FontSize="10"
+                        <TextBlock x:Name="CountText" Grid.Row="1" Text="" Foreground="{DynamicResource Launch.CountText}" FontSize="10"
                                    FontFamily="Consolas" HorizontalAlignment="Right" Margin="0,-2,0,0" />
-                        <Border x:Name="ProgressTrack" Grid.Row="2" Height="5" Background="#20232A" CornerRadius="2.5"
+                        <Border x:Name="ProgressTrack" Grid.Row="2" Height="5" Background="{DynamicResource Launch.TrackBg}" CornerRadius="2.5"
                                 VerticalAlignment="Center" ClipToBounds="True" SizeChanged="ProgressSizeChanged">
                             <Grid>
                                 <Border x:Name="ProgressFill" Width="0" HorizontalAlignment="Left"
@@ -420,9 +376,9 @@
                                 </Border>
                             </Grid>
                         </Border>
-                        <TextBlock x:Name="DetailText" Grid.Row="3" Text="正在检查运行环境与启动所需文件" Foreground="#A0A7B2"
+                        <TextBlock x:Name="DetailText" Grid.Row="3" Text="正在检查运行环境与启动所需文件" Foreground="{DynamicResource Launch.DetailText}"
                                    FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
-                        <TextBlock x:Name="NoticeText" Grid.Row="4" Text="游戏进度将在启动后由加载模组提供" Foreground="#7E8590"
+                        <TextBlock x:Name="NoticeText" Grid.Row="4" Text="游戏进度将在启动后由加载模组提供" Foreground="{DynamicResource Launch.NoticeText}"
                                    FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     </Grid>
                 </Border>
@@ -437,11 +393,11 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center" Margin="2,0,12,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse x:Name="PhaseDot" Width="5" Height="5" Fill="{StaticResource Hybrid.Accent}"
+                        <Ellipse x:Name="PhaseDot" Width="5" Height="5" Fill="{DynamicResource Hybrid.Accent}"
                                  VerticalAlignment="Center" Margin="0,0,7,0" />
-                        <TextBlock x:Name="PhaseCaption" Text="01 / 启动器准备" FontSize="11" Foreground="#A4ABB6" VerticalAlignment="Center" />
+                        <TextBlock x:Name="PhaseCaption" Text="01 / 启动器准备" FontSize="11" Foreground="{DynamicResource Launch.PhaseCaption}" VerticalAlignment="Center" />
                     </StackPanel>
-                    <TextBlock x:Name="Elapsed" Text="已用时 00:00" FontSize="11" FontFamily="Consolas" Foreground="#747B86" Margin="12,3,0,0" />
+                    <TextBlock x:Name="Elapsed" Text="已用时 00:00" FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Launch.ElapsedText}" Margin="12,3,0,0" />
                 </StackPanel>
                 <Button Grid.Column="1" Content="收起窗口" Click="HomeClick" AutomationProperties.AutomationId="LaunchScreen.Home"
                         Style="{StaticResource Launch.Action}" ToolTip="仅关闭此窗口，启动任务继续运行" Margin="0,0,8,0" />

@@ -155,6 +155,21 @@ public partial class HybridAccountOverlay
         AutomationProperties.SetAutomationId(select, "Hybrid.Account.Row");
         HybridNavigation.SetIsActive(select, selected);
         select.Click += Select_Click;
+        var nameText = new TextBlock
+        {
+            Text = profile.UserName,
+            FontSize = 13,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        nameText.SetResourceReference(TextBlock.ForegroundProperty, "Hybrid.Text");
+        var infoText = new TextBlock
+        {
+            Text = (selected ? Lang.Text("Hybrid.Account.Current") + " · " : "") + ProfileUi.GetProfileInfo(profile),
+            FontSize = 10,
+            Margin = new Thickness(0, 2, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        infoText.SetResourceReference(TextBlock.ForegroundProperty, "Hybrid.Muted");
         select.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -165,24 +180,7 @@ public partial class HybridAccountOverlay
                 {
                     Margin = new Thickness(8, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center,
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            Text = profile.UserName,
-                            Foreground = (Brush)FindResource("Hybrid.Text"),
-                            FontSize = 13,
-                            TextTrimming = TextTrimming.CharacterEllipsis
-                        },
-                        new TextBlock
-                        {
-                            Text = (selected ? Lang.Text("Hybrid.Account.Current") + " · " : "") + ProfileUi.GetProfileInfo(profile),
-                            Foreground = (Brush)FindResource("Hybrid.Muted"),
-                            FontSize = 10,
-                            Margin = new Thickness(0, 2, 0, 0),
-                            TextTrimming = TextTrimming.CharacterEllipsis
-                        }
-                    }
+                    Children = { nameText, infoText }
                 }
             }
         };
@@ -209,11 +207,11 @@ public partial class HybridAccountOverlay
         var letter = new TextBlock
         {
             Text = string.IsNullOrEmpty(profile.UserName) ? "?" : profile.UserName[..1],
-            Foreground = (Brush)FindResource("Hybrid.Accent"),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 13
         };
+        letter.SetResourceReference(TextBlock.ForegroundProperty, "Hybrid.Accent");
         var image = new Image { Stretch = Stretch.Uniform };
         var path = ModBase.pathTemp + $@"Cache\Skin\Head\{profile.SkinHeadId}.png";
         if (File.Exists(path))
@@ -234,14 +232,15 @@ public partial class HybridAccountOverlay
                 ModBase.Log(ex, "读取账号头像失败", ModBase.LogLevel.Debug);
             }
         }
-        return new Border
+        var avatarBorder = new Border
         {
             Width = 30,
             Height = 30,
-            Background = new SolidColorBrush(Color.FromRgb(40, 43, 48)),
             CornerRadius = new CornerRadius(5),
             Child = new Grid { Children = { letter, image } }
         };
+        avatarBorder.SetResourceReference(Border.BackgroundProperty, "Hybrid.AvatarBg");
+        return avatarBorder;
     }
 
     private void Select_Click(object sender, RoutedEventArgs e)

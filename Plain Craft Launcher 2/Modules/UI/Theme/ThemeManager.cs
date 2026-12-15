@@ -40,6 +40,8 @@ public static class ThemeManager
             if (!ModMain.frmMain.IsLoaded) return;
             RefreshBackground();
             RefreshAllContextMenuThemes();
+            ModMain.frmMain.ApplyHybridThemeChrome();
+            ModMain.frmMain.CommitThemeTransition();
         });
     }
     

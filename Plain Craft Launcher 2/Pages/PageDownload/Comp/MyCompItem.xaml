@@ -37,7 +37,7 @@
         <TextBlock x:Name="LabTitle" TextTrimming="WordEllipsis" FontSize="14"
                    Foreground="{DynamicResource ColorBrush1}" />
         <TextBlock x:Name="LabTitleRaw" TextTrimming="WordEllipsis" FontSize="12"
-                   Foreground="{StaticResource ColorBrushGray1}" Opacity="0.4" VerticalAlignment="Center"
+                   Foreground="{DynamicResource ColorBrushGray1}" Opacity="0.4" VerticalAlignment="Center"
                    Visibility="Collapsed" />
     </StackPanel>
     <!-- Tag 与 详情 -->
@@ -48,7 +48,7 @@
         </corelocal:BlurBorder>-->
     </StackPanel>
     <TextBlock x:Name="LabInfo" Grid.Row="2" Grid.Column="4" VerticalAlignment="Center" Margin="0,0,3,0.5"
-               TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{StaticResource ColorBrushGray3}"
+               TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{DynamicResource ColorBrushGray3}"
                IsHitTestVisible="True" SnapsToDevicePixels="False" UseLayoutRounding="False">
         <TextBlock.ToolTip>
             <ToolTip x:Name="ToolTipInfo" />
@@ -76,7 +76,7 @@
         </Grid.ColumnDefinitions>
         <svgIcon:SvgIcon x:Name="SvgIconVersion"
                      Grid.Column="0"
-                     IconBrush="{StaticResource ColorBrushGray3}"
+                     IconBrush="{DynamicResource ColorBrushGray3}"
                      Stretch="Uniform"
                      Height="12"
                      Icon="lucide/layout-list" />
@@ -84,12 +84,12 @@
                    Grid.Column="1"
                    Margin="4,0,2,0"
                    VerticalAlignment="Center"
-                   Foreground="{StaticResource ColorBrushGray3}"
+                   Foreground="{DynamicResource ColorBrushGray3}"
                    FontSize="12"
                    TextTrimming="WordEllipsis" />
         <svgIcon:SvgIcon x:Name="SvgIconDownload"
                      Grid.Column="3"
-                     IconBrush="{StaticResource ColorBrushGray4}"
+                     IconBrush="{DynamicResource ColorBrushGray4}"
                      Stretch="Uniform"
                      Height="12"
                      Icon="lucide/download" />
@@ -97,11 +97,11 @@
                    Grid.Column="4"
                    Margin="5,0,2,0"
                    VerticalAlignment="Center"
-                   Foreground="{StaticResource ColorBrushGray4}"
+                   Foreground="{DynamicResource ColorBrushGray4}"
                    FontSize="12" />
         <svgIcon:SvgIcon x:Name="SvgIconTime"
                      Grid.Column="6"
-                     IconBrush="{StaticResource ColorBrushGray4}"
+                     IconBrush="{DynamicResource ColorBrushGray4}"
                      Stretch="Uniform"
                      Height="12"
                      Margin="0,0,1,0"
@@ -110,11 +110,11 @@
                    Grid.Column="7"
                    Margin="5,0,2,0"
                    VerticalAlignment="Center"
-                   Foreground="{StaticResource ColorBrushGray4}"
+                   Foreground="{DynamicResource ColorBrushGray4}"
                    FontSize="12" />
         <svgIcon:SvgIcon x:Name="SvgIconSource"
                      Grid.Column="9"
-                     IconBrush="{StaticResource ColorBrushGray4}"
+                     IconBrush="{DynamicResource ColorBrushGray4}"
                      Stretch="Uniform"
                      Height="12"
                      Icon="lucide/globe" />
@@ -122,7 +122,7 @@
                    Grid.Column="10"
                    Margin="5,0,2,0"
                    VerticalAlignment="Center"
-                   Foreground="{StaticResource ColorBrushGray4}"
+                   Foreground="{DynamicResource ColorBrushGray4}"
                    FontSize="12" />
     </Grid>
 

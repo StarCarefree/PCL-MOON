@@ -378,24 +378,27 @@ public class MyTextBox : TextBox
 
     private void RefreshTextColor()
     {
+        var resKey = IsEnabled ? "ColorBrushGray1" : "ColorBrushGray4";
         var newColor = IsEnabled ? ThemeManager.colorGray1 : ThemeManager.colorGray4;
-        if (((SolidColorBrush)Foreground).Color.R == newColor.r)
+        if (Foreground is SolidColorBrush current && current.Color.R == newColor.r && current.Color.G == newColor.g && current.Color.B == newColor.b)
+        {
+            SetResourceReference(ForegroundProperty, resKey);
             return;
+        }
         if (IsLoaded && ModAnimation.AniControlEnabled == 0 && !string.IsNullOrEmpty(Text))
         {
             // 有动画
             ModAnimation.AniStart(
                 new[]
                 {
-                    ModAnimation.AaColor(this, ForegroundProperty, IsEnabled ? "ColorBrushGray1" : "ColorBrushGray4",
-                        200)
+                    ModAnimation.AaColor(this, ForegroundProperty, resKey, 200)
                 }, "MyTextBox TextColor " + Uuid);
         }
         else
         {
             // 无动画
             ModAnimation.AniStop("MyTextBox TextColor " + Uuid);
-            Foreground = newColor;
+            SetResourceReference(ForegroundProperty, resKey);
         }
     }
 

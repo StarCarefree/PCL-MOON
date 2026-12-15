@@ -9,8 +9,8 @@
     </Grid.Resources>
     <StackPanel Name="PanData" Margin="12" Background="Transparent">
         <local:MySkin HorizontalAlignment="Center" x:Name="Skin" HasCape="False" Margin="0,8,0,16" IsHitTestVisible="False" />
-        <TextBlock Name="TextName" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Hybrid.Text}" />
-        <TextBlock Name="TextType" Margin="0,6,0,20" FontSize="12" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Hybrid.Muted}" />
+        <TextBlock Name="TextName" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Hybrid.Text}" />
+        <TextBlock Name="TextType" Margin="0,6,0,20" FontSize="12" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Hybrid.Muted}" />
         <WrapPanel x:Name="PanButtons" HorizontalAlignment="Center">
             <Button x:Name="BtnSkin" Style="{StaticResource Hybrid.QuietButton}" Content="{DynamicResource Launch.Account.ProfileSkin.SkinsAndCapes}" AutomationProperties.AutomationId="Hybrid.Account.SkinsAndCapes">
                 <Button.ContextMenu>

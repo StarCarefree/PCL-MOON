@@ -48,9 +48,9 @@
     </Style>
     <Style TargetType="Button" BasedOn="{StaticResource Server.Button}" />
     <Style x:Key="Server.PrimaryButton" TargetType="Button" BasedOn="{StaticResource Server.Button}">
-        <Setter Property="Background" Value="{DynamicResource Hybrid.Accent}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Hybrid.Accent}" />
-        <Setter Property="Foreground" Value="#16181B" />
+        <Setter Property="Background" Value="{DynamicResource Hybrid.Button}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Hybrid.Button}" />
+        <Setter Property="Foreground" Value="{DynamicResource Hybrid.ButtonInk}" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style TargetType="TextBox">
@@ -129,12 +129,12 @@
             <ControlTemplate TargetType="CheckBox">
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="22" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                     <Border x:Name="Box" Width="17" Height="17" VerticalAlignment="Top" Margin="0,2,0,0" Background="{DynamicResource Hybrid.Background}" BorderBrush="{DynamicResource Hybrid.Muted}" BorderThickness="1" CornerRadius="4">
-                        <TextBlock x:Name="Mark" Text="✓" Foreground="#16181B" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                        <TextBlock x:Name="Mark" Text="✓" Foreground="{DynamicResource Hybrid.ButtonInk}" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
                     </Border>
                     <ContentPresenter Grid.Column="1" Margin="7,0,0,0" />
                 </Grid>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource Hybrid.Accent}" /><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Hybrid.Accent}" /><Setter TargetName="Mark" Property="Visibility" Value="Visible" /></Trigger>
+                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource Hybrid.Button}" /><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Hybrid.Button}" /><Setter TargetName="Mark" Property="Visibility" Value="Visible" /></Trigger>
                     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Hybrid.Accent}" /></Trigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
                 </ControlTemplate.Triggers>

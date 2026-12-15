@@ -138,7 +138,7 @@ public partial class MyListItem : IMyRadio
                 }
 
                 // 由于鼠标已经移入，所以直接实例化 RectBack
-                RectBack.Background = (Brush)ThemeManager.AppResources["ColorBrushBg1"];
+                RectBack.SetResourceReference(Border.BackgroundProperty, "ColorBrushBg1");
                 RectBack.Opacity = 1d;
                 RectBack.RenderTransform = new ScaleTransform(1d, 1d);
                 RenderTransform = new ScaleTransform(1d, 1d);
@@ -156,7 +156,7 @@ public partial class MyListItem : IMyRadio
                 {
                     if (IsScaleAnimationEnabled)
                         RectBack.RenderTransform = new ScaleTransform(0.75d, 0.75d);
-                    RectBack.Background = (Brush)ThemeManager.AppResources["ColorBrush7"];
+                    RectBack.SetResourceReference(Border.BackgroundProperty, "ColorBrush7");
                     RectBack.Opacity = 0d;
                 }
             }

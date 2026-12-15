@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using PCL.Core.Minecraft.Launcher;
+using PCL.Core.UI.Theme;
 
 namespace PCL;
 
@@ -124,15 +125,17 @@ public partial class HybridLaunchScreen : UserControl
         Percentage.Text = _progress.HasValue ? $"{_progress.Value * 100:0}%" : "--";
         CountText.Text = snapshot.Current is { } done && snapshot.Total is { } count && count > 0 ? $"{done}/{count}" : "";
         var failed = _phase == LaunchProgressPhase.Failed;
-        var accent = (Brush)FindResource(failed ? "Launch.Error" : "Hybrid.Accent");
-        Percentage.Foreground = VersionDot.Fill = PhaseDot.Fill = accent;
+        var accentKey = failed ? "Launch.Error" : "Hybrid.Accent";
+        Percentage.SetResourceReference(TextBlock.ForegroundProperty, accentKey);
+        VersionDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, accentKey);
+        PhaseDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, accentKey);
         ProgressFill.Background = (Brush)FindResource(failed ? "Launch.ProgressError" : "Launch.ProgressGold");
         UnknownFill.Background = (Brush)FindResource(failed ? "Launch.UnknownError" : "Launch.UnknownGold");
-        AmbientGlow.Fill = (Brush)FindResource(failed ? "Launch.AmbientError" : "Launch.AmbientGold");
+        AmbientGlow.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, failed ? "Launch.AmbientError" : "Launch.AmbientGold");
         TopBeam.Visibility = _terminal ? Visibility.Collapsed : Visibility.Visible;
         ProgressShimmer.Visibility = _terminal ? Visibility.Collapsed : Visibility.Visible;
-        NoticeText.Foreground = (Brush)FindResource(failed ? "Launch.Error"
-            : !string.IsNullOrWhiteSpace(snapshot.Warning) ? "Hybrid.Accent" : "Hybrid.Muted");
+        NoticeText.SetResourceReference(TextBlock.ForegroundProperty, failed ? "Launch.Error"
+            : !string.IsNullOrWhiteSpace(snapshot.Warning) ? "Hybrid.Accent" : "Launch.NoticeText");
         CancelButton.IsEnabled = !_terminal && !_cancelPending;
         CancelButton.Content = _cancelPending && !_terminal ? "正在取消…" : "取消启动";
         PaintSteps();
@@ -181,26 +184,26 @@ public partial class HybridLaunchScreen : UserControl
         PaintStep(GameStep, GameBar, GameNumber, GameLabel, GameState,
             _phase == LaunchProgressPhase.Ready ? "已完成" : gameStarted ? failed ? "失败" : "进行中" : "待开始",
             gameStarted && _phase != LaunchProgressPhase.Ready, failed && gameStarted);
-        StepBridge.Background = (Brush)FindResource(gameStarted ? "Launch.BridgeActive" : "Launch.BridgeIdle");
+        StepBridge.SetResourceReference(Border.BackgroundProperty, gameStarted ? "Launch.BridgeActive" : "Launch.BridgeIdle");
     }
 
     private void PaintStep(Border plate, Border bar, TextBlock number, TextBlock label, TextBlock state, string text, bool current, bool failed)
     {
         var done = text == "已完成";
-        var accent = (Brush)FindResource(failed ? "Launch.Error" : "Hybrid.Accent");
-        var goldSoft = (Brush)FindResource("Launch.GoldSoft");
-        var muted = (Brush)FindResource("Hybrid.Muted");
+        var accentKey = failed ? "Launch.Error" : "Hybrid.Accent";
 
-        plate.Background = (Brush)FindResource(
+        plate.SetResourceReference(Border.BackgroundProperty,
             current ? (failed ? "Launch.StepErrorBg" : "Launch.StepActiveBg")
             : done ? "Launch.StepDoneBg" : "Launch.StepIdleBg");
-        plate.BorderBrush = current
-            ? new SolidColorBrush(failed ? Color.FromRgb(138, 69, 64) : Color.FromRgb(118, 91, 45))
-            : done ? new SolidColorBrush(Color.FromRgb(47, 49, 56))
-            : (Brush)FindResource("Launch.LineMuted");
-        bar.Background = current ? accent : done ? new SolidColorBrush(Color.FromRgb(94, 78, 49)) : new SolidColorBrush(Color.FromRgb(42, 46, 54));
-        number.Foreground = state.Foreground = current ? accent : done ? goldSoft : muted;
-        label.Foreground = (Brush)FindResource(current || done ? "Hybrid.Text" : "Hybrid.Muted");
+        plate.SetResourceReference(Border.BorderBrushProperty,
+            current ? (failed ? "Launch.StepErrorBorder" : "Launch.StepActiveBorder")
+            : done ? "Launch.StepDoneBorder" : "Launch.LineMuted");
+        bar.SetResourceReference(Border.BackgroundProperty,
+            current ? accentKey : done ? "Launch.StepDoneBar" : "Launch.StepIdleBar");
+        var stateKey = current ? accentKey : done ? "Launch.GoldSoft" : "Hybrid.Muted";
+        number.SetResourceReference(TextBlock.ForegroundProperty, stateKey);
+        state.SetResourceReference(TextBlock.ForegroundProperty, stateKey);
+        label.SetResourceReference(TextBlock.ForegroundProperty, current || done ? "Hybrid.Text" : "Hybrid.Muted");
         state.Text = text;
     }
 

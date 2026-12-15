@@ -245,12 +245,12 @@ public partial class MyIconTextButton
                 else if (IsEnabled)
                 {
                     StartForegroundAnimation(GetDefaultForegroundResourceKey(), animationTimeOfMouseOut);
-                    StartBackgroundAnimation(ThemeManager.colorSemiTransparent - Background, animationTimeOfMouseOut);
+                    StartBackgroundAnimation("ColorBrushSemiTransparent", animationTimeOfMouseOut);
                 }
                 else
                 {
                     StartForegroundAnimation("ColorBrushGray5", 100);
-                    StartBackgroundAnimation(ThemeManager.colorSemiTransparent - Background, animationTimeOfMouseOut);
+                    StartBackgroundAnimation("ColorBrushSemiTransparent", animationTimeOfMouseOut);
                 }
             }
 
@@ -259,7 +259,7 @@ public partial class MyIconTextButton
                 // 不使用动画
                 ModAnimation.AniStop(CheckedAnimationKey);
                 ModAnimation.AniStop(ColorAnimationKey);
-                Background = ThemeManager.colorSemiTransparent;
+                SetResourceReference(BackgroundProperty, "ColorBrushSemiTransparent");
                 var foregroundKey = IsEnabled ? GetDefaultForegroundResourceKey() : "ColorBrushGray5";
                 SvgIconControlHelper.SetIconResource(ShapeLogo, ShapeSvgIcon, IsUsingSvgIcon, foregroundKey);
                 LabText.SetResourceReference(TextBlock.ForegroundProperty, foregroundKey);

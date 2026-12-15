@@ -25,7 +25,7 @@ public sealed partial class ThemeService
     [AnyConfigItem<ToneProfileConfig>("UiToneProfiles", ConfigSource.Local)]
     public static partial ToneProfileConfig ToneProfiles { get; set; }
 
-    /// <summary>Keep native pages aligned with the launcher's charcoal/gold hybrid shell.</summary>
+    /// <summary>Keep native pages aligned with the launcher's unified hybrid shell palette.</summary>
     public static bool UseUnifiedDesktopPalette { get; set; }
 
     [RegisterConfigEvent]
@@ -71,18 +71,17 @@ public sealed partial class ThemeService
         Context.Debug($"当前状态: {(IsDarkMode ? "Dark" : "Light")}, {CurrentTheme}");
     }
 
-    private static bool _IsDarkMode() => UseUnifiedDesktopPalette || (Config.Preference.Theme.ColorMode switch
-    {
-        ColorMode.Light => false,
-        ColorMode.Dark => true,
-        ColorMode.System => SystemThemeHelper.IsSystemInDarkMode(),
-        _ => false
-    });
+    private static bool _IsDarkMode() => Config.Preference.Theme.ColorMode != ColorMode.Light;
 
     /// <summary>
     /// 当前是否为深色主题。
     /// </summary>
     public static bool IsDarkMode { get; private set; }
+
+    /// <summary>
+    /// 配色模式即将更改事件（在切换应用资源字典之前触发，参数为目标深色状态）。
+    /// </summary>
+    public static event Action<bool>? ColorModeChanging;
 
     /// <summary>
     /// 配色模式更改事件。
@@ -96,6 +95,7 @@ public sealed partial class ThemeService
 
     private static void _RefreshAll()
     {
+        ColorModeChanging?.Invoke(IsDarkMode);
         ApplyGrayResources();
         ApplyColorResources();
         ColorModeChanged?.Invoke(IsDarkMode, CurrentTheme);
@@ -234,9 +234,13 @@ public sealed partial class ThemeService
     /// </summary>
     public static void ApplyGrayResources()
     {
+        if (UseUnifiedDesktopPalette)
+        {
+            UnifiedDesktopPalette.ApplyNeutral(Lifecycle.CurrentApplication.Resources, IsDarkMode);
+            return;
+        }
         var cache = IsDarkMode ? DarkGrayCache : LightGrayCache;
         foreach (var c in cache) c.Apply();
-        if (UseUnifiedDesktopPalette) UnifiedDesktopPalette.ApplyNeutral(Lifecycle.CurrentApplication.Resources);
     }
 
     /// <summary>
@@ -244,8 +248,12 @@ public sealed partial class ThemeService
     /// </summary>
     public static void ApplyColorResources()
     {
+        if (UseUnifiedDesktopPalette)
+        {
+            UnifiedDesktopPalette.ApplyAccent(Lifecycle.CurrentApplication.Resources, IsDarkMode);
+            return;
+        }
         var colors = _CalculateColors(CurrentTone, GetCurrentThemeArgs());
         foreach (var c in colors) c.Apply();
-        if (UseUnifiedDesktopPalette) UnifiedDesktopPalette.ApplyAccent(Lifecycle.CurrentApplication.Resources);
     }
 }

@@ -65,7 +65,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnForgeClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>
@@ -92,7 +92,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnCleanroomClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>
@@ -119,7 +119,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnNeoForgeClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>
@@ -146,7 +146,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnFabricClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>
@@ -173,7 +173,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnLegacyFabricClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>
@@ -200,7 +200,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnFabricApiClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>
@@ -227,7 +227,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnLegacyFabricApiClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>
@@ -254,7 +254,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnLabyModClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>
@@ -283,7 +283,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnOptiFineClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>
@@ -310,7 +310,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnOptiFabricClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>
@@ -337,7 +337,7 @@
                                   VerticalAlignment="Top" Margin="0,5,32,0"
                                   Background="{StaticResource ColorBrushSemiTransparent}">
                                 <Path x:Name="BtnLiteLoaderClearInner" Height="10" Width="10" Stretch="Uniform"
-                                      Fill="{StaticResource ColorBrushGray1}" HorizontalAlignment="Center"
+                                      Fill="{DynamicResource ColorBrushGray1}" HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                             </Grid>

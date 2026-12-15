@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using PCL.Core.UI;
+using PCL.Core.UI.Theme;
 
 namespace PCL;
 
@@ -31,17 +32,18 @@ public class GameLogWindow : Window
         Height = 560;
         MinWidth = 520;
         MinHeight = 320;
-        Background = BrushOf(17, 19, 21);
-        Foreground = BrushOf(236, 237, 239);
+        Resources.MergedDictionaries.Add(new HybridPaletteDictionary());
+        SetResourceReference(BackgroundProperty, "Hybrid.LogBg");
+        SetResourceReference(ForegroundProperty, "Hybrid.Text");
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         _list = new ListBox
         {
-            Background = BrushOf(17, 19, 21),
             BorderThickness = new Thickness(0),
-            Foreground = BrushOf(201, 206, 214),
             FontFamily = new FontFamily("Consolas"),
             FontSize = 12
         };
+        _list.SetResourceReference(Control.BackgroundProperty, "Hybrid.LogBg");
+        _list.SetResourceReference(Control.ForegroundProperty, "Hybrid.LogText");
         VirtualizingPanel.SetIsVirtualizing(_list, true);
         VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling);
         VirtualizingPanel.SetScrollUnit(_list, ScrollUnit.Pixel);
@@ -53,10 +55,18 @@ public class GameLogWindow : Window
         _list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnScroll));
         _list.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => _dragging = true));
         _list.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnDragCompleted));
-        _count = new TextBlock { Foreground = BrushOf(146, 153, 163), FontSize = 11, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        _count = new TextBlock { FontSize = 11, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        _count.SetResourceReference(TextBlock.ForegroundProperty, "Hybrid.Muted");
         Content = Build();
-        Loaded += (_, _) => Dispatcher.BeginInvoke(() => RenderLog(true), DispatcherPriority.Background);
+        Loaded += (_, _) =>
+        {
+            ThemeService.ColorModeChanged += OnThemeChanged;
+            Dispatcher.BeginInvoke(() => RenderLog(true), DispatcherPriority.Background);
+        };
+        Closed += (_, _) => ThemeService.ColorModeChanged -= OnThemeChanged;
     }
+
+    private void OnThemeChanged(bool _, PCL.Core.App.ColorTheme __) => _list.Items.Refresh();
 
     public void Refresh() => RenderLog(reset: false);
 
@@ -65,10 +75,10 @@ public class GameLogWindow : Window
         var root = new DockPanel { Margin = new Thickness(16) };
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
         DockPanel.SetDock(bar, Dock.Top);
-        bar.Children.Add(Toggle("DEBUG", false, BrushOf(124, 132, 144), value => { _debug = value; RenderLog(true); }));
-        bar.Children.Add(Toggle("INFO", true, BrushOf(201, 206, 214), value => { _info = value; RenderLog(true); }));
-        bar.Children.Add(Toggle("WARN", true, BrushOf(255, 185, 66), value => { _warn = value; RenderLog(true); }));
-        bar.Children.Add(Toggle("ERROR", true, BrushOf(255, 107, 107), value => { _error = value; RenderLog(true); }));
+        bar.Children.Add(Toggle("DEBUG", false, "Hybrid.LogDebug", value => { _debug = value; RenderLog(true); }));
+        bar.Children.Add(Toggle("INFO", true, "Hybrid.LogText", value => { _info = value; RenderLog(true); }));
+        bar.Children.Add(Toggle("WARN", true, "Hybrid.LogWarn", value => { _warn = value; RenderLog(true); }));
+        bar.Children.Add(Toggle("ERROR", true, "Hybrid.LogError", value => { _error = value; RenderLog(true); }));
         bar.Children.Add(_count);
         root.Children.Add(bar);
         root.Children.Add(_list);
@@ -181,16 +191,18 @@ public class GameLogWindow : Window
         return new DataTemplate { VisualTree = text };
     }
 
-    private static CheckBox Toggle(string label, bool on, Brush color, Action<bool> changed)
+    private static CheckBox Toggle(string label, bool on, string brushKey, Action<bool> changed)
     {
+        var text = new TextBlock { Text = label, FontSize = 12 };
+        text.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
         var box = new CheckBox
         {
-            Content = new TextBlock { Text = label, Foreground = color, FontSize = 12 },
+            Content = text,
             IsChecked = on,
             Margin = new Thickness(0, 0, 16, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = color
+            VerticalAlignment = VerticalAlignment.Center
         };
+        box.SetResourceReference(Control.ForegroundProperty, brushKey);
         box.Checked += (_, _) => changed(true);
         box.Unchecked += (_, _) => changed(false);
         return box;
@@ -206,21 +218,30 @@ public class GameLogWindow : Window
     private sealed class LogColor : System.Windows.Data.IValueConverter
     {
         public static readonly LogColor Instance = new();
-        private static readonly SolidColorBrush Debug = BrushOf(124, 132, 144);
-        private static readonly SolidColorBrush Info = BrushOf(201, 206, 214);
-        private static readonly SolidColorBrush Warn = BrushOf(255, 185, 66);
-        private static readonly SolidColorBrush Error = BrushOf(255, 107, 107);
-        private static readonly SolidColorBrush Fatal = BrushOf(255, 77, 106);
+        private static readonly SolidColorBrush DebugDark = BrushOf(124, 132, 144);
+        private static readonly SolidColorBrush InfoDark = BrushOf(201, 206, 214);
+        private static readonly SolidColorBrush WarnDark = BrushOf(255, 185, 66);
+        private static readonly SolidColorBrush ErrorDark = BrushOf(255, 107, 107);
+        private static readonly SolidColorBrush FatalDark = BrushOf(255, 77, 106);
 
-        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
-            value is GameLogKind kind ? kind switch
+        private static readonly SolidColorBrush DebugLight = BrushOf(102, 111, 125);
+        private static readonly SolidColorBrush InfoLight = BrushOf(31, 38, 48);
+        private static readonly SolidColorBrush WarnLight = BrushOf(154, 96, 13);
+        private static readonly SolidColorBrush ErrorLight = BrushOf(182, 57, 52);
+        private static readonly SolidColorBrush FatalLight = BrushOf(158, 30, 42);
+
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            var dark = UnifiedDesktopPalette.CurrentIsDarkMode;
+            return value is GameLogKind kind ? kind switch
             {
-                GameLogKind.Debug => Debug,
-                GameLogKind.Warn => Warn,
-                GameLogKind.Error => Error,
-                GameLogKind.Fatal => Fatal,
-                _ => Info
-            } : Info;
+                GameLogKind.Debug => dark ? DebugDark : DebugLight,
+                GameLogKind.Warn => dark ? WarnDark : WarnLight,
+                GameLogKind.Error => dark ? ErrorDark : ErrorLight,
+                GameLogKind.Fatal => dark ? FatalDark : FatalLight,
+                _ => dark ? InfoDark : InfoLight
+            } : (dark ? InfoDark : InfoLight);
+        }
 
         public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
             throw new NotSupportedException();
