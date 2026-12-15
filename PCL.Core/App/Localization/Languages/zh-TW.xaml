@@ -3595,11 +3595,11 @@ IPv6 优先：-Djava.net.preferIPv6Stack=true</sys:String>
     <sys:String x:Key="Setup.Ui.Theme.Color.CrashBlue">當機藍</sys:String>
     <sys:String x:Key="Setup.Ui.Theme.Color.Hmcl">HMCL</sys:String>
     <sys:String x:Key="Setup.Ui.Theme.Color.SkyBlue">天空藍</sys:String>
-    <sys:String x:Key="Setup.Ui.Theme.Dark">深色</sys:String>
+    <sys:String x:Key="Setup.Ui.Theme.Dark">深色（晦夜月金）</sys:String>
     <sys:String x:Key="Setup.Ui.Theme.DarkColor">深色配色</sys:String>
     <sys:String x:Key="Setup.Ui.Theme.DarkColor.ToolTip">在深色模式下預設的主題配色</sys:String>
     <sys:String x:Key="Setup.Ui.Theme.FollowSystem">跟隨系統</sys:String>
-    <sys:String x:Key="Setup.Ui.Theme.Light">淺色</sys:String>
+    <sys:String x:Key="Setup.Ui.Theme.Light">浅色（霜月清晖）</sys:String>
     <sys:String x:Key="Setup.Ui.Theme.LightColor">淺色配色</sys:String>
     <sys:String x:Key="Setup.Ui.Theme.Title">主題</sys:String>
 
