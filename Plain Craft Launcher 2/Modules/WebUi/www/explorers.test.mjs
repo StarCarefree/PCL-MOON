@@ -19,10 +19,20 @@ try {
  const sre={id:'starrail-harpy-express',name:'SRE DEMO fixture',version:'DEMO',minecraft:'1.21.1',author:'DEMO author',loader:'NeoForge'};
  const snapshot=(presets=[index],config={})=>({type:'browse',launcher:{presets,selected:index.id,task:{},config}});
  const reply=(req,items,totalPages=3)=>send({type:'platformList',source:req.source,page:req.page,resourceType:req.resourceType||'modpack',requestId:req.requestId,totalPages,items});
- assert.equal(await page.locator('#source-mcl').isChecked(),true); assert.equal(await page.locator('#source-curseforge').isChecked(),true);
+ assert.equal(await page.locator('#source-mcl').isChecked(),false); assert.equal(await page.locator('#source-curseforge').isChecked(),true);
  assert.equal(await page.locator('#source-modrinth').isChecked(),false); assert.equal(await page.locator('#include-mcmod').isChecked(),true);
  assert.equal(await page.locator('.explorer-option input').first().getAttribute('id'),'source-mcl');
  await send(snapshot([sre,index])); let cfReq=await last('curseforge'); await reply(cfReq,[cf]);
+ assert.equal(await card(index.id).count(),0);
+ assert.equal((await page.locator('#refresh').textContent()).trim(),'');
+ assert.equal((await page.locator('#open-services').textContent()).trim(),'');
+ assert.equal(await page.locator('#refresh svg').count(),1);
+ assert.equal(await page.locator('#open-services svg').count(),1);
+ assert.equal(await page.locator('#refresh').getAttribute('title'),'刷新资源');
+ assert.equal(await page.locator('#refresh').getAttribute('aria-label'),'刷新资源');
+ assert.equal(await page.locator('#open-services').getAttribute('title'),'服务配置');
+ assert.equal(await page.locator('#open-services').getAttribute('aria-label'),'服务配置');
+ await page.locator('#source-mcl').check();
  // round-robin：curseforge 桶在 mcl 桶之前，[cf, sre, index]
  assert.equal(await page.locator('#cards [data-pack-id]').nth(0).getAttribute('data-pack-id'),cf.id);
  assert.equal(await page.locator('#cards [data-pack-id]').nth(2).getAttribute('data-pack-id'),index.id);

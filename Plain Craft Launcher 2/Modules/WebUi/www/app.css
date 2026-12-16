@@ -115,6 +115,20 @@ body[data-link="lost"] .status-dot { background: var(--danger-line); }
 }
 .search input::placeholder, .field input::placeholder, .field textarea::placeholder { color: #6f6a64; }
 .toolbar-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.toolbar-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.toolbar-actions button svg {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  vertical-align: 0;
+}
 .notice, .error, .hint, .task-error, .panel-description, .empty-inline, .foot-note {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

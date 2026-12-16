@@ -214,7 +214,7 @@ const PLATFORM_TIMEOUT = 60000;
 const SEARCH_DEBOUNCE = 350;
 const PLATFORM_PAGE_MAX = 400;
 const DISCOVERY_AUTO_MS = 6000;
-const browse = { source: "mcmod", sources: new Set(["mcl", "curseforge", "mcmod"]), resourceType: "modpack", feature: 0, featureKey: "" };
+const browse = { source: "mcmod", sources: new Set(["curseforge", "mcmod"]), resourceType: "modpack", feature: 0, featureKey: "" };
 const catalog = {
   include: true, page: 1, totalPages: 0, sequence: 0, retained: new Map(),
   pages: new Map(), listPending: new Map(), listErrors: new Map(),
@@ -475,10 +475,9 @@ function parseCatalogUrls(value) {
   }
   return urls;
 }
-function buttonLabel(node, label) {
-  const svg = node.querySelector("svg");
-  if (!svg) { node.textContent = label; return; }
-  node.replaceChildren(svg, document.createTextNode(label));
+function iconButtonLabel(node, label) {
+  node.title = label;
+  node.setAttribute("aria-label", label);
 }
 
 function syncButtons(parent, items, className, activate) {
@@ -634,8 +633,8 @@ function render() {
   document.documentElement.lang = state.language === "zh" ? "zh-CN" : "en";
    document.title = "PCL-MOON";
   setText("connection-text", t.connection[state.link] || t.connection.offline);
-  buttonLabel(ui.refresh, t.refresh);
-  buttonLabel(ui["open-services"], t.services);
+  iconButtonLabel(ui.refresh, t.refresh);
+  iconButtonLabel(ui["open-services"], t.services);
   ui.search.placeholder = t.placeholder;
   ui.search.labels[0] && (ui.search.labels[0].firstChild.textContent = t.search);
   setText("recommend-title", t.recommend);
@@ -769,7 +768,7 @@ function render() {
   syncPageTranslate();
   if (translation.page) translateVisible();
   setText("result-count", t.count(visible.length));
-  const noPacks = live && list.length === 0;
+  const noPacks = live && sourceEnabled("mcl") && list.length === 0;
   const matching = visible;
   const filtersActive = !!(query || ui["filter-mc"].value || ui["filter-loader"].value || ui["filter-category"].value);
   ui.empty.hidden = matching.length > 0 || visible.length > 0 && !filtersActive;

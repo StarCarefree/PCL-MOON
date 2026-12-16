@@ -28,6 +28,7 @@ try {
   const versions = ['1.21.1', '1.16.5', '1.20.1', '1.18.2', '1.19.2', '1.17.1', '1.20.1'];
   const wiki = {id: 'mcmod-1426', wikiId: 1426, source: 'mcmod', name: '机械与远方 · DEMO', description: '从第一台机器到新的世界，在探索中建立属于你的自动化工厂。DEMO 测试数据。', minecraftVersions: versions, loaders: ['Forge'], authors: ['DEMO author']};
   const cf = {id: 'curseforge-123', projectId: '123', source: 'curseforge', name: '星海旅途 · DEMO', description: 'DEMO 平台项目简介', minecraftVersions: ['1.9', '1.10', '1.21.1'], loaders: ['Fabric']};
+  assert.equal(await page.locator('#source-mcl').isChecked(), false);
   assert.equal(await page.locator('#include-mcmod').isChecked(), true);
   assert.equal(await page.locator('.discover-controls #search').count(), 1);
   assert.equal(await page.locator('.discover-controls #filters').count(), 1);
@@ -103,6 +104,10 @@ try {
   assert.equal(await page.locator('#meta-mc').textContent(), '1.9–1.21.1');
   assert.equal(await card(wiki.id).count(), 0);
   await page.locator('#source-curseforge').uncheck();
+  assert.equal(await page.locator('.stage').isVisible(), false);
+  assert.equal(await page.locator('#empty').isVisible(), true);
+  assert.match(await page.locator('#empty-text').textContent(), /尚未选择资源来源/);
+  await page.locator('#source-mcl').check();
   assert.equal(await page.locator('#pack-name').textContent(), sre.name);
   assert.equal(await page.locator('#more-wrap').isVisible(), true);
   await snapshot({busy: true, phase: 'DEMO downloading', progress: .42});
