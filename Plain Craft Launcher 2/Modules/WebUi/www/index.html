@@ -18,21 +18,24 @@
           <span id="connection-text">静态预览 · 未连接本地启动器</span>
         </p>
       </div>
-      <aside id="sponsor" class="sponsor" aria-label="自营：星遥游戏" hidden>
-        <a id="sponsor-link" href="https://started.ink/" title="星遥游戏 · 我的世界联机服务器">
-          <svg class="sponsor-mark" viewBox="0 0 40 40" aria-hidden="true">
-            <defs><mask id="sponsor-crescent"><rect width="40" height="40" fill="#fff"/><circle cx="25" cy="15" r="11" fill="#000"/></mask></defs>
-            <circle cx="18" cy="21" r="14" fill="currentColor" mask="url(#sponsor-crescent)"/>
-            <path d="M30 6.5l1.1 3.4 3.4 1.1-3.4 1.1L30 15.5l-1.1-3.4-3.4-1.1 3.4-1.1z" fill="currentColor"/>
-          </svg>
-          <span class="sponsor-brand"><strong>星遥游戏</strong><small>StarCarefree Game</small></span>
-          <span class="sponsor-copy">
-            <small class="sponsor-eyebrow">自营 · MINECRAFT 联机</small>
-            <strong>我的世界联机服务器推荐</strong>
-            <small class="sponsor-points">超快售后 · 专业技术支持 · 无需基础 · 顷刻开服</small>
-          </span>
-          <span class="sponsor-offer"><b>12%+</b><small>开服折扣</small></span>
-        </a>
+      <aside id="sponsor" class="sponsor" aria-label="推广推荐" hidden>
+        <div id="sponsor-stage" class="sponsor-stage">
+          <a id="sponsor-link" class="sponsor-card" href="https://started.ink/" title="星遥游戏 · 我的世界联机服务器">
+            <svg class="sponsor-mark" viewBox="0 0 40 40" aria-hidden="true">
+              <defs><mask id="sponsor-crescent"><rect width="40" height="40" fill="#fff"/><circle cx="25" cy="15" r="11" fill="#000"/></mask></defs>
+              <circle cx="18" cy="21" r="14" fill="currentColor" mask="url(#sponsor-crescent)"/>
+              <path d="M30 6.5l1.1 3.4 3.4 1.1-3.4 1.1L30 15.5l-1.1-3.4-3.4-1.1 3.4-1.1z" fill="currentColor"/>
+            </svg>
+            <span class="sponsor-brand"><strong>星遥游戏</strong><small>StarCarefree Game</small></span>
+            <span class="sponsor-copy">
+              <small class="sponsor-eyebrow">自营 · MINECRAFT 联机</small>
+              <strong>我的世界联机服务器推荐</strong>
+              <small class="sponsor-points">超快售后 · 专业技术支持 · 无需基础 · 顷刻开服</small>
+            </span>
+            <span class="sponsor-offer"><b>12%+</b><small>开服折扣</small></span>
+          </a>
+        </div>
+        <div id="sponsor-dots" class="sponsor-dots" role="tablist" aria-label="切换推广" hidden></div>
       </aside>
       <div class="toolbar-actions">
         <button id="refresh" type="button" title="刷新资源" aria-label="刷新资源" disabled>

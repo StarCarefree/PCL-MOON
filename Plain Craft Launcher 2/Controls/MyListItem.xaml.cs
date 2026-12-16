@@ -614,7 +614,7 @@ public partial class MyListItem : IMyRadio
                 {
                     Tag = this,
                     IsHitTestVisible = LogoClickable,
-                    Background = new MyBitmap(logo),
+                    Background = new ImageBrush((ImageSource)new MyBitmap(logo)) { Stretch = Stretch.Uniform },
                     RenderTransformOrigin = new Point(0.5d, 0.5d),
                     RenderTransform = new ScaleTransform { ScaleX = LogoScale, ScaleY = LogoScale },
                     SnapsToDevicePixels = true,
@@ -671,8 +671,21 @@ public partial class MyListItem : IMyRadio
         }
 
         // 改变行距
-        var hasLogo = IsUsingSvgIcon || !string.IsNullOrEmpty(logo);
-        ColumnLogo.Width = new GridLength(hasLogo ? 34 : 0);
+        ColumnLogo.Width = new GridLength(LogoColumnWidth(logo));
+    }
+
+    private double LogoColumnWidth(string logo)
+    {
+        if (!IsUsingSvgIcon && string.IsNullOrEmpty(logo)) return 0d;
+        if (!IsUsingSvgIcon && (logo.StartsWithF("http", true) ||
+                                logo.EndsWithF(".png", true) ||
+                                logo.EndsWithF(".jpg", true) ||
+                                logo.EndsWithF(".webp", true)))
+        {
+            var height = !double.IsNaN(Height) ? Height : ActualHeight > 0d ? ActualHeight : 42d;
+            return Math.Max(34d, height - 3d);
+        }
+        return 34d;
     }
 
     public double LogoScale
@@ -756,9 +769,8 @@ public partial class MyListItem : IMyRadio
     private void OnSizeChanged()
     {
         var logo = Logo;
-        var hasLogo = IsUsingSvgIcon || !string.IsNullOrEmpty(logo);
         ColumnCheck.Width = new GridLength(_Type is CheckType.None or CheckType.Clickable ? 4 : 6);
-        ColumnLogo.Width = new GridLength(hasLogo ? 34 : 0);
+        ColumnLogo.Width = new GridLength(LogoColumnWidth(logo));
 
         if (pathLogo is not null)
         {

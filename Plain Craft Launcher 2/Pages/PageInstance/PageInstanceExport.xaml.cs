@@ -107,11 +107,14 @@ public partial class PageInstanceExport : IRefreshable
         }
     }
 
-    // 勾选 Modrinth 上传模式时，禁止打包 PCL
+    // 勾选 Modrinth 上传模式时，禁止打包 PCL，并默认取消自定义广告
     private void CheckAdvancedModrinth_Change(object sender, bool user)
     {
         if (CheckAdvancedModrinth.Checked == true)
+        {
             CheckOptionsPcl.Checked = false;
+            CheckOptionsCustomAd.Checked = false;
+        }
         CheckOptionsPcl.IsEnabled = (bool)!CheckAdvancedModrinth.Checked;
     }
 
@@ -411,6 +414,9 @@ public partial class PageInstanceExport : IRefreshable
                 CheckBox.Checked = targetOption.DefaultChecked && pass;
             }
         }
+        var hasCustomAd = CustomAdCatalog.HasAdDirectory(PageInstanceLeft.McInstance.PathInstance);
+        CheckOptionsCustomAd.Visibility = hasCustomAd ? Visibility.Visible : Visibility.Collapsed;
+        CheckOptionsCustomAd.Checked = hasCustomAd && CheckAdvancedModrinth.Checked != true;
     }
 
     /// <summary>
@@ -605,6 +611,9 @@ public partial class PageInstanceExport : IRefreshable
             configLines.Add("# " + Lang.Text("Instance.Export.Config.Comment.IncludeLauncherCustom"));
             configLines.Add("IncludeLauncherCustom:" + CheckOptionsPclCustom.Checked);
             configLines.Add("");
+            configLines.Add("# 是否打包当前版本的自定义广告（PCL\\Ad\\）");
+            configLines.Add("IncludeCustomAd:" + CheckOptionsCustomAd.Checked);
+            configLines.Add("");
             configLines.Add("# " + Lang.Text("Instance.Export.Config.Comment.BundleFiles"));
             configLines.Add("# " + Lang.Text("Instance.Export.Config.Comment.BundleFiles2"));
             configLines.Add("# " + Lang.Text("Instance.Export.Config.Comment.BundleFiles3"));
@@ -682,6 +691,8 @@ public partial class PageInstanceExport : IRefreshable
                 Convert.ToBoolean(ini.GetOrDefault("IncludeLauncher", false.ToString()));
             CheckOptionsPclCustom.Checked =
                 Convert.ToBoolean(ini.GetOrDefault("IncludeLauncherCustom", true.ToString()));
+            CheckOptionsCustomAd.Checked =
+                Convert.ToBoolean(ini.GetOrDefault("IncludeCustomAd", true.ToString()));
             CheckAdvancedModrinth.Checked =
                 Convert.ToBoolean(ini.GetOrDefault("ModrinthUploadMode", false.ToString()));
             CheckAdvancedInclude.Checked =
@@ -859,6 +870,7 @@ public partial class PageInstanceExport : IRefreshable
         var modrinthUploadMode = (bool)CheckAdvancedModrinth.Checked;
         var includePCL = (bool)CheckOptionsPcl.Checked;
         var includePCLCustom = (bool)(includePCL ? CheckOptionsPclCustom.Checked : (bool?)false);
+        var includeCustomAd = CustomAdCatalog.HasAdDirectory(mcInstance.PathInstance) && CheckOptionsCustomAd.Checked == true;
         var allRules = StandardizeLines(GetAllRules(), true).ToList();
         var allExtraFiles = StandardizeLines(GetExtraFileLines(), false).ToList();
         ModBase.Log($"[Export] 准备导出整合包，共有 {allRules.Count} 条规则，{allExtraFiles.Count} 条追加内容行");
@@ -971,10 +983,26 @@ public partial class PageInstanceExport : IRefreshable
             loader.Progress = 0.97d;
             // 复制 PCL 实例设置
             ModBase.CopyDirectory(Path.Combine(mcInstance.PathInstance, "PCL"), Path.Combine(overridesFolder, "PCL"));
+            if (!includeCustomAd)
+            {
+                var excludedAd = Path.Combine(overridesFolder, "PCL", "Ad");
+                if (Directory.Exists(excludedAd)) Directory.Delete(excludedAd, true);
+            }
             #if RELEASE
                         // 复制 PCL 本体
                         if (includePCL) ModBase.CopyFile(Basics.ExecutablePath, Path.Combine(cacheFolder, Basics.ExecutableName));
             #endif
+            // 随安装包同步自定义广告到外层 PCL\Ad\，使解压即见
+            if (includePCL)
+            {
+                var outerAdDir = Path.Combine(cacheFolder, "PCL", "Ad");
+                var instanceAdDir = Path.Combine(mcInstance.PathInstance, "PCL", "Ad");
+                var launcherAdDir = Path.Combine(ModBase.exePath, "PCL", "Ad");
+                if (includeCustomAd && Directory.Exists(instanceAdDir))
+                    ModBase.CopyDirectory(instanceAdDir, outerAdDir);
+                else if (includePCLCustom && Directory.Exists(launcherAdDir))
+                    ModBase.CopyDirectory(launcherAdDir, outerAdDir);
+            }
             // 复制 PCL 个性化内容
             if (includePCLCustom)
             {

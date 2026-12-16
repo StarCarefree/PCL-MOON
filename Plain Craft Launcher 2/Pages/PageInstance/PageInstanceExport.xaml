@@ -229,6 +229,14 @@
                         </local:MyCheckBox>
                         <StackPanel Margin="30,0,0,0" x:Name="PanOptionsOtherFolders"
                                     Visibility="{Binding Checked, ElementName=CheckOptionsOtherFolders, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <local:MyCheckBox x:Name="CheckOptionsCustomAd">
+                            <local:MyCheckBox.Tag>
+                                <local:ExportOption
+                                    Title="自定义广告"
+                                    Description="导出当前版本的自定义广告配置与素材（PCL\Ad\）"
+                                    DefaultChecked="True" />
+                            </local:MyCheckBox.Tag>
+                        </local:MyCheckBox>
                         <local:MyCheckBox x:Name="CheckOptionsPcl">
                             <local:MyCheckBox.Tag>
                                 <local:ExportOption

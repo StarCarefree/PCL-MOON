@@ -630,6 +630,7 @@ function render() {
   const t = text();
   document.body.dataset.link = state.link;
   ui.sponsor.hidden = !state.launcher || state.launcher.config?.disableAds === true;
+  syncSponsor();
   document.documentElement.lang = state.language === "zh" ? "zh-CN" : "en";
    document.title = "PCL-MOON";
   setText("connection-text", t.connection[state.link] || t.connection.offline);
@@ -795,6 +796,7 @@ function applyTheme(theme) {
   document.documentElement.dataset.theme = light ? "light" : "dark";
   document.documentElement.classList.toggle("dark", !light);
   document.documentElement.classList.toggle("light", light);
+  if (sponsorState.slides.some(slide => slide.mode === "image")) renderSponsorSlide();
 }
 function applyBoot(data) {
   if (data.theme) applyTheme(data.theme);
@@ -2292,10 +2294,231 @@ ui["authorize-quark"]?.addEventListener("click", () => {
   render();
   postLauncher("authorizeQuark");
 });
-ui["sponsor-link"].addEventListener("click", event => {
-  event.preventDefault();
-  openExternal(ui["sponsor-link"].getAttribute("href"));
+const DEFAULT_SPONSOR = {
+  id: "default-starcarefree",
+  mode: "default",
+  url: "https://started.ink/",
+  tooltip: "星遥游戏 · 我的世界联机服务器",
+  brand: "星遥游戏",
+  brandSub: "StarCarefree Game",
+  eyebrow: "自营 · MINECRAFT 联机",
+  title: "我的世界联机服务器推荐",
+  points: "超快售后 · 专业技术支持 · 无需基础 · 顷刻开服",
+  offerMain: "12%+",
+  offerSub: "开服折扣"
+};
+const sponsorState = { key: "", slides: [DEFAULT_SPONSOR], index: 0, timer: 0, paused: false, rotate: false, intervalMs: 6000 };
+
+function buildSponsorSlides(customAd) {
+  const items = Array.isArray(customAd?.items) ? customAd.items.filter(item => item && typeof item === "object") : [];
+  if (!items.length) return { slides: [DEFAULT_SPONSOR], rotate: false, intervalMs: 6000 };
+  const rotate = customAd.rotate !== false;
+  const includeDefault = rotate && customAd.includeDefault !== false;
+  const slides = rotate ? (includeDefault ? [...items, DEFAULT_SPONSOR] : [...items]) : [items[0]];
+  const seconds = Number(customAd.intervalSeconds);
+  const intervalMs = Math.max(3000, Math.min(60000, Math.round((Number.isFinite(seconds) && seconds > 0 ? seconds : 6) * 1000)));
+  return { slides, rotate: rotate && slides.length > 1, intervalMs };
+}
+
+function createSponsorCrescent() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "sponsor-mark");
+  svg.setAttribute("viewBox", "0 0 40 40");
+  svg.setAttribute("aria-hidden", "true");
+  const defs = document.createElementNS(ns, "defs");
+  const mask = document.createElementNS(ns, "mask");
+  mask.setAttribute("id", "sponsor-crescent");
+  const rect = document.createElementNS(ns, "rect");
+  rect.setAttribute("width", "40");
+  rect.setAttribute("height", "40");
+  rect.setAttribute("fill", "#fff");
+  const cutout = document.createElementNS(ns, "circle");
+  cutout.setAttribute("cx", "25");
+  cutout.setAttribute("cy", "15");
+  cutout.setAttribute("r", "11");
+  cutout.setAttribute("fill", "#000");
+  mask.append(rect, cutout);
+  defs.append(mask);
+  const crescent = document.createElementNS(ns, "circle");
+  crescent.setAttribute("cx", "18");
+  crescent.setAttribute("cy", "21");
+  crescent.setAttribute("r", "14");
+  crescent.setAttribute("fill", "currentColor");
+  crescent.setAttribute("mask", "url(#sponsor-crescent)");
+  const star = document.createElementNS(ns, "path");
+  star.setAttribute("d", "M30 6.5l1.1 3.4 3.4 1.1-3.4 1.1L30 15.5l-1.1-3.4-3.4-1.1 3.4-1.1z");
+  star.setAttribute("fill", "currentColor");
+  svg.append(defs, crescent, star);
+  return svg;
+}
+
+function renderSponsorDots() {
+  const dots = ui["sponsor-dots"];
+  if (!dots) return;
+  const count = sponsorState.slides.length;
+  dots.hidden = count <= 1;
+  if (count <= 1) {
+    dots.replaceChildren();
+    return;
+  }
+  const nodes = sponsorState.slides.map((slide, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sponsor-dot";
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", String(idx === sponsorState.index));
+    btn.setAttribute("aria-label", `切换到第 ${idx + 1} 条推广${slide.title || slide.brand ? `：${slide.title || slide.brand}` : ""}`);
+    btn.addEventListener("click", () => {
+      sponsorState.index = idx;
+      renderSponsorSlide();
+      scheduleSponsor();
+    });
+    return btn;
+  });
+  dots.replaceChildren(...nodes);
+}
+
+function renderSponsorSlide() {
+  const stage = ui["sponsor-stage"];
+  if (!stage) return;
+  if (!sponsorState.slides.length) sponsorState.slides = [DEFAULT_SPONSOR];
+  if (sponsorState.index >= sponsorState.slides.length || sponsorState.index < 0) sponsorState.index = 0;
+  const slide = sponsorState.slides[sponsorState.index];
+  const url = safeHttpUrl(slide.url);
+  const card = document.createElement(url ? "a" : "div");
+  card.className = url ? "sponsor-card" : "sponsor-card sponsor-static";
+  if (url) {
+    card.href = url;
+    card.addEventListener("click", event => {
+      event.preventDefault();
+      openExternal(url);
+    });
+  }
+  const tip = slide.tooltip || slide.title || slide.brand || slide.alt || "";
+  if (tip) card.title = tip;
+
+  if (slide.mode === "image") {
+    card.classList.add("sponsor-image-mode");
+    const light = document.documentElement.dataset.theme === "light";
+    const src = (light && slide.imageLight) ? slide.imageLight : slide.image;
+    const img = document.createElement("img");
+    img.className = `sponsor-banner-img${slide.fit === "contain" ? " fit-contain" : ""}`;
+    img.src = src || "";
+    img.alt = slide.alt || tip || "自定义推广横幅";
+    card.append(img);
+  } else {
+    if (slide.mode === "default") {
+      card.append(createSponsorCrescent());
+    } else if (slide.icon) {
+      const icon = document.createElement("img");
+      icon.className = "sponsor-icon";
+      icon.src = slide.icon;
+      icon.alt = "";
+      card.append(icon);
+    }
+
+    if (slide.brand || slide.brandSub) {
+      const brand = document.createElement("span");
+      brand.className = "sponsor-brand";
+      if (slide.brand) {
+        const strong = document.createElement("strong");
+        strong.textContent = slide.brand;
+        brand.append(strong);
+      }
+      if (slide.brandSub) {
+        const small = document.createElement("small");
+        small.textContent = slide.brandSub;
+        brand.append(small);
+      }
+      card.append(brand);
+    }
+
+    const copy = document.createElement("span");
+    copy.className = "sponsor-copy";
+    if (slide.eyebrow) {
+      const eyebrow = document.createElement("small");
+      eyebrow.className = "sponsor-eyebrow";
+      eyebrow.textContent = slide.eyebrow;
+      copy.append(eyebrow);
+    }
+    if (slide.title) {
+      const title = document.createElement("strong");
+      title.textContent = slide.title;
+      copy.append(title);
+    }
+    if (slide.points) {
+      const points = document.createElement("small");
+      points.className = "sponsor-points";
+      points.textContent = slide.points;
+      copy.append(points);
+    }
+    card.append(copy);
+
+    if (slide.offerMain || slide.offerSub) {
+      const offer = document.createElement("span");
+      offer.className = "sponsor-offer";
+      if (slide.offerMain) {
+        const bold = document.createElement("b");
+        bold.textContent = slide.offerMain;
+        offer.append(bold);
+      }
+      if (slide.offerSub) {
+        const small = document.createElement("small");
+        small.textContent = slide.offerSub;
+        offer.append(small);
+      }
+      card.append(offer);
+    }
+  }
+
+  stage.replaceChildren(card);
+  renderSponsorDots();
+}
+
+function scheduleSponsor() {
+  clearTimeout(sponsorState.timer);
+  sponsorState.timer = 0;
+  if (!sponsorState.rotate || sponsorState.slides.length < 2 || ui.sponsor.hidden || !state.presented || document.hidden || sponsorState.paused) return;
+  sponsorState.timer = setTimeout(() => {
+    sponsorState.timer = 0;
+    if (!sponsorState.rotate || sponsorState.slides.length < 2 || ui.sponsor.hidden || !state.presented || document.hidden || sponsorState.paused) return;
+    sponsorState.index = (sponsorState.index + 1) % sponsorState.slides.length;
+    renderSponsorSlide();
+    scheduleSponsor();
+  }, sponsorState.intervalMs);
+}
+
+function syncSponsor() {
+  if (ui.sponsor.hidden) {
+    clearTimeout(sponsorState.timer);
+    sponsorState.timer = 0;
+    return;
+  }
+  const customAd = state.launcher?.config?.customAd || null;
+  const key = JSON.stringify(customAd);
+  if (key !== sponsorState.key) {
+    sponsorState.key = key;
+    const plan = buildSponsorSlides(customAd);
+    sponsorState.slides = plan.slides;
+    sponsorState.rotate = plan.rotate;
+    sponsorState.intervalMs = plan.intervalMs;
+    sponsorState.index = 0;
+    renderSponsorSlide();
+  }
+  scheduleSponsor();
+}
+
+ui.sponsor.addEventListener("pointerenter", () => { sponsorState.paused = true; scheduleSponsor(); });
+ui.sponsor.addEventListener("pointerleave", () => { sponsorState.paused = false; scheduleSponsor(); });
+ui.sponsor.addEventListener("focusin", () => { sponsorState.paused = true; scheduleSponsor(); });
+ui.sponsor.addEventListener("focusout", event => {
+  if (!ui.sponsor.contains(event.relatedTarget)) {
+    sponsorState.paused = false;
+    scheduleSponsor();
+  }
 });
+document.addEventListener("visibilitychange", scheduleSponsor);
  ui["import-pack"].addEventListener("click", () => { closeMenu(); if (!ui["import-pack"].disabled) postLauncher("import"); });
 ui["launch-installed"].addEventListener("click", () => { closeMenu(); enqueue("primary"); });
 for (const id of ["close-services", "dismiss-services"]) ui[id].addEventListener("click", () => ui.services.close());
@@ -2422,6 +2645,7 @@ function applyPresentation(visible) {
     post({ type: "bootstrap" });
   }
   render();
+  scheduleSponsor();
   if (visible) {
     playBrowseSwitch();
     ensureBrowse();

@@ -320,6 +320,8 @@ internal sealed partial class WebUiController : IDisposable
         return _library?.TryTakeCheckNotice(out text, out type) == true;
     }
 
+    internal void RefreshNow() => PostUi(() => Refresh(force: true));
+
     private void Refresh(bool force = false)
     {
         if (!_ready || !IsPresented || _form is null || _library is null || _view?.CoreWebView2 is not { } core || _form.WindowState == WindowState.Minimized) return;

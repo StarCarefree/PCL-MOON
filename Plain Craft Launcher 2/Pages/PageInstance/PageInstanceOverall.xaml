@@ -85,6 +85,163 @@
                     </Grid>
                 </StackPanel>
             </local:MyCard>
+            <local:MyCard Margin="0,0,0,15" Title="自定义广告" x:Name="PanCustomAd" CanSwap="True" IsSwapped="True">
+                <StackPanel Margin="25,40,25,15">
+                    <local:MyHint Theme="Blue" Margin="0,0,0,12"
+                                  Text="自定义广告保存在当前版本 PCL\Ad\ 目录，可随版本导出为整合包或安装包分发。若用户在设置中开启了“禁用广告”，此自定义广告也会一并隐藏。" />
+                    <WrapPanel Margin="0,0,0,8">
+                        <local:MyCheckBox x:Name="CheckAdEnabled" Text="启用自定义广告" Margin="0,0,22,6" />
+                        <local:MyCheckBox x:Name="CheckAdRotate" Text="启用多条轮播" Margin="0,0,22,6" />
+                        <local:MyCheckBox x:Name="CheckAdIncludeDefault" Text="与星遥游戏横幅一起轮播" Margin="0,0,0,6" />
+                    </WrapPanel>
+                    <Grid Height="28" Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="Name" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="轮播间隔" Margin="0,0,25,0" />
+                        <local:MyComboBox Grid.Column="1" x:Name="ComboAdInterval">
+                            <local:MyComboBoxItem Content="4 秒" Tag="4" />
+                            <local:MyComboBoxItem Content="6 秒（默认）" Tag="6" IsSelected="True" />
+                            <local:MyComboBoxItem Content="10 秒" Tag="10" />
+                            <local:MyComboBoxItem Content="15 秒" Tag="15" />
+                            <local:MyComboBoxItem Content="30 秒" Tag="30" />
+                        </local:MyComboBox>
+                    </Grid>
+                    <Grid Height="28" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="Name" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="广告条目" Margin="0,0,25,0" />
+                        <local:MyComboBox Grid.Column="1" x:Name="ComboAdItem" />
+                    </Grid>
+                    <WrapPanel Margin="0,0,-12,12">
+                        <local:MyButton x:Name="BtnAdAddCard" Text="＋ 新增卡片" Height="32" Padding="12,0" Margin="0,0,10,8" />
+                        <local:MyButton x:Name="BtnAdAddImage" Text="＋ 新增横幅图" Height="32" Padding="12,0" Margin="0,0,10,8" />
+                        <local:MyButton x:Name="BtnAdMoveUp" Text="上移" Height="32" Padding="12,0" Margin="0,0,10,8" />
+                        <local:MyButton x:Name="BtnAdMoveDown" Text="下移" Height="32" Padding="12,0" Margin="0,0,10,8" />
+                        <local:MyButton x:Name="BtnAdDeleteItem" Text="删除条目" Height="32" Padding="12,0" Margin="0,0,10,8" ColorType="Red" />
+                    </WrapPanel>
+                    <TextBlock x:Name="LabAdEmptyHint" Text="暂无自定义广告条目，点击上方“新增卡片”或“新增横幅图”添加。"
+                               Foreground="{DynamicResource ColorBrushGray4}" Margin="0,2,0,12" TextWrapping="Wrap" />
+                    <StackPanel x:Name="PanAdItemEditor" Visibility="Collapsed">
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="Name" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="28" />
+                                <RowDefinition Height="8" />
+                                <RowDefinition Height="28" />
+                                <RowDefinition Height="8" />
+                                <RowDefinition Height="28" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="展示形式" Margin="0,0,25,0" />
+                            <local:MyComboBox Grid.Row="0" Grid.Column="1" x:Name="ComboAdMode">
+                                <local:MyComboBoxItem Content="结构化卡片（自动适配深浅主题）" Tag="card" IsSelected="True" />
+                                <local:MyComboBoxItem Content="横幅图片（520×64 比例，推荐 1040×128）" Tag="image" />
+                            </local:MyComboBox>
+                            <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="跳转链接" Margin="0,0,25,0" />
+                            <local:MyTextBox Grid.Row="2" Grid.Column="1" x:Name="TextAdUrl" MaxLength="512"
+                                             HintText="可选，如 https://example.com/（留空则仅展示）" />
+                            <TextBlock Grid.Row="4" VerticalAlignment="Center" Text="悬停提示" Margin="0,0,25,0" />
+                            <local:MyTextBox Grid.Row="4" Grid.Column="1" x:Name="TextAdTooltip" MaxLength="120"
+                                             HintText="可选，鼠标悬停时显示的提示文字" />
+                        </Grid>
+                        <StackPanel x:Name="PanAdCardFields">
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Name" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="28" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="28" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="28" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="28" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="28" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="28" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="28" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="32" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="品牌名称" Margin="0,0,25,0" />
+                                <local:MyTextBox Grid.Row="0" Grid.Column="1" x:Name="TextAdBrand" MaxLength="40" HintText="如：星野物语" />
+                                <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="品牌副标" Margin="0,0,25,0" />
+                                <local:MyTextBox Grid.Row="2" Grid.Column="1" x:Name="TextAdBrandSub" MaxLength="48" HintText="可选，如：Starfield SMP" />
+                                <TextBlock Grid.Row="4" VerticalAlignment="Center" Text="顶部标签" Margin="0,0,25,0" />
+                                <local:MyTextBox Grid.Row="4" Grid.Column="1" x:Name="TextAdEyebrow" MaxLength="48" HintText="可选，如：官方联机 · 公益服" />
+                                <TextBlock Grid.Row="6" VerticalAlignment="Center" Text="主标题" Margin="0,0,25,0" />
+                                <local:MyTextBox Grid.Row="6" Grid.Column="1" x:Name="TextAdTitle" MaxLength="80" HintText="如：加入官方服务器一起游玩" />
+                                <TextBlock Grid.Row="8" VerticalAlignment="Center" Text="简介卖点" Margin="0,0,25,0" />
+                                <local:MyTextBox Grid.Row="8" Grid.Column="1" x:Name="TextAdPoints" MaxLength="120" HintText="可选，如：正版与外置登录 · 社区长期维护" />
+                                <TextBlock Grid.Row="10" VerticalAlignment="Center" Text="角标主文" Margin="0,0,25,0" />
+                                <local:MyTextBox Grid.Row="10" Grid.Column="1" x:Name="TextAdOfferMain" MaxLength="24" HintText="可选，如：进服" />
+                                <TextBlock Grid.Row="12" VerticalAlignment="Center" Text="角标副文" Margin="0,0,25,0" />
+                                <local:MyTextBox Grid.Row="12" Grid.Column="1" x:Name="TextAdOfferSub" MaxLength="24" HintText="可选，如：查看详情" />
+                                <TextBlock Grid.Row="14" VerticalAlignment="Center" Text="卡片图标" Margin="0,0,25,0" />
+                                <DockPanel Grid.Row="14" Grid.Column="1">
+                                    <local:MyButton DockPanel.Dock="Right" x:Name="BtnAdClearIcon" Text="清除" Height="30" Padding="12,0" Margin="8,0,0,0" />
+                                    <local:MyButton DockPanel.Dock="Right" x:Name="BtnAdPickIcon" Text="选择图片" Height="30" Padding="12,0" Margin="8,0,0,0" />
+                                    <TextBlock x:Name="LabAdIconFile" VerticalAlignment="Center" Text="未选择图标" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource ColorBrushGray4}" />
+                                </DockPanel>
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel x:Name="PanAdImageFields" Visibility="Collapsed">
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Name" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="32" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="32" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="28" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="28" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" VerticalAlignment="Center" Text="横幅图片" Margin="0,0,25,0" />
+                                <DockPanel Grid.Row="0" Grid.Column="1">
+                                    <local:MyButton DockPanel.Dock="Right" x:Name="BtnAdClearImage" Text="清除" Height="30" Padding="12,0" Margin="8,0,0,0" />
+                                    <local:MyButton DockPanel.Dock="Right" x:Name="BtnAdPickImage" Text="选择图片" Height="30" Padding="12,0" Margin="8,0,0,0" />
+                                    <TextBlock x:Name="LabAdImageFile" VerticalAlignment="Center" Text="未选择横幅图片" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource ColorBrushGray4}" />
+                                </DockPanel>
+                                <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="浅色图（可选）" Margin="0,0,25,0" />
+                                <DockPanel Grid.Row="2" Grid.Column="1">
+                                    <local:MyButton DockPanel.Dock="Right" x:Name="BtnAdClearImageLight" Text="清除" Height="30" Padding="12,0" Margin="8,0,0,0" />
+                                    <local:MyButton DockPanel.Dock="Right" x:Name="BtnAdPickImageLight" Text="选择图片" Height="30" Padding="12,0" Margin="8,0,0,0" />
+                                    <TextBlock x:Name="LabAdImageLightFile" VerticalAlignment="Center" Text="未设置（默认与深色共用）" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource ColorBrushGray4}" />
+                                </DockPanel>
+                                <TextBlock Grid.Row="4" VerticalAlignment="Center" Text="缩放方式" Margin="0,0,25,0" />
+                                <local:MyComboBox Grid.Row="4" Grid.Column="1" x:Name="ComboAdFit">
+                                    <local:MyComboBoxItem Content="裁切铺满（cover）" Tag="cover" IsSelected="True" />
+                                    <local:MyComboBoxItem Content="完整显示（contain）" Tag="contain" />
+                                </local:MyComboBox>
+                                <TextBlock Grid.Row="6" VerticalAlignment="Center" Text="图片说明" Margin="0,0,25,0" />
+                                <local:MyTextBox Grid.Row="6" Grid.Column="1" x:Name="TextAdAlt" MaxLength="120" HintText="可选，用于无障碍描述" />
+                            </Grid>
+                        </StackPanel>
+                    </StackPanel>
+                    <WrapPanel Margin="0,6,-20,7">
+                        <local:MyButton x:Name="BtnAdSave" Text="保存自定义广告" ColorType="Highlight" MinWidth="140" Padding="13,0" Margin="0,0,20,0" Height="35" />
+                        <local:MyButton x:Name="BtnAdOpenFolder" Text="打开广告目录" MinWidth="140" Padding="13,0" Margin="0,0,20,0" Height="35" />
+                        <local:MyButton x:Name="BtnAdResetAll" Text="清空自定义广告" ColorType="Red" MinWidth="140" Padding="13,0" Margin="0,0,20,0" Height="35" />
+                    </WrapPanel>
+                </StackPanel>
+            </local:MyCard>
             <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Instance.Overall.Shortcuts.Title}" x:Name="PanFolder">
                 <StackPanel Margin="25,40,25,15">
                     <Grid Margin="0,2,0,7" Height="35">

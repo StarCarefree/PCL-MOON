@@ -8,7 +8,7 @@ using PCL.Core.Minecraft;
 using PCL.Core.Minecraft.Launcher;
 using PCL.Core.Minecraft.Profile;
 using PCL.Core.Minecraft.Profile.Models;
-
+using PCL.Core.UI;
 using PCL.Core.Utils.Validate;
 namespace PCL;
 
@@ -87,6 +87,8 @@ internal sealed class LauncherLibrary : IDisposable
     private BitmapSource? _avatarSource;
     private DateTime _nextRefresh = DateTime.UtcNow.AddSeconds(4);
     private string _avatar = "";
+    private string _customAdFingerprint = "";
+    private JsonObject? _customAdNode;
     private bool _disposed;
     public bool IsBusy => _work is not null;
 
@@ -105,6 +107,26 @@ internal sealed class LauncherLibrary : IDisposable
             _settings = new(CatalogUrls: []);
             ModBase.Log(ex, "读取整合包服务配置失败", ModBase.LogLevel.Debug);
         }
+    }
+
+    private JsonObject? CaptureCustomAdNode()
+    {
+        if (Config.System.DisableAds)
+        {
+            _customAdFingerprint = "";
+            _customAdNode = null;
+            return null;
+        }
+        var instanceDir = ModInstanceList.McMcInstanceSelected?.PathInstance;
+        var launcherDir = ModBase.exePath;
+        var fingerprint = CustomAdCatalog.ComputeFingerprint(instanceDir, launcherDir);
+        if (!string.Equals(fingerprint, _customAdFingerprint, StringComparison.Ordinal))
+        {
+            _customAdFingerprint = fingerprint;
+            var resolved = CustomAdCatalog.Resolve(instanceDir, launcherDir);
+            _customAdNode = resolved is null ? null : CustomAdCatalog.ToJsonObject(resolved);
+        }
+        return _customAdNode?.DeepClone() as JsonObject;
     }
 
     public JsonObject Capture(bool scan = true)
@@ -174,7 +196,7 @@ internal sealed class LauncherLibrary : IDisposable
                 ["progress"] = ModLaunch.isLaunching ? ModLaunch.mcLaunchLoader.Progress : _installer is not null ? .25 + .75 * _installer.Progress
                     : _downloadTask is not null ? .25 * _downloadTask.Progress : _progress,
                 ["scope"] = _taskScope, ["error"] = _error },
-            ["config"] = new JsonObject { ["disableAds"] = Config.System.DisableAds, ["catalogUrl"] = _settings.CatalogUrl,
+            ["config"] = new JsonObject { ["disableAds"] = Config.System.DisableAds, ["customAd"] = CaptureCustomAdNode(), ["catalogUrl"] = _settings.CatalogUrl,
                 ["catalogUrls"] = new JsonArray(_settings.CatalogUrls!.Select(url => (JsonNode?)JsonValue.Create(url)).ToArray()),
                 ["catalogSource"] = _catalogSource, ["quarkServiceUrl"] = _settings.QuarkServiceUrl,
                 ["catalogDefaultActive"] = _settings.CatalogUrls!.Length == 0,

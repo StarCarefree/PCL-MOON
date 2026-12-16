@@ -777,8 +777,9 @@ select:focus-visible { outline: 2px solid #f3d7a2; outline-offset: 2px; }
 #category-help { max-width: none; }
 .filter-help button { min-height: 28px; padding: 3px 8px; font-size: 11px; }
   /* Sponsor shares the title row, between the catalog title and the toolbar buttons. */
-.sponsor { margin: 0; width: min(100%, 520px); justify-self: end; }
-.sponsor a {
+.sponsor { position: relative; margin: 0; width: min(100%, 520px); justify-self: end; }
+.sponsor-stage { min-width: 0; }
+.sponsor-card, .sponsor a {
   position: relative;
   display: flex;
   align-items: center;
@@ -794,9 +795,40 @@ select:focus-visible { outline: 2px solid #f3d7a2; outline-offset: 2px; }
   overflow: hidden;
   transition: border-color 80ms cubic-bezier(.2, .8, .2, 1), background-color 80ms cubic-bezier(.2, .8, .2, 1);
 }
-.sponsor a::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 2px; background: var(--gold); opacity: .75; }
+.sponsor-card::before, .sponsor a::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 2px; background: var(--gold); opacity: .75; }
 .sponsor a:hover { border-color: #6a5434; background-color: #211e1a; }
 .sponsor a:focus-visible { outline: 2px solid #f3d7a2; outline-offset: 2px; }
+.sponsor-static { cursor: default; }
+.sponsor-icon { flex: none; width: 34px; height: 34px; border-radius: 6px; object-fit: cover; }
+.sponsor-card.sponsor-image-mode { height: 64px; min-height: 64px; padding: 0; background-image: none; }
+.sponsor-card.sponsor-image-mode::before { display: none; }
+.sponsor-banner-img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.sponsor-banner-img.fit-contain { object-fit: contain; }
+.sponsor-dots {
+  position: absolute;
+  right: 8px;
+  bottom: 5px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: rgba(16, 16, 16, .68);
+  backdrop-filter: blur(4px);
+}
+.sponsor-dot {
+  width: 5px;
+  height: 5px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(243, 241, 236, .38);
+  transition: width 140ms cubic-bezier(.2, .8, .2, 1), background-color 140ms ease;
+}
+.sponsor-dot:hover:not(:disabled) { border-color: transparent; background: rgba(243, 241, 236, .72); }
+.sponsor-dot[aria-selected="true"] { width: 14px; background: var(--gold); }
 .sponsor-mark { flex: none; width: 34px; height: 34px; color: var(--gold); }
 .sponsor-brand { flex: none; display: flex; flex-direction: column; padding-right: 12px; border-right: 1px solid var(--line-strong); }
 .sponsor-brand strong { font-size: 16px; font-weight: 700; letter-spacing: 1px; line-height: 1.25; }
@@ -1021,7 +1053,13 @@ select:focus-visible { outline: 2px solid #f3d7a2; outline-offset: 2px; }
 :root[data-theme="light"] .resource-types button[aria-selected="true"]:hover:not(:disabled) { background: #ffffff; border-color: #bfc9da; }
 :root[data-theme="light"] .search-submit { background: var(--button); border-color: #ce8823; color: var(--button-ink); }
 :root[data-theme="light"] .search-submit:hover:not(:disabled) { background: #ce8823; border-color: #b47214; }
+:root[data-theme="light"] .sponsor-card,
 :root[data-theme="light"] .sponsor a { background-color: #ffffff; background-image: radial-gradient(120% 160% at 0% 0%, #fbf1e0 0%, transparent 58%); }
+:root[data-theme="light"] .sponsor-card.sponsor-image-mode { background-image: none; }
 :root[data-theme="light"] .sponsor a:hover { border-color: #c99a4e; background-color: #fcfdfe; }
+:root[data-theme="light"] .sponsor-dots { background: rgba(255, 255, 255, .82); border: 1px solid rgba(200, 208, 220, .85); }
+:root[data-theme="light"] .sponsor-dot { background: rgba(23, 27, 33, .28); }
+:root[data-theme="light"] .sponsor-dot:hover:not(:disabled) { background: rgba(23, 27, 33, .55); }
+:root[data-theme="light"] .sponsor-dot[aria-selected="true"] { background: var(--gold); }
 :root[data-theme="light"] .sponsor-offer { color: #7b4a07; background: #fbf1e0; border-color: #dec08c; }
 :root[data-theme="light"] .sponsor-offer small { color: #9a600d; }

@@ -44,6 +44,7 @@ public partial class PageInstanceOverall
         BtnManageTest.Click += BtnManageTest_Click;
         BtnManageDelete.Click += BtnManageDelete_Click;
         BtnManagePatch.Click += BtnManagePatch_Click;
+        InitCustomAdEvents();
     }
 
     private void PageSetupLaunch_Loaded(object sender, RoutedEventArgs e)
@@ -97,6 +98,7 @@ public partial class PageInstanceOverall
                 }
 
         ModAnimation.AniControlEnabled -= 1;
+        ReloadCustomAd();
     }
 
     private void GetInstanceInfo()
