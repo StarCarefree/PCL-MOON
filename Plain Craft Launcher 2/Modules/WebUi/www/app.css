@@ -27,6 +27,10 @@
   --danger: #e7b1a6;
   --danger-line: #a86858;
   --ok: #b7c3a4;
+  --scroll-thumb: #555a62;
+  --scroll-thumb-hover: #c99952;
+  --scroll-thumb-active: #ffb942;
+  --scroll-track: #141414;
   --radius: 6px;
   --radius-sm: 4px;
   font: 13px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif;
@@ -590,13 +594,13 @@ dialog::backdrop { background: #000c; }
 }
 
 /* Match the native rail: slim charcoal scrollbar with a warm interaction cue. */
-* { scrollbar-width: thin; scrollbar-color: #555a62 #141414; }
+:root, * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) var(--scroll-track); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background: #141414; }
-::-webkit-scrollbar-thumb { background: #555a62; border: 2px solid #141414; border-radius: 8px; }
-::-webkit-scrollbar-thumb:hover { background: #c99952; }
-::-webkit-scrollbar-thumb:active { background: #ffb942; }
-::-webkit-scrollbar-corner { background: #141414; }
+::-webkit-scrollbar-track { background: var(--scroll-track); }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border: 2px solid var(--scroll-track); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+::-webkit-scrollbar-thumb:active { background: var(--scroll-thumb-active); }
+::-webkit-scrollbar-corner { background: var(--scroll-track); }
 
 /* Catalog extension contract: retain native charcoal/gold tokens and 4/8 rhythm.
    Encyclopedia data stays attributed; missing metadata stays unknown. Structured
@@ -872,6 +876,10 @@ select:focus-visible { outline: 2px solid #f3d7a2; outline-offset: 2px; }
   --danger: #b63934;
   --danger-line: #d46b66;
   --ok: #2f6b48;
+  --scroll-thumb: #b8c2d0;
+  --scroll-thumb-hover: #c98b2e;
+  --scroll-thumb-active: #9a600d;
+  --scroll-track: #f3f5f8;
 }
 :root[data-theme="light"] button:not(.card-open):not(.rec-open):hover:not(:disabled) { background: #e8edf5; border-color: #c99a4e; }
 :root[data-theme="light"] .card-open:hover:not(:disabled),
@@ -965,12 +973,18 @@ select:focus-visible { outline: 2px solid #f3d7a2; outline-offset: 2px; }
 :root[data-theme="light"] .card.pinned { border-color: #dec08c; }
 :root[data-theme="light"] .empty { border-color: var(--line-strong); }
 :root[data-theme="light"] #url-warning { color: #9a600d; }
-:root[data-theme="light"] * { scrollbar-color: #b8c2d0 #f3f5f8; }
+:root[data-theme="light"],
+:root[data-theme="light"] * { scrollbar-color: var(--scroll-thumb) var(--scroll-track); }
+:root[data-theme="light"]::-webkit-scrollbar-track,
+:root[data-theme="light"]::-webkit-scrollbar-corner,
 :root[data-theme="light"] ::-webkit-scrollbar-track,
-:root[data-theme="light"] ::-webkit-scrollbar-corner { background: #f3f5f8; }
-:root[data-theme="light"] ::-webkit-scrollbar-thumb { background: #b8c2d0; border-color: #f3f5f8; }
-:root[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #c98b2e; }
-:root[data-theme="light"] ::-webkit-scrollbar-thumb:active { background: #9a600d; }
+:root[data-theme="light"] ::-webkit-scrollbar-corner { background: var(--scroll-track); }
+:root[data-theme="light"]::-webkit-scrollbar-thumb,
+:root[data-theme="light"] ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-color: var(--scroll-track); }
+:root[data-theme="light"]::-webkit-scrollbar-thumb:hover,
+:root[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+:root[data-theme="light"]::-webkit-scrollbar-thumb:active,
+:root[data-theme="light"] ::-webkit-scrollbar-thumb:active { background: var(--scroll-thumb-active); }
 :root[data-theme="light"] select {
   background: #ffffff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23505865' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center / 12px 12px;
 }

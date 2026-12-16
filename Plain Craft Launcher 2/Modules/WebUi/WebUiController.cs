@@ -114,6 +114,7 @@ internal sealed partial class WebUiController : IDisposable
             await SwitchToUiAsync(form.Dispatcher);
             if (_disposed || generation != _generation || view.CoreWebView2 is null) return;
             var core = view.CoreWebView2;
+            SyncCoreColorScheme(core);
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreDefaultContextMenusEnabled = ModBase.modeDebug;
             core.Settings.AreDevToolsEnabled = ModBase.modeDebug;
@@ -402,7 +403,9 @@ internal sealed partial class WebUiController : IDisposable
             try { _view.DefaultBackgroundColor = WebViewBackgroundColor(); }
             catch (Exception ex) { ModBase.Log(ex, "更新浏览页默认背景色失败", ModBase.LogLevel.Debug); }
         }
-        if (!_ready || _view?.CoreWebView2 is not { } core) return;
+        if (_view?.CoreWebView2 is not { } core) return;
+        SyncCoreColorScheme(core);
+        if (!_ready) return;
         try
         {
             core.PostWebMessageAsJson(new JsonObject
@@ -412,6 +415,18 @@ internal sealed partial class WebUiController : IDisposable
             }.ToJsonString());
         }
         catch (Exception ex) { ModBase.Log(ex, "同步浏览页主题失败", ModBase.LogLevel.Debug); }
+    }
+
+    private static void SyncCoreColorScheme(CoreWebView2 core)
+    {
+        try
+        {
+            if (core.Profile is { } profile)
+                profile.PreferredColorScheme = ThemeManager.IsDarkMode
+                    ? CoreWebView2PreferredColorScheme.Dark
+                    : CoreWebView2PreferredColorScheme.Light;
+        }
+        catch (Exception ex) { ModBase.Log(ex, "同步浏览页首选配色方案失败", ModBase.LogLevel.Debug); }
     }
 
     private static System.Drawing.Color WebViewBackgroundColor() => ThemeManager.IsDarkMode

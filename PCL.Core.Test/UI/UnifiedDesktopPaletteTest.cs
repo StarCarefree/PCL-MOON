@@ -110,6 +110,9 @@ public sealed class UnifiedDesktopPaletteTest
         Assert.Contains(":root[data-theme=\"light\"]", css);
         Assert.Contains("--bg: #f3f5f8;", css);
         Assert.Contains("--gold: #9a600d;", css);
+        Assert.Contains("--scroll-track: #f3f5f8;", css);
+        Assert.Contains(":root[data-theme=\"light\"],", css);
+        Assert.Contains(":root[data-theme=\"light\"]::-webkit-scrollbar-track,", css);
         Assert.Contains(":root[data-theme=\"light\"] .card-open:hover:not(:disabled)", css);
         Assert.Contains("data.type === \"theme\"", js);
         Assert.Contains("applyTheme(data.theme)", js);
