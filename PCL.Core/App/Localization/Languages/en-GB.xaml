@@ -4009,4 +4009,10 @@ Please add the PCL-MOON folder to the exclusion list, or manually replace the cu
 
 如频繁遇到此问题，请在「设置 → 杂项」中开启「禁用硬件加速」。</sys:String>
     <sys:String x:Key="Main.Render.SoftwareFallbackHint">已以软件渲染模式重启；如频繁遇到显卡渲染异常，可在「设置 → 杂项」中开启「禁用硬件加速」</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.Title">浅色主题「霜月清晖」已上线</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.Message">检测到你的系统当前为浅色模式。PCL-MOON 现已上线「霜月清晖」浅色主题，要不要现在试试？
+
+后续可随时在「设置 → 个性化」中自由切换。</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.TryNow">立即试试</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.KeepDark">保持深色</sys:String>
 </ResourceDictionary>
