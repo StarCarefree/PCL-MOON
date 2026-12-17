@@ -102,6 +102,51 @@ public sealed class UnifiedDesktopPaletteTest
     }
 
     [TestMethod]
+    public void LightThemePromptConfigAndDecisionLogicWorkAsExpected()
+    {
+        var uiGroup = typeof(States)
+            .GetNestedType("UiStatesGroup", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)!;
+        var property = uiGroup.GetProperty("LightThemePrompted")!;
+        var attr = property.GetCustomAttributesData()
+            .Single(a => a.AttributeType.Name.StartsWith("ConfigItemAttribute", StringComparison.Ordinal));
+        Assert.AreEqual("UiLightThemePrompted", attr.ConstructorArguments[0].Value);
+        Assert.AreEqual(false, Convert.ToBoolean(attr.ConstructorArguments[1].Value));
+
+        Assert.IsTrue(ThemeService.ShouldPromptLightTheme(alreadyPrompted: false, ColorMode.Dark, isSystemLight: true));
+        Assert.IsTrue(ThemeService.ShouldPromptLightTheme(alreadyPrompted: false, ColorMode.System, isSystemLight: true));
+        Assert.IsFalse(ThemeService.ShouldPromptLightTheme(alreadyPrompted: true, ColorMode.Dark, isSystemLight: true));
+        Assert.IsFalse(ThemeService.ShouldPromptLightTheme(alreadyPrompted: false, ColorMode.Light, isSystemLight: true));
+        Assert.IsFalse(ThemeService.ShouldPromptLightTheme(alreadyPrompted: false, ColorMode.Dark, isSystemLight: false));
+        Assert.IsFalse(ThemeService.ShouldPromptLightTheme(alreadyPrompted: false, ColorMode.Dark, isSystemLight: true, isAutomatedTest: true));
+    }
+
+    [TestMethod]
+    public void LightThemePromptLocalizationExistsAcrossSupportedLanguages()
+    {
+        var root = RepositoryRoot();
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var requiredKeys = new[]
+        {
+            "Main.LightThemePrompt.Title",
+            "Main.LightThemePrompt.Message",
+            "Main.LightThemePrompt.TryNow",
+            "Main.LightThemePrompt.KeepDark"
+        };
+
+        foreach (var lang in PCL.Core.App.Localization.LocalizationService.SupportedLanguages)
+        {
+            var path = Path.Combine(root, "PCL.Core", "App", "Localization", "Languages", lang.Code + ".xaml");
+            var doc = XDocument.Load(path);
+            var keys = doc.Descendants()
+                .Where(e => e.Attribute(x + "Key") is not null && !string.IsNullOrWhiteSpace(e.Value))
+                .Select(e => (string)e.Attribute(x + "Key")!)
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (var key in requiredKeys)
+                Assert.Contains(key, keys, $"Missing localization key '{key}' in {lang.Code}.xaml");
+        }
+    }
+
+    [TestMethod]
     public void WebUiAssetsContainFrostMoonThemeBridge()
     {
         var root = RepositoryRoot();

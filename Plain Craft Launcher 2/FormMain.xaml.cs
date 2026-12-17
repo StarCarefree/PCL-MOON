@@ -355,6 +355,7 @@ public partial class FormMain
                         userSummary: Lang.Text("Main.Error.OperationFailed"));
                 }
 
+                ModBase.RunInNewThread(TryPromptLightThemeOnFirstOpen, "Light Theme Prompt", ThreadPriority.BelowNormal);
                 HardwareInfo.GetHardwareInfo();
             }
             catch (Exception ex)
@@ -368,6 +369,75 @@ public partial class FormMain
         }, "Start Loader", ThreadPriority.BelowNormal);
 
         ModBase.Log($"[Start] 第三阶段加载用时：{TimeUtils.GetTimeTick() - ModBase.applicationStartTick} ms");
+    }
+
+    private void TryPromptLightThemeOnFirstOpen()
+    {
+        if (_isClosing)
+            return;
+        var isAutomatedTest = Basics.CommandLineArguments.Contains("--hybrid-smoke") ||
+                              !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCL_UI_TEST_DIR"));
+        if (isAutomatedTest || States.UI.LightThemePrompted)
+            return;
+
+        var shouldPrompt = ThemeService.ShouldPromptLightTheme(
+            alreadyPrompted: false,
+            currentColorMode: Config.Preference.Theme.ColorMode,
+            isSystemLight: SystemThemeHelper.IsSystemInLightMode(),
+            isAutomatedTest: false);
+
+        // 首次打开含浅色主题版本仅检测一次；先落盘，避免弹窗期间进程退出导致重复提醒
+        States.UI.LightThemePrompted = true;
+        if (!shouldPrompt)
+            return;
+
+        for (var i = 0; i < 30 && !_startupCompleted && !_isClosing; i++)
+            Thread.Sleep(50);
+        if (_isClosing)
+            return;
+
+        var selection = ModMain.MyMsgBox(
+            Lang.Text("Main.LightThemePrompt.Message"),
+            Lang.Text("Main.LightThemePrompt.Title"),
+            Lang.Text("Main.LightThemePrompt.TryNow"),
+            Lang.Text("Main.LightThemePrompt.KeepDark"));
+        if (selection != 1 || _isClosing)
+            return;
+
+        // 等弹窗与背景遮罩退场完毕再切换，防止主题过渡快照拍到遮罩残影
+        for (var i = 0; i < 25 && !_isClosing; i++)
+        {
+            var modalVisible = false;
+            try
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    modalVisible = PanMsg.Children.Count > 0 || PanMsgBackground.Visibility == Visibility.Visible;
+                });
+            }
+            catch
+            {
+                return;
+            }
+            if (!modalVisible)
+                break;
+            Thread.Sleep(20);
+        }
+        if (_isClosing)
+            return;
+
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+        {
+            if (_isClosing || Config.Preference.Theme.ColorMode == ColorMode.Light)
+                return;
+            Config.Preference.Theme.ColorMode = ColorMode.Light;
+            if (ModMain.frmSetupUI is { isLoaded: true } setupUi)
+            {
+                ModAnimation.AniControlEnabled += 1;
+                setupUi.Reload();
+                ModAnimation.AniControlEnabled -= 1;
+            }
+        });
     }
 
     // 根据打开次数触发的事件

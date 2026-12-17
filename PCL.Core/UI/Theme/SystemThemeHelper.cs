@@ -30,6 +30,21 @@ public static class SystemThemeHelper {
         }
     }
 
+    public static bool IsSystemInLightMode() {
+        try {
+            using var registryKey = Registry.CurrentUser.OpenSubKey(ThemeRegistryPath);
+            if (registryKey is null) {
+                return false;
+            }
+
+            // 仅在注册表显式为 1 时视为系统浅色，读取不到时宁可不弹窗也不误判
+            return registryKey.GetValue(AppsUseLightThemeKey) is int value && value == 1;
+        } catch (Exception ex) when (ex is SecurityException or IOException) {
+            LogWrapper.Warn(ex, $"无法访问注册表键 {ThemeRegistryPath}");
+            return false;
+        }
+    }
+
     [Obsolete("Use ThemeService.IsDarkMode instead")]
     public static bool IsDarkMode() => ThemeService.IsDarkMode;
 }

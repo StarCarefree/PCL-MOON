@@ -197,6 +197,8 @@ public static partial class States
 
         [ConfigItem<int>("HybridLayoutRevision", 0, ConfigSource.Local)] public partial int HybridLayoutRevision { get; set; }
 
+        [ConfigItem<bool>("UiLightThemePrompted", false)] public partial bool LightThemePrompted { get; set; }
+
     }
 
     /// <summary>

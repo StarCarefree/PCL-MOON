@@ -73,6 +73,13 @@ public sealed partial class ThemeService
 
     private static bool _IsDarkMode() => Config.Preference.Theme.ColorMode != ColorMode.Light;
 
+    public static bool ShouldPromptLightTheme(
+        bool alreadyPrompted,
+        ColorMode currentColorMode,
+        bool isSystemLight,
+        bool isAutomatedTest = false)
+        => !isAutomatedTest && !alreadyPrompted && currentColorMode != ColorMode.Light && isSystemLight;
+
     /// <summary>
     /// 当前是否为深色主题。
     /// </summary>

@@ -26,4 +26,8 @@
     <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Title">Error de renderizado por aceleración de hardware</sys:String>
     <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Message">El hilo de renderizado por hardware de WPF se detuvo inesperadamente (UCEERR_RENDERTHREADFAILURE). Esto suele deberse a un reinicio del controlador gráfico, falta de VRAM o al cambiar desde un juego en pantalla completa.&#xA;&#xA;Las instancias de Minecraft en ejecución no se verán afectadas.&#xA;Haz clic en Sí para reiniciar PCL-MOON en modo de renderizado por software, o en No para cerrar el lanzador.&#xA;&#xA;Si ocurre con frecuencia, activa «Desactivar aceleración de hardware» en Ajustes → Varios.</sys:String>
     <sys:String x:Key="Main.Render.SoftwareFallbackHint">Se reinició en modo de renderizado por software. Si el error ocurre con frecuencia, activa «Desactivar aceleración de hardware» en Ajustes → Varios.</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.Title">Ya está disponible el tema claro «Frost Moon»</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.Message">Tu sistema usa actualmente el modo claro. PCL-MOON ya incluye el tema claro «Frost Moon», ¿quieres probarlo ahora?&#xA;&#xA;Puedes volver a cambiarlo en cualquier momento desde Ajustes → Personalización.</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.TryNow">Probar ahora</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.KeepDark">Mantener oscuro</sys:String>
 </ResourceDictionary>

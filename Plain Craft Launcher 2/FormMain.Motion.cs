@@ -17,8 +17,8 @@ public partial class FormMain
     private const double ShutdownTargetOffsetY = 14d;
 
     private int _windowMotionGeneration;
-    private bool _isClosing;
-    private bool _startupCompleted;
+    private volatile bool _isClosing;
+    private volatile bool _startupCompleted;
     private bool _aniControlReleased;
     private DispatcherTimer? _startupGuardTimer;
     private DispatcherTimer? _startupSidebarTimer;

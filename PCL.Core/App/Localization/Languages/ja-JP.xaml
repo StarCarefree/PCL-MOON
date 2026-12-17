@@ -3959,4 +3959,8 @@ PCL-MOON 即将自动重启……</sys:String>
     <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Title">グラフィックハードウェアアクセラレーション描画エラー</sys:String>
     <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Message">WPF ハードウェアアクセラレーションの描画スレッドが予期せず停止しました（UCEERR_RENDERTHREADFAILURE）。通常、GPU ドライバーのリセット、VRAM 不足、またはフルスクリーンゲームの切り替えによって発生します。&#xA;&#xA;実行中の Minecraft には影響しません。&#xA;「はい」をクリックするとソフトウェア描画モードで PCL-MOON を再起動します。「いいえ」をクリックするとランチャーを終了します。&#xA;&#xA;この問題が頻繁に発生する場合は、「設定 → その他」で「ハードウェアアクセラレーションを無効にする」を有効にしてください。</sys:String>
     <sys:String x:Key="Main.Render.SoftwareFallbackHint">ソフトウェア描画モードで再起動しました。描画エラーが頻繁に発生する場合は、「設定 → その他」で「ハードウェアアクセラレーションを無効にする」を有効にしてください</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.Title">ライトテーマ「霜月清暉」が登場</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.Message">システムがライトモードに設定されています。PCL-MOON にライトテーマ「霜月清暉」が追加されました。今すぐ試してみますか？&#xA;&#xA;あとから「設定 → パーソナライズ」でいつでも切り替えられます。</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.TryNow">今すぐ試す</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.KeepDark">ダークのまま</sys:String>
 </ResourceDictionary>

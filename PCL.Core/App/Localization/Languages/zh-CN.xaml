@@ -3509,4 +3509,8 @@
     <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Title">图形硬件加速渲染异常</sys:String>
     <sys:String x:Key="SystemDialog.Fatal.RenderThreadFailure.Message">检测到 WPF 硬件加速渲染线程意外中断（UCEERR_RENDERTHREADFAILURE），通常由显卡驱动重置、显存不足或全屏游戏切换引起。&#xA;&#xA;正在运行的 Minecraft 不会受到影响。&#xA;点击「是」将立即以软件渲染模式重启 PCL-MOON；点击「否」关闭启动器。&#xA;&#xA;如频繁遇到此问题，请在「设置 → 杂项」中开启「禁用硬件加速」。</sys:String>
     <sys:String x:Key="Main.Render.SoftwareFallbackHint">已以软件渲染模式重启；如频繁遇到显卡渲染异常，可在「设置 → 杂项」中开启「禁用硬件加速」</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.Title">浅色主题「霜月清晖」已上线</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.Message">检测到你的系统当前为浅色模式。PCL-MOON 现已上线「霜月清晖」浅色主题，要不要现在试试？&#xA;&#xA;后续可随时在「设置 → 个性化」中自由切换。</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.TryNow">立即试试</sys:String>
+    <sys:String x:Key="Main.LightThemePrompt.KeepDark">保持深色</sys:String>
 </ResourceDictionary>
