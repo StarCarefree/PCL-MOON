@@ -15,6 +15,7 @@ using System.Windows.Media;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using PCL.Core.App;
+using PCL.Core.IO.Net;
 using PCL.Core.Logging;
 using PCL.Core.Utils;
 using PCL.Core.Utils.Hash;
@@ -2911,6 +2912,11 @@ public static class ModComp
                     RawOptionalDependencies = data["RawOptionalDependencies"].ToObject<List<string>>();
                 if (data.ContainsKey("OptionalDependencies"))
                     OptionalDependencies = data["OptionalDependencies"].ToObject<List<string>>();
+                if (FromCurseForge && !string.IsNullOrWhiteSpace(Id) && !string.IsNullOrWhiteSpace(FileName))
+                {
+                    var repaired = DownloadSourcePolicy.RepairCurseForgeDownloadUrls(DownloadUrls, Id, FileName);
+                    DownloadUrls = repaired.Count > 0 ? repaired.ToList() : null;
+                }
             }
 
             #endregion
@@ -2939,13 +2945,8 @@ public static class ModComp
                             .FirstOrDefault(s => s["algo"].ToObject<int>() == 2)?["value"];
                     // DownloadAddress
                     var url = data["downloadUrl"]?.ToString() ?? "";
-                    // TODO: 移除龙猫写的直接下载，换用提醒用户手动下载相关模组
-                    if (string.IsNullOrWhiteSpace(url))
-                        url =
-                            $"https://mediafilez.forgecdn.net/files/{int.Parse(Id[..4])}/{int.Parse(Id[4..])}/{FileName}";
-                    url = url.Replace(FileName, WebUtility.UrlEncode(FileName)); // 对文件名进行编码
-                    url = url.Replace("+", "%20"); // 修正被编码成 + 的空格，CurseForge 会对 + 号也进行编码
-                    DownloadUrls = [HandleCurseForgeDownloadUrls(url)];
+                    var builtUrls = DownloadSourcePolicy.BuildCurseForgeDownloadUrls(url, Id, FileName);
+                    DownloadUrls = builtUrls.Count > 0 ? builtUrls.ToList() : null;
                     // Dependencies
                     if (data.ContainsKey("dependencies"))
                     {
@@ -3193,12 +3194,15 @@ public static class ModComp
             string? version,
             CompLoaderType modLoader = CompLoaderType.Any)
         {
-            if (DownloadUrls is null)
+            IReadOnlyList<string>? candidateUrls = FromCurseForge
+                ? DownloadSourcePolicy.RepairCurseForgeDownloadUrls(DownloadUrls, Id, FileName)
+                : DownloadUrls;
+            if (candidateUrls is null || candidateUrls.Count == 0)
             {
                 throw new InvalidCastException("DownloadUrls 为空");
             }
-            
-            var orderedUrls = ModDownload.DlSourceModDownloadGet(DownloadUrls);
+
+            var orderedUrls = ModDownload.DlSourceModDownloadGet(candidateUrls);
             return new DownloadFile(HandleModrinthDownloadUrls(orderedUrls, reason, version, modLoader),
                 localAddress + (localAddress.EndsWithF(@"\") ? CompFileNameSanitize(FileName) : ""),
                 new ModBase.FileChecker(hash: Hash), true);
@@ -3209,9 +3213,7 @@ public static class ModComp
         /// </summary>
         public static string HandleCurseForgeDownloadUrls(string url)
         {
-            return url.Replace("-service.overwolf.wtf", ".forgecdn.net")
-                .Replace("://media.", "://mediafilez.")
-                .Replace("://edge.", "://mediafilez.");
+            return DownloadSourcePolicy.NormalizeCurseForgeDownloadUrl(url);
         }
 
         /// <summary>
