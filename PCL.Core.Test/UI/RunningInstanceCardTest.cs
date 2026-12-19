@@ -38,4 +38,43 @@ public class RunningInstanceCardTest
         Assert.AreEqual("#FFB942", GameLogFilter.ColorHex(GameLogKind.Warn));
         Assert.AreEqual("#FF6B6B", GameLogFilter.ColorHex(GameLogKind.Error));
     }
+
+    [TestMethod]
+    public void JoinSelected_OrdersByIndex_AndKeepsDuplicates()
+    {
+        var selected = new[]
+        {
+            (3, "\tat same.Frame"),
+            (1, "[12:00:01] [main/ERROR]: boom"),
+            (2, "\tat same.Frame"),
+            (0, "[12:00:00] [main/INFO]: start")
+        };
+
+        var expected = string.Join(Environment.NewLine,
+            "[12:00:00] [main/INFO]: start",
+            "[12:00:01] [main/ERROR]: boom",
+            "\tat same.Frame",
+            "\tat same.Frame");
+
+        Assert.AreEqual(expected, GameLogFilter.JoinSelected(selected));
+    }
+
+    [TestMethod]
+    public void ExportFiltered_ReturnsAllMatchingLines_OrEmptyWhenNone()
+    {
+        var lines = new string?[]
+        {
+            "[12:00:00] [main/DEBUG]: trace",
+            "[12:00:01] [main/ERROR]: fail",
+            "\tat com.example.Game.run",
+            null
+        };
+
+        var (text, count) = GameLogFilter.ExportFiltered(lines, debug: false, info: false, warn: false, error: true);
+        Assert.AreEqual(3, count);
+        Assert.AreEqual(string.Join(Environment.NewLine, "[12:00:01] [main/ERROR]: fail", "\tat com.example.Game.run", ""), text);
+
+        var empty = GameLogFilter.ExportFiltered(lines, debug: false, info: true, warn: false, error: false);
+        Assert.AreEqual(("", 0), empty);
+    }
 }

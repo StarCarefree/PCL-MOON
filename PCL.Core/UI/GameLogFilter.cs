@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace PCL.Core.UI;
 
@@ -59,6 +60,17 @@ public static class GameLogFilter
         GameLogKind.Error or GameLogKind.Fatal => error,
         _ => false
     };
+
+    public static string JoinSelected(IEnumerable<(int Index, string Text)> selected)
+    {
+        return string.Join(Environment.NewLine, selected.OrderBy(item => item.Index).Select(item => item.Text));
+    }
+
+    public static (string Text, int Count) ExportFiltered(IEnumerable<string?> lines, bool debug, bool info, bool warn, bool error)
+    {
+        var items = Select(lines, debug, info, warn, error).Select(line => line.Text).ToList();
+        return items.Count == 0 ? ("", 0) : (string.Join(Environment.NewLine, items), items.Count);
+    }
 
     public static string ColorHex(GameLogKind kind) => kind switch
     {

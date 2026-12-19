@@ -1,12 +1,12 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib"
                     xmlns:local="clr-namespace:PCL">
     <Style x:Key="Hybrid.ScrollPage" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Hybrid.ScrollThumb" TargetType="Thumb">
-        <Setter Property="MinHeight" Value="28" />
         <Setter Property="Template">
             <Setter.Value><ControlTemplate TargetType="Thumb">
                 <Border x:Name="Grip" Background="{DynamicResource Hybrid.ScrollThumbBg}" CornerRadius="4" Margin="3,1" />
@@ -31,6 +31,11 @@
                            Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                            Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                            ViewportSize="{TemplateBinding ViewportSize}">
+                        <!-- WPF Track 不读取 Thumb.MinHeight，需通过系统按钮尺寸键的 0.5 倍控制最小滑块长度，避免长列表被 LayoutClip 截断 -->
+                        <Track.Resources>
+                            <sys:Double x:Key="{x:Static SystemParameters.VerticalScrollBarButtonHeightKey}">56</sys:Double>
+                            <sys:Double x:Key="{x:Static SystemParameters.HorizontalScrollBarButtonWidthKey}">56</sys:Double>
+                        </Track.Resources>
                         <Track.DecreaseRepeatButton><RepeatButton x:Name="Before" Command="{x:Static ScrollBar.PageUpCommand}" Style="{StaticResource Hybrid.ScrollPage}" /></Track.DecreaseRepeatButton>
                         <Track.Thumb><Thumb x:Name="Grip" Style="{StaticResource Hybrid.ScrollThumb}" /></Track.Thumb>
                         <Track.IncreaseRepeatButton><RepeatButton x:Name="After" Command="{x:Static ScrollBar.PageDownCommand}" Style="{StaticResource Hybrid.ScrollPage}" /></Track.IncreaseRepeatButton>
@@ -42,7 +47,6 @@
                     <Trigger Property="Orientation" Value="Horizontal">
                         <Setter Property="Width" Value="Auto" /><Setter Property="Height" Value="12" />
                         <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
-                        <Setter TargetName="Grip" Property="MinHeight" Value="0" /><Setter TargetName="Grip" Property="MinWidth" Value="28" />
                         <Setter TargetName="Before" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}" />
                         <Setter TargetName="After" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}" />
                     </Trigger>
