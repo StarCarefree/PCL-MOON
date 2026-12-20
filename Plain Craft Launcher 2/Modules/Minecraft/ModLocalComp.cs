@@ -2747,7 +2747,7 @@ public static class ModLocalComp
         {
             ModBase.RunInUi(() =>
             {
-                if (!IsCurrent()) return;
+                if (!IsCurrent() || input.frm?.IsPreparingListUi == true) return;
                 if (input.frm?.Filter == PageInstanceCompResource.FilterType.CanUpdate)
                     input.frm.RefreshUI();
                 else

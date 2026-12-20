@@ -13,10 +13,26 @@ namespace PCL;
 public partial class MyLocalCompItem
 {
     private string? _displayVersion;
+    private int _refreshVersion;
+    private bool _hasRefreshed;
+    private string _tagsSignature = "";
+
+    private static readonly SolidColorBrush _TagBgBrush = CreateFrozenBrush(Color.FromArgb(12, 0, 0, 0));
+    private static readonly SolidColorBrush _TagDarkFgBrush = CreateFrozenBrush(Color.FromArgb(88, 255, 255, 255));
+    private static readonly SolidColorBrush _TagLightFgBrush = CreateFrozenBrush(Color.FromArgb(88, 136, 136, 136));
+
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
 
     private string GetUpdateCompareDescription()
     {
         _displayVersion = null;
+        if (Entry?.compFile?.FileName is null || Entry.UpdateFile?.FileName is null)
+            return "";
         var currentName = Entry.compFile.FileName.Replace(".jar", "");
         var newestName = Entry.UpdateFile.FileName.Replace(".jar", "");
         // 简化名称对比
@@ -45,10 +61,14 @@ public partial class MyLocalCompItem
 
     public void Refresh()
     {
+        var version = ++_refreshVersion;
         Dispatcher.BeginInvoke(new Func<Task>(async () =>
         {
+            if (version != _refreshVersion || Entry is null) return;
+            try
+            {
             // 更新
-            if (Entry.CanUpdate)
+            if (Entry.CanUpdate && Entry.compFile is not null && Entry.UpdateFile is not null)
             {
                 BtnUpdate.Visibility = Visibility.Visible;
                 BtnUpdate.ToolTip = $"{GetUpdateCompareDescription()}\r\n{Lang.Text("Instance.Resource.Item.UpdateToolTip")}";
@@ -110,6 +130,7 @@ public partial class MyLocalCompItem
                 else
                 {
                     var titles = await Task.Run(() => compTemp.GetControlTitle(false));
+                    if (version != _refreshVersion) return;
                     newDescription = titles.Key + titles.Value;
                 }
 
@@ -129,6 +150,7 @@ public partial class MyLocalCompItem
                 else
                 {
                     var titles = await Task.Run(() => compTemp.GetControlTitle(false));
+                    if (version != _refreshVersion) return;
                     Title = titles.Key;
                     SubTitle = titles.Value + (displayVersion is null ? "" : "  |  " + displayVersion);
                 }
@@ -138,7 +160,7 @@ public partial class MyLocalCompItem
             }
 
             if (Entry.Comp is not null)
-                newDescription += ": " + Entry.Comp.Description.Replace("\r", "").Replace("\n", "");
+                newDescription += ": " + (Entry.Comp.Description ?? "").Replace("\r", "").Replace("\n", "");
             else if (Entry.Description is not null)
                 newDescription += ": " + Entry.Description.Replace("\r", "").Replace("\n", "");
             else if (!Entry.IsFileAvailable) newDescription += ": " + Lang.Text("Instance.Resource.Item.InfoUnavailable");
@@ -149,7 +171,8 @@ public partial class MyLocalCompItem
             else
                 LabTitle.SetResourceReference(TextBlock.ForegroundProperty,
                     Entry.State == ModLocalComp.LocalCompFile.LocalFileStatus.Fine ? "ColorBrush1" : "ColorBrushGray4");
-            // 主 Logo
+            // 主 Logo（网络图标失败时优先回退到本地 jar 提取的图标）
+            PathLogo.FallbackSource = Entry.Logo ?? "pack://application:,,,/images/Icons/NoIcon.png";
             Logo = Entry.GetLogo();
 
             // 图标右下角的 Logo
@@ -179,10 +202,6 @@ public partial class MyLocalCompItem
                     SetRow(imgState, 1);
                     SetRowSpan(imgState, 2);
                     Children.Add(imgState);
-                    // <Image x:Name="ImgState" RenderOptions.BitmapScalingMode="HighQuality" Width="16" Height="16" Margin="0,0,-3,-1"
-                    // Grid.Column="1" Grid.Row="1" Grid.RowSpan="2" IsHitTestVisible="False"
-                    // HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                    // Source="/Images/Icons/Unavailable.png" />
                 }
 
                 imgState.Source = new MyBitmap(ModBase.pathImage + $"Icons/{Entry.State}.png");
@@ -193,6 +212,12 @@ public partial class MyLocalCompItem
                 // 为文件夹添加标签
                 Tags = new List<string> { Lang.Text("Instance.Resource.Item.FolderTag") };
             else if (Entry.Comp is not null) Tags = Entry.Comp.Tags;
+            _hasRefreshed = true;
+            }
+            catch (Exception ex)
+            {
+                ModBase.Log(ex, $"刷新本地资源项失败：{Entry?.RawPath}", ModBase.LogLevel.Debug);
+            }
         }));
     }
 
@@ -437,6 +462,9 @@ public partial class MyLocalCompItem
         set => PathLogo.Source = value;
     }
 
+    internal string RawTitleText { get; private set; } = "";
+    internal string RawDescriptionText { get; private set; } = "";
+
     // 标题
     public string Title
     {
@@ -464,10 +492,12 @@ public partial class MyLocalCompItem
                 }
             }
 
-            if ((LabTitle.Text ?? "") == (value ?? ""))
+            value ??= "";
+            if (string.Equals(RawTitleText, value, StringComparison.Ordinal))
                 return;
-            LabTitle.Text = value;
+            RawTitleText = value;
             field = rawValue;
+            ModStyle.MinecraftFormatter.SetColorfulTextLab(value, LabTitle, ThemeManager.IsDarkMode);
         }
     }
 
@@ -487,12 +517,14 @@ public partial class MyLocalCompItem
     // 描述
     public string Description
     {
-        get => LabInfo.Text;
+        get => RawDescriptionText;
         set
         {
-            if ((LabInfo.Text ?? "") == (value ?? ""))
+            value ??= "";
+            if (string.Equals(RawDescriptionText, value, StringComparison.Ordinal))
                 return;
-            LabInfo.Text = value;
+            RawDescriptionText = value;
+            ModStyle.MinecraftFormatter.SetColorfulTextLab(value, LabInfo, ThemeManager.IsDarkMode);
         }
     }
 
@@ -501,13 +533,20 @@ public partial class MyLocalCompItem
     {
         set
         {
+            var isDark = ThemeManager.IsDarkMode;
+            var list = value ?? [];
+            var signature = (isDark ? "D:" : "L:") + string.Join("\u001f", list);
+            if (string.Equals(_tagsSignature, signature, StringComparison.Ordinal))
+                return;
+            _tagsSignature = signature;
             PanTags.Children.Clear();
-            PanTags.Visibility = value.Any() ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var TagText in value)
+            PanTags.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var fg = isDark ? _TagDarkFgBrush : _TagLightFgBrush;
+            foreach (var TagText in list)
             {
                 var newTag = new Border
                 {
-                    Background = new SolidColorBrush(Color.FromArgb(12, 0, 0, 0)),
+                    Background = _TagBgBrush,
                     Padding = new Thickness(3d, 1d, 3d, 1d),
                     CornerRadius = new CornerRadius(3d),
                     Margin = new Thickness(0d, 0d, 3d, 0d),
@@ -517,9 +556,7 @@ public partial class MyLocalCompItem
                 var tagTextBlock = new TextBlock
                 {
                     Text = TagText,
-                    Foreground = new SolidColorBrush(ThemeManager.IsDarkMode
-                        ? Color.FromArgb(88, 255, 255, 255)
-                        : Color.FromArgb(88, 136, 136, 136)),
+                    Foreground = fg,
                     FontSize = 11d
                 };
                 newTag.Child = tagTextBlock;
@@ -555,7 +592,10 @@ public partial class MyLocalCompItem
         MouseEnter += Button_MouseSwipe;
         MouseLeave += Button_MouseSwipe;
         MouseLeftButtonUp += Button_MouseSwipe;
-        Loaded += (_, _) => Refresh();
+        Loaded += (_, _) =>
+        {
+            if (!_hasRefreshed) Refresh();
+        };
         MouseEnter += RefreshColor;
         MouseLeave += RefreshColor;
         MouseLeftButtonDown += RefreshColor;
@@ -641,8 +681,8 @@ public partial class MyLocalCompItem
 
     private void Button_MouseSwipe(object sender, object e)
     {
-        if (Parent is null)
-            return; // Mod 可能已被删除（#3824）
+        if (Parent is null || CurrentSwipe is null || !CurrentSwipe.Swiping)
+            return; // Mod 可能已被删除，或用户从列表外按住左键滑入
         // 结束滑动
         if (Mouse.LeftButton != MouseButtonState.Pressed || !(Mouse.DirectlyOver is MyLocalCompItem)) // #5771
         {
@@ -663,6 +703,8 @@ public partial class MyLocalCompItem
         for (int i = CurrentSwipe.Start, loopTo = CurrentSwipe.End; i <= loopTo; i++)
         {
             var item = (MyLocalCompItem)elements[i];
+            if (item.Visibility != Visibility.Visible)
+                continue;
             item.InitLate(item, (EventArgs)e);
             item.Checked = CurrentSwipe.SwipeToState;
         }

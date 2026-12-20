@@ -196,6 +196,9 @@ public partial class PageInstanceSavesDatapack : IRefreshable
     /// </summary>
     private void LoadUIFromLoaderOutput()
     {
+        // 全局静态 loader 被多个资源页共用，必须忽略其他页面的加载完成回调。
+        if (ModLocalComp.compResourceListLoader.input?.compType != ModComp.CompType.DataPack)
+            return;
         try
         {
             // 判断应该显示哪一个页面
@@ -886,9 +889,10 @@ public partial class PageInstanceSavesDatapack : IRefreshable
     // 点击筛选项触发的改变
     private void ChangeFilter(MyRadioButton sender, bool raiseByMouse)
     {
-        Filter = (FilterType)Convert.ToInt32(sender.Tag);
+        var next = (FilterType)Convert.ToInt32(sender.Tag);
+        if (Filter == next) return;
+        Filter = next;
         RefreshUI();
-        DoSort();
     }
 
     #endregion

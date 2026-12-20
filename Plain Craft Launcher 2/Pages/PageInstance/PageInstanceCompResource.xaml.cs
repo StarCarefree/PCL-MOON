@@ -88,6 +88,7 @@ public partial class PageInstanceCompResource : IRefreshable
     // 页面关闭时清理缓存
     private void Page_Unloaded(object sender, RoutedEventArgs e)
     {
+        _barsVersion++;
         modFileInfoCache.Clear();
     }
 
@@ -485,21 +486,52 @@ public partial class PageInstanceCompResource : IRefreshable
     ///     将加载器结果的 Mod 列表加载为 UI。
     /// </summary>
     private int _listUiGeneration;
+    internal bool IsPreparingListUi { get; private set; }
 
     private async Task LoadUIFromLoaderOutputAsync()
     {
-        var generation = ++_listUiGeneration;
         var loader = ModLocalComp.compResourceListLoader;
+        // 全局静态 loader 被多个资源页共用，忽略其他资源页完成事件，防止串扰清空本页列表显示“全部 (0)”。
+        if (!ReferenceEquals(loader.input?.frm, this))
+            return;
+        var generation = ++_listUiGeneration;
         var loaderRun = loader.lastRunningTask;
         var output = loader.output;
-        bool IsCurrent() => generation == _listUiGeneration && ReferenceEquals(loaderRun, loader.lastRunningTask);
+        bool IsCurrent() => generation == _listUiGeneration
+            && ReferenceEquals(loaderRun, loader.lastRunningTask)
+            && ReferenceEquals(loader.input?.frm, this);
+        IsPreparingListUi = true;
         try
         {
             SetListPreparing(true);
             await Dispatcher.Yield(DispatcherPriority.Background);
             if (!IsCurrent()) return;
             // 判断应该显示哪一个页面
-            if (output.Any())
+            var instance = PageInstanceLeft.McInstance;
+            var rootPath = instance.PathIndie +
+                           (instance.Info.HasLabyMod
+                               ? Path.Combine("labymod-neo", "fabric", instance.Info.VanillaName)
+                               : "") + ModLocalComp.GetPathNameByCompType(currentCompType) + @"\";
+            rootPath = Path.GetFullPath(rootPath.TrimEnd('\\'));
+            var includeVersionFolder = currentCompType == ModComp.CompType.Mod
+                && instance.Info.HasForge
+                && instance.Info.Drop < 130;
+            var legacyVersionDir = includeVersionFolder
+                ? Path.Combine(rootPath, instance.Info.VanillaName)
+                : null;
+
+            var itemsToShow = output.Where(item =>
+            {
+                var itemPath = item.IsFolder ? item.ActualPath : item.path;
+                var parentDir = Directory.GetParent(itemPath)?.FullName;
+                if (parentDir is null) return false;
+                if (!string.IsNullOrEmpty(CurrentFolderPath))
+                    return string.Equals(parentDir, CurrentFolderPath, StringComparison.OrdinalIgnoreCase);
+                return string.Equals(parentDir, rootPath, StringComparison.OrdinalIgnoreCase)
+                    || (legacyVersionDir is not null && string.Equals(parentDir, legacyVersionDir, StringComparison.OrdinalIgnoreCase));
+            }).ToList();
+
+            if (itemsToShow.Count > 0)
             {
                 PanBack.Visibility = Visibility.Visible;
                 PanEmpty.Visibility = Visibility.Collapsed;
@@ -510,7 +542,7 @@ public partial class PageInstanceCompResource : IRefreshable
                 // 检查是否为投影文件类型且schematics文件夹不存在
                 if (currentCompType == ModComp.CompType.Schematic)
                 {
-                    var schematicsPath = PageInstanceLeft.McInstance.PathIndie + @"schematics\";
+                    var schematicsPath = instance.PathIndie + @"schematics\";
                     if (!Directory.Exists(schematicsPath))
                     {
                         PanSchematicEmpty.Visibility = Visibility.Visible;
@@ -520,22 +552,15 @@ public partial class PageInstanceCompResource : IRefreshable
                     }
                 }
 
-                // 根据组件类型设置PanEmpty的文本内容
-                if (currentCompType == ModComp.CompType.Schematic)
+                if (currentCompType == ModComp.CompType.Schematic && !string.IsNullOrEmpty(CurrentFolderPath))
                 {
-                    // 检查是否在子文件夹中
-                    if (!string.IsNullOrEmpty(CurrentFolderPath))
-                    {
-                        // 子文件夹为空的提示
-                        TxtEmptyTitle.Text = Lang.Text("Instance.Resource.EmptyFolder.Title");
-                        TxtEmptyDescription.Text = Lang.Text("Instance.Resource.EmptyFolder.Description");
-                    }
-                    else
-                    {
-                        // 根目录为空的提示
-                        TxtEmptyTitle.Text = Lang.Text("Instance.Resource.Empty.Title");
-                        TxtEmptyDescription.Text = Lang.Text("Instance.Resource.Empty.Description");
-                    }
+                    TxtEmptyTitle.Text = Lang.Text("Instance.Resource.EmptyFolder.Title");
+                    TxtEmptyDescription.Text = Lang.Text("Instance.Resource.EmptyFolder.Description");
+                }
+                else if (currentCompType == ModComp.CompType.Schematic)
+                {
+                    TxtEmptyTitle.Text = Lang.Text("Instance.Resource.Empty.Title");
+                    TxtEmptyDescription.Text = Lang.Text("Instance.Resource.Empty.Description");
                 }
                 else
                 {
@@ -543,41 +568,25 @@ public partial class PageInstanceCompResource : IRefreshable
                     TxtEmptyDescription.Text = Lang.Text("Instance.Resource.Empty.DescriptionWithDownload");
                 }
 
-                // 如果当前在子文件夹中，显示返回上一级按钮
-                if (!string.IsNullOrEmpty(CurrentFolderPath))
-                    BtnHintBack.Visibility = Visibility.Visible;
-                else
-                    BtnHintBack.Visibility = Visibility.Collapsed;
-
+                BtnHintBack.Visibility = !string.IsNullOrEmpty(CurrentFolderPath) ? Visibility.Visible : Visibility.Collapsed;
                 PanEmpty.Visibility = Visibility.Visible;
                 PanBack.Visibility = Visibility.Collapsed;
                 PanSchematicEmpty.Visibility = Visibility.Collapsed;
+                modItems = new Dictionary<string, MyLocalCompItem>();
+                _currentShowingItems = [];
+                _panListOrderDirty = true;
+                PanList.Children.Clear();
+                PanList.Visibility = Visibility.Collapsed;
                 return;
             }
 
             // 修改缓存
-            modItems.Clear();
-            var rootPath = PageInstanceLeft.McInstance.PathIndie +
-                           (PageInstanceLeft.McInstance.Info.HasLabyMod
-                               ? Path.Combine("labymod-neo", "fabric", PageInstanceLeft.McInstance.Info.VanillaName)
-                               : "") + ModLocalComp.GetPathNameByCompType(currentCompType) + @"\";
-            rootPath = Path.GetFullPath(rootPath.TrimEnd('\\'));
-
-            var itemsToShow = output.Where(item =>
-            {
-                var itemPath = item.IsFolder ? item.ActualPath : item.path;
-                var parentDir = Directory.GetParent(itemPath)?.FullName;
-                if (string.IsNullOrEmpty(CurrentFolderPath))
-                    return parentDir.Equals(rootPath, StringComparison.OrdinalIgnoreCase);
-
-                return parentDir.Equals(CurrentFolderPath, StringComparison.OrdinalIgnoreCase);
-            }).ToList();
-
+            var nextModItems = new Dictionary<string, MyLocalCompItem>();
             var slice = System.Diagnostics.Stopwatch.StartNew();
             var batchCount = 0;
             foreach (var ModEntity in itemsToShow)
             {
-                modItems[ModEntity.RawPath] = BuildLocalCompItem(ModEntity);
+                nextModItems[ModEntity.RawPath] = BuildLocalCompItem(ModEntity);
                 if (++batchCount < 8 && slice.ElapsedMilliseconds < 8) continue;
                 // 让出输入与渲染时间，避免大量控件初始化把加载动画一并卡住。
                 await Dispatcher.Yield(DispatcherPriority.Background);
@@ -585,11 +594,15 @@ public partial class PageInstanceCompResource : IRefreshable
                 batchCount = 0;
                 slice.Restart();
             }
-            // 显示结果
-            Filter = FilterType.All;
-            SearchBox.Text = ""; // 这会触发结果刷新，所以需要在 ModItems 更新之后，详见 #3124 的视频
-            RefreshUI();
-            SetSortMethod(SortMethod.CompName);
+            // 全部构建完成后原子替换，避免中途 modItems 为空导致顶部显示“全部 (0)”。
+            modItems = nextModItems;
+            _panListOrderDirty = true;
+            currentSortMethod = SortMethod.CompName;
+            BtnSort.Text = Lang.Text("Instance.Resource.Sort.Text", GetSortName(SortMethod.CompName));
+            if (Filter != FilterType.All)
+                Filter = FilterType.All;
+            SearchBox.Text = "";
+            RefreshUI(forceRebuildOrder: true);
             await Dispatcher.Yield(DispatcherPriority.Background);
         }
         catch (Exception ex)
@@ -602,7 +615,11 @@ public partial class PageInstanceCompResource : IRefreshable
         }
         finally
         {
-            if (generation == _listUiGeneration) SetListPreparing(false);
+            if (generation == _listUiGeneration)
+            {
+                IsPreparingListUi = false;
+                SetListPreparing(false);
+            }
         }
     }
 
@@ -620,7 +637,11 @@ public partial class PageInstanceCompResource : IRefreshable
             };
             newItem.CurrentSwipe = currentSwipSelect;
             newItem.Tags = entry.Tags;
-            entry.OnCompUpdate += _ => newItem.Refresh();
+            entry.OnCompUpdate += _ =>
+            {
+                _panListOrderDirty = true;
+                newItem.Refresh();
+            };
             // AddHandler Entry.OnCompUpdate, Sub() RunInUi(Sub() DoSort())
             newItem.Refresh();
             ModAnimation.AniControlEnabled -= 1;
@@ -712,80 +733,105 @@ public partial class PageInstanceCompResource : IRefreshable
         }
     }
 
+    private int _barsVersion;
+    private bool _panListOrderDirty = true;
+    private List<MyLocalCompItem> _currentShowingItems = [];
+
+    private void SortEntries(List<ModLocalComp.LocalCompFile> entries)
+    {
+        if (entries.Count < 2) return;
+        var method = GetSortMethod(currentSortMethod);
+        if (currentSortMethod == SortMethod.TagNums)
+        {
+            var invalid = entries.Where(e => e.Comp is null && !e.IsFolder).ToList();
+            if (invalid.Count > 0)
+            {
+                var valid = entries.Where(e => e.Comp is not null || e.IsFolder).ToList();
+                valid.Sort((a, b) => method(a, b));
+                entries.Clear();
+                entries.AddRange(valid);
+                entries.AddRange(invalid);
+                return;
+            }
+        }
+        entries.Sort((a, b) => method(a, b));
+    }
+
     /// <summary>
     ///     刷新整个 UI。
     /// </summary>
-    public void RefreshUI()
+    public void RefreshUI(bool forceRebuildOrder = false)
     {
         if (PanList is null)
             return;
-        var showingMods = (IsSearching ? searchResult : modItems.Values.Select(i => i.Entry))
+        var allEntries = modItems.Values.Select(i => i.Entry).ToList();
+        var showingMods = (IsSearching ? (searchResult ?? []) : allEntries)
             .Where(m => CanPassFilter(m)).ToList();
-
-        // 对显示的资源进行排序，确保文件夹置顶
-        if (showingMods.Any())
-        {
-            var sortMethod = GetSortMethod(currentSortMethod);
-            showingMods.Sort((a, b) => sortMethod(a, b));
-        }
-
-        // 重新列出列表
-        ModAnimation.AniControlEnabled += 1;
-        if (showingMods.Any())
-        {
-            PanList.Visibility = Visibility.Visible;
-            var entries = showingMods.Where(m => modItems.ContainsKey(m.RawPath)).ToList();
-            var items = entries.Select(m => modItems[m.RawPath]).ToList();
-            // 子项未变化时跳过重建，仅刷新文字与选中态
-            var unchanged = PanList.Children.Count == items.Count;
-            if (unchanged)
-                for (var i = 0; i < items.Count; i++)
-                    if (!ReferenceEquals(PanList.Children[i], items[i]))
-                    {
-                        unchanged = false;
-                        break;
-                    }
-
-            if (unchanged)
-            {
-                for (var i = 0; i < items.Count; i++)
-                {
-                    var item = items[i];
-                    ModStyle.MinecraftFormatter.SetColorfulTextLab(item.LabTitle.Text, item.LabTitle,
-                        ThemeService.IsDarkMode);
-                    ModStyle.MinecraftFormatter.SetColorfulTextLab(item.LabInfo.Text, item.LabInfo,
-                        ThemeService.IsDarkMode);
-                    item.Checked = selectedMods.Contains(entries[i].RawPath); // 更新选中状态
-                }
-            }
-            else
-            {
-                PanList.Children.Clear();
-                foreach (var TargetMod in showingMods)
-                {
-                    if (!modItems.ContainsKey(TargetMod.RawPath))
-                        continue;
-                    var item = modItems[TargetMod.RawPath];
-
-                    // 确保元素没有父容器，避免重复添加异常
-                    if (item.Parent is not null) ((Panel)item.Parent).Children.Remove(item);
-
-                    ModStyle.MinecraftFormatter.SetColorfulTextLab(item.LabTitle.Text, item.LabTitle,
-                        ThemeService.IsDarkMode);
-                    ModStyle.MinecraftFormatter.SetColorfulTextLab(item.LabInfo.Text, item.LabInfo,
-                        ThemeService.IsDarkMode);
-                    item.Checked = selectedMods.Contains(TargetMod.RawPath); // 更新选中状态
-                    PanList.Children.Add(item);
-                }
-            }
-        }
-        else
-        {
-            PanList.Visibility = Visibility.Collapsed;
-        }
-
-        ModAnimation.AniControlEnabled -= 1;
         var showingPaths = new HashSet<string>(showingMods.Select(s => s.RawPath ?? ""));
+        var isDarkMode = ThemeService.IsDarkMode;
+
+        // 保持 PanList 中控件稳定有序，切换筛选时仅改 Visibility，避免反复拆装触发高度动画锁死或空白。
+        ModAnimation.AniControlEnabled += 1;
+        try
+        {
+            if (forceRebuildOrder || _panListOrderDirty || PanList.Children.Count != allEntries.Count)
+            {
+                SortEntries(allEntries);
+                var orderedItems = allEntries.Where(e => modItems.ContainsKey(e.RawPath)).Select(e => modItems[e.RawPath]).ToList();
+                var sameOrder = PanList.Children.Count == orderedItems.Count;
+                if (sameOrder)
+                {
+                    for (var i = 0; i < orderedItems.Count; i++)
+                    {
+                        if (!ReferenceEquals(PanList.Children[i], orderedItems[i]))
+                        {
+                            sameOrder = false;
+                            break;
+                        }
+                    }
+                }
+                if (!sameOrder)
+                {
+                    PanList.Children.Clear();
+                    foreach (var item in orderedItems)
+                    {
+                        if (item.Parent is not null) ((Panel)item.Parent).Children.Remove(item);
+                        PanList.Children.Add(item);
+                    }
+                }
+                _panListOrderDirty = false;
+            }
+
+            var visibleItems = new List<MyLocalCompItem>(showingMods.Count);
+            foreach (var child in PanList.Children)
+            {
+                if (child is not MyLocalCompItem item) continue;
+                var rawPath = item.Entry?.RawPath ?? "";
+                var visible = showingPaths.Contains(rawPath);
+                var targetVis = visible ? Visibility.Visible : Visibility.Collapsed;
+                if (item.Visibility != targetVis)
+                    item.Visibility = targetVis;
+                if (visible)
+                {
+                    visibleItems.Add(item);
+                    ModStyle.MinecraftFormatter.SetColorfulTextLab(item.RawTitleText, item.LabTitle, isDarkMode);
+                    ModStyle.MinecraftFormatter.SetColorfulTextLab(item.RawDescriptionText, item.LabInfo, isDarkMode);
+                    item.Checked = selectedMods.Contains(rawPath);
+                }
+                else if (item.Checked)
+                {
+                    item.Checked = false;
+                }
+            }
+
+            _currentShowingItems = visibleItems;
+            PanList.Visibility = visibleItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            PanListBack?.TriggerForceResize();
+        }
+        finally
+        {
+            ModAnimation.AniControlEnabled -= 1;
+        }
         selectedMods = new HashSet<string>(selectedMods.Where(m => showingPaths.Contains(m ?? "")));
         RefreshBars();
     }
@@ -795,186 +841,179 @@ public partial class PageInstanceCompResource : IRefreshable
     /// </summary>
     public void RefreshBars()
     {
-        Dispatcher.BeginInvoke(new Func<Task>(async () =>
+        var version = ++_barsVersion;
+        Dispatcher.BeginInvoke(() =>
         {
-            // -----------------
-            // 顶部栏
-            // -----------------
-
-            // 计数
-            var anyCount = 0;
-            var enabledCount = 0;
-            var disabledCount = 0;
-            var updateCount = 0;
-            var unavalialeCount = 0;
-            var itemSource = (IsSearching ? searchResult : modItems.Values.Select(i => i.Entry)).ToArray();
-            await Task.Run(() =>
+            if (version != _barsVersion) return;
+            try
             {
+                // -----------------
+                // 顶部栏
+                // -----------------
+                var itemSource = IsSearching
+                    ? (searchResult ?? []).ToArray()
+                    : modItems.Values.Select(i => i.Entry).ToArray();
+                var anyCount = 0;
+                var enabledCount = 0;
+                var disabledCount = 0;
+                var updateCount = 0;
+                var unavailableCount = 0;
+                var idCounts = new Dictionary<string, int>(StringComparer.Ordinal);
                 foreach (var item in itemSource)
                 {
                     anyCount += 1;
                     if (item.CanUpdate) updateCount += 1;
-                    if (item.State == ModLocalComp.LocalCompFile.LocalFileStatus.Fine) enabledCount += 1;
-                    if (item.State == ModLocalComp.LocalCompFile.LocalFileStatus.Disabled) disabledCount += 1;
-                    if (item.State == ModLocalComp.LocalCompFile.LocalFileStatus.Unavailable) unavalialeCount += 1;
+                    var state = item.State;
+                    if (state == ModLocalComp.LocalCompFile.LocalFileStatus.Fine) enabledCount += 1;
+                    else if (state == ModLocalComp.LocalCompFile.LocalFileStatus.Disabled) disabledCount += 1;
+                    else if (state == ModLocalComp.LocalCompFile.LocalFileStatus.Unavailable) unavailableCount += 1;
+                    if (item.Comp is not null && !string.IsNullOrEmpty(item.Comp.Id))
+                    {
+                        idCounts.TryGetValue(item.Comp.Id, out var c);
+                        idCounts[item.Comp.Id] = c + 1;
+                    }
                 }
-            });
-            // 显示
-            BtnFilterAll.Text = IsSearching ? Lang.Text("Instance.Resource.Filter.SearchResult") : Lang.Text("Instance.Resource.Filter.AllWithCount", anyCount);
-            BtnFilterCanUpdate.Text = Lang.Text("Instance.Resource.Filter.UpdatableWithCount", updateCount);
-            BtnFilterCanUpdate.Visibility = Filter == FilterType.CanUpdate || updateCount > 0
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-            BtnFilterEnabled.Text = Lang.Text("Instance.Resource.Filter.EnabledWithCount", enabledCount);
-            BtnFilterEnabled.Visibility = Filter == FilterType.Enabled || (enabledCount > 0 && enabledCount < anyCount)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-            BtnFilterDisabled.Text = Lang.Text("Instance.Resource.Filter.DisabledWithCount", disabledCount);
-            BtnFilterDisabled.Visibility = Filter == FilterType.Disabled || disabledCount > 0
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-            BtnFilterError.Text = Lang.Text("Instance.Resource.Filter.ErrorWithCount", unavalialeCount);
-            BtnFilterError.Visibility = Filter == FilterType.Unavailable || unavalialeCount > 0
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-            // 查找重复项目
-            var duplicateItems = await Task.Run(() => itemSource.GroupBy(m =>
-            {
-                if (m.Comp is null) return ":Nothing:";
+                var duplicateCount = 0;
+                foreach (var count in idCounts.Values)
+                    if (count > 1) duplicateCount += count;
 
-                return m.Comp.Id;
-            }).Where(g => g.Count() > 1 && g.First().Comp is not null).SelectMany(g => g).ToList());
-            BtnFilterDuplicate.Text = Lang.Text("Instance.Resource.Filter.DuplicateWithCount", duplicateItems.Count);
-            BtnFilterDuplicate.Visibility = Filter == FilterType.Duplicate || duplicateItems.Any()
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+                BtnFilterAll.Text = IsSearching ? Lang.Text("Instance.Resource.Filter.SearchResult") : Lang.Text("Instance.Resource.Filter.AllWithCount", anyCount);
+                BtnFilterCanUpdate.Text = Lang.Text("Instance.Resource.Filter.UpdatableWithCount", updateCount);
+                BtnFilterCanUpdate.Visibility = Filter == FilterType.CanUpdate || updateCount > 0
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+                BtnFilterEnabled.Text = Lang.Text("Instance.Resource.Filter.EnabledWithCount", enabledCount);
+                BtnFilterEnabled.Visibility = Filter == FilterType.Enabled || (enabledCount > 0 && enabledCount < anyCount)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+                BtnFilterDisabled.Text = Lang.Text("Instance.Resource.Filter.DisabledWithCount", disabledCount);
+                BtnFilterDisabled.Visibility = Filter == FilterType.Disabled || disabledCount > 0
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+                BtnFilterError.Text = Lang.Text("Instance.Resource.Filter.ErrorWithCount", unavailableCount);
+                BtnFilterError.Visibility = Filter == FilterType.Unavailable || unavailableCount > 0
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+                BtnFilterDuplicate.Text = Lang.Text("Instance.Resource.Filter.DuplicateWithCount", duplicateCount);
+                BtnFilterDuplicate.Visibility = Filter == FilterType.Duplicate || duplicateCount > 0
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
 
-            // 返回按钮显示控制（在子文件夹中时显示）
-            if (!string.IsNullOrEmpty(CurrentFolderPath))
-                BtnManageBack.Visibility = Visibility.Visible;
-            else
-                BtnManageBack.Visibility = Visibility.Collapsed;
+                BtnManageBack.Visibility = !string.IsNullOrEmpty(CurrentFolderPath)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
 
-            // -----------------
-            // 底部栏
-            // -----------------
-
-            // 计数
-            var newCount = selectedMods.Count;
-            var selected = newCount > 0;
-            if (selected)
-                LabSelect.Text = Lang.Text("Instance.Resource.SelectedCount", newCount); // 取消所有选择时不更新数字
-            // 按钮可用性
-            if (selected)
-            {
-                var hasUpdate = false;
-                var hasEnabled = false;
-                var hasDisabled = false;
-                var canFavoriteAndShare = true; // 是否可以收藏和分享
-
-
-                // 检查是否所有选中的资源都有有效的项目信息（即已完成联网更新）
-                await Task.Run(() =>
-                {
-                    foreach (var ModEntity in ModLocalComp.compResourceListLoader.output)
-                        if (selectedMods.Contains(ModEntity.RawPath))
-                        {
-                            if (ModEntity.CanUpdate) hasUpdate = true;
-                            if (ModEntity.State == ModLocalComp.LocalCompFile.LocalFileStatus.Fine)
-                                hasEnabled = true;
-                            else if (ModEntity.State == ModLocalComp.LocalCompFile.LocalFileStatus.Disabled)
-                                hasDisabled = true;
-                            if (ModEntity.Comp is null || string.IsNullOrEmpty(ModEntity.Comp.Id))
-                                canFavoriteAndShare = false;
-                        }
-                });
-
-                BtnSelectDisable.IsEnabled = hasEnabled;
-                BtnSelectEnable.IsEnabled = hasDisabled;
-                BtnSelectUpdate.IsEnabled = hasUpdate;
-
-                // 针对投影原理图隐藏分享 更新 收藏按钮
-                if (currentCompType == ModComp.CompType.Schematic)
-                {
-                    BtnSelectUpdate.Visibility = Visibility.Collapsed;
-                    BtnSelectFavorites.Visibility = Visibility.Collapsed;
-                    BtnSelectShare.Visibility = Visibility.Collapsed;
-                }
-                else
-                {
-                    BtnSelectUpdate.Visibility = Visibility.Visible;
-                    BtnSelectFavorites.Visibility = Visibility.Visible;
-                    BtnSelectShare.Visibility = Visibility.Visible;
-
-                    // 根据是否已加载项目信息来启用/禁用收藏和分享按钮
-                    BtnSelectFavorites.IsEnabled = canFavoriteAndShare;
-                    BtnSelectShare.IsEnabled = canFavoriteAndShare;
-                }
-            }
-
-            // 更新显示状态
-            if (ModAnimation.AniControlEnabled == 0)
-            {
-                PanListBack.Margin = new Thickness(0d, 0d, 0d, selected ? 95 : 15);
+                // -----------------
+                // 底部栏
+                // -----------------
+                var newCount = selectedMods.Count;
+                var selected = newCount > 0;
+                if (selected)
+                    LabSelect.Text = Lang.Text("Instance.Resource.SelectedCount", newCount);
                 if (selected)
                 {
-                    // 仅在数量增加时播放出现/跳跃动画
-                    if (bottomBarShownCount >= newCount)
+                    var hasUpdate = false;
+                    var hasEnabled = false;
+                    var hasDisabled = false;
+                    var canFavoriteAndShare = true;
+                    var snapshot = ModLocalComp.compResourceListLoader.output?.ToArray() ?? [];
+                    foreach (var ModEntity in snapshot)
                     {
-                        bottomBarShownCount = newCount;
-                        return;
+                        if (!selectedMods.Contains(ModEntity.RawPath)) continue;
+                        if (ModEntity.CanUpdate) hasUpdate = true;
+                        var state = ModEntity.State;
+                        if (state == ModLocalComp.LocalCompFile.LocalFileStatus.Fine)
+                            hasEnabled = true;
+                        else if (state == ModLocalComp.LocalCompFile.LocalFileStatus.Disabled)
+                            hasDisabled = true;
+                        if (ModEntity.Comp is null || string.IsNullOrEmpty(ModEntity.Comp.Id))
+                            canFavoriteAndShare = false;
                     }
 
+                    BtnSelectDisable.IsEnabled = hasEnabled;
+                    BtnSelectEnable.IsEnabled = hasDisabled;
+                    BtnSelectUpdate.IsEnabled = hasUpdate;
+
+                    if (currentCompType == ModComp.CompType.Schematic)
+                    {
+                        BtnSelectUpdate.Visibility = Visibility.Collapsed;
+                        BtnSelectFavorites.Visibility = Visibility.Collapsed;
+                        BtnSelectShare.Visibility = Visibility.Collapsed;
+                    }
+                    else
+                    {
+                        BtnSelectUpdate.Visibility = Visibility.Visible;
+                        BtnSelectFavorites.Visibility = Visibility.Visible;
+                        BtnSelectShare.Visibility = Visibility.Visible;
+                        BtnSelectFavorites.IsEnabled = canFavoriteAndShare;
+                        BtnSelectShare.IsEnabled = canFavoriteAndShare;
+                    }
+                }
+
+                // 更新显示状态
+                if (ModAnimation.AniControlEnabled == 0)
+                {
+                    PanListBack.Margin = new Thickness(0d, 0d, 0d, selected ? 95 : 15);
+                    if (selected)
+                    {
+                        if (bottomBarShownCount >= newCount)
+                        {
+                            bottomBarShownCount = newCount;
+                            return;
+                        }
+
+                        bottomBarShownCount = newCount;
+                        CardSelect.Visibility = Visibility.Visible;
+                        ModAnimation.AniStart(
+                            new[]
+                            {
+                                ModAnimation.AaOpacity(CardSelect, 1d - CardSelect.Opacity, 60),
+                                ModAnimation.AaTranslateY(CardSelect, -27 - TransSelect.Y, 120,
+                                    ease: new ModAnimation.AniEaseOutFluent(ModAnimation.AniEasePower.Weak)),
+                                ModAnimation.AaTranslateY(CardSelect, 3d, 150, 120,
+                                    new ModAnimation.AniEaseInoutFluent(ModAnimation.AniEasePower.Weak)),
+                                ModAnimation.AaTranslateY(CardSelect, -1, 90, 270,
+                                    new ModAnimation.AniEaseInoutFluent(ModAnimation.AniEasePower.Weak))
+                            }, "Mod Sidebar");
+                    }
+                    else
+                    {
+                        if (bottomBarShownCount == 0)
+                            return;
+                        bottomBarShownCount = 0;
+                        ModAnimation.AniStart(
+                            new[]
+                            {
+                                ModAnimation.AaOpacity(CardSelect, -CardSelect.Opacity, 90),
+                                ModAnimation.AaTranslateY(CardSelect, -10 - TransSelect.Y, 90,
+                                    ease: new ModAnimation.AniEaseInFluent(ModAnimation.AniEasePower.Weak)),
+                                ModAnimation.AaCode(() => CardSelect.Visibility = Visibility.Collapsed, after: true)
+                            }, "Mod Sidebar");
+                    }
+                }
+                else
+                {
+                    ModAnimation.AniStop("Mod Sidebar");
                     bottomBarShownCount = newCount;
-                    // 出现/跳跃动画
-                    CardSelect.Visibility = Visibility.Visible;
-                    ModAnimation.AniStart(
-                        new[]
-                        {
-                            ModAnimation.AaOpacity(CardSelect, 1d - CardSelect.Opacity, 60),
-                            ModAnimation.AaTranslateY(CardSelect, -27 - TransSelect.Y, 120,
-                                ease: new ModAnimation.AniEaseOutFluent(ModAnimation.AniEasePower.Weak)),
-                            ModAnimation.AaTranslateY(CardSelect, 3d, 150, 120,
-                                new ModAnimation.AniEaseInoutFluent(ModAnimation.AniEasePower.Weak)),
-                            ModAnimation.AaTranslateY(CardSelect, -1, 90, 270,
-                                new ModAnimation.AniEaseInoutFluent(ModAnimation.AniEasePower.Weak))
-                        }, "Mod Sidebar");
-                }
-                else
-                {
-                    // 不重复播放隐藏动画
-                    if (bottomBarShownCount == 0)
-                        return;
-                    bottomBarShownCount = 0;
-                    // 隐藏动画
-                    ModAnimation.AniStart(
-                        new[]
-                        {
-                            ModAnimation.AaOpacity(CardSelect, -CardSelect.Opacity, 90),
-                            ModAnimation.AaTranslateY(CardSelect, -10 - TransSelect.Y, 90,
-                                ease: new ModAnimation.AniEaseInFluent(ModAnimation.AniEasePower.Weak)),
-                            ModAnimation.AaCode(() => CardSelect.Visibility = Visibility.Collapsed, after: true)
-                        }, "Mod Sidebar");
+                    if (selected)
+                    {
+                        CardSelect.Visibility = Visibility.Visible;
+                        CardSelect.Opacity = 1d;
+                        TransSelect.Y = -25;
+                    }
+                    else
+                    {
+                        CardSelect.Visibility = Visibility.Collapsed;
+                        CardSelect.Opacity = 0d;
+                        TransSelect.Y = -10;
+                    }
                 }
             }
-            else
+            catch (Exception ex)
             {
-                ModAnimation.AniStop("Mod Sidebar");
-                bottomBarShownCount = newCount;
-                if (selected)
-                {
-                    CardSelect.Visibility = Visibility.Visible;
-                    CardSelect.Opacity = 1d;
-                    TransSelect.Y = -25;
-                }
-                else
-                {
-                    CardSelect.Visibility = Visibility.Collapsed;
-                    CardSelect.Opacity = 0d;
-                    TransSelect.Y = -10;
-                }
+                ModBase.Log(ex, "刷新资源栏状态失败", ModBase.LogLevel.Debug);
             }
-        }));
+        });
     }
 
     private int bottomBarShownCount;
@@ -1031,7 +1070,7 @@ public partial class PageInstanceCompResource : IRefreshable
     /// </summary>
     private void BtnManageSelectAll_Click(object sender, MouseButtonEventArgs e)
     {
-        ChangeAllSelected(selectedMods.Count < PanList.Children.Count);
+        ChangeAllSelected(selectedMods.Count < _currentShowingItems.Count);
     }
 
     /// <summary>
@@ -1552,10 +1591,11 @@ public partial class PageInstanceCompResource : IRefreshable
     {
         ModAnimation.AniControlEnabled += 1;
         selectedMods.Clear();
+        var showingSet = new HashSet<MyLocalCompItem>(_currentShowingItems);
         foreach (var Item in modItems.Values)
         {
-            // #4992，Mod 从过滤器看可能不应在列表中，但因为刚切换状态所以依然保留在列表中，所以应该从列表 UI 判断，而非从过滤器判断
-            var shouldSelected = value && PanList.Children.Contains(Item);
+            // #4992，Mod 从过滤器看可能不应在列表中，但因为刚切换状态所以依然保留在列表中，所以应该从当前显示列表判断，而非从过滤器判断
+            var shouldSelected = value && showingSet.Contains(Item);
             Item.Checked = shouldSelected;
             if (shouldSelected)
                 selectedMods.Add(Item.Entry.RawPath);
@@ -1637,6 +1677,7 @@ public partial class PageInstanceCompResource : IRefreshable
                 }
             }
 
+            PanBack?.ScrollToHome();
             RefreshUI();
         }
     } = FilterType.All;
@@ -1698,9 +1739,9 @@ public partial class PageInstanceCompResource : IRefreshable
     // 点击筛选项触发的改变
     private void ChangeFilter(MyRadioButton sender, bool raiseByMouse)
     {
-        Filter = (FilterType)Convert.ToInt32(sender.Tag);
-        RefreshUI();
-        DoSort();
+        var next = (FilterType)Convert.ToInt32(sender.Tag);
+        if (Filter == next) return;
+        Filter = next;
     }
 
     #endregion
@@ -1713,8 +1754,7 @@ public partial class PageInstanceCompResource : IRefreshable
     {
         currentSortMethod = target;
         BtnSort.Text = Lang.Text("Instance.Resource.Sort.Text", GetSortName(target));
-        // RefreshUI()
-        DoSort();
+        RefreshUI(forceRebuildOrder: true);
     }
 
     private enum SortMethod
@@ -1776,45 +1816,9 @@ public partial class PageInstanceCompResource : IRefreshable
         body.IsOpen = true;
     }
 
-    private readonly object sortLock = new();
-
     private void DoSort()
     {
-        lock (sortLock)
-        {
-            try
-            {
-                if (PanList is null || PanList.Children.Count < 2)
-                    return;
-
-                // 将子元素转换为可排序的列表
-                var items = PanList.Children.OfType<MyLocalCompItem>().ToList();
-                var method = GetSortMethod(currentSortMethod);
-
-                // 分离有效和无效项（保持原始相对顺序）
-                var invalid = items.Where(i =>
-                    i.Entry is null || (currentSortMethod == SortMethod.TagNums && i.Entry.Comp is null &&
-                                        !i.Entry.IsFolder)).ToList();
-                var valid = items.Except(invalid).ToList();
-                // 仅对有效项进行排序
-                valid.Sort((x, y) => method(x.Entry, y.Entry));
-                // 合并保持无效项的原始顺序
-                items = valid.Concat(invalid).ToList();
-
-                // 批量更新UI元素
-                PanList.Children.Clear();
-                items.ForEach(i => PanList.Children.Add(i));
-            }
-
-            catch (Exception ex)
-            {
-                ModBase.Log(
-                    ex,
-                    "执行排序时出错",
-                    ModBase.LogLevel.Hint,
-                    userSummary: Lang.Text("Instance.Resource.Error.OperationFailed"));
-            }
-        }
+        RefreshUI(forceRebuildOrder: true);
     }
 
     private Func<ModLocalComp.LocalCompFile, ModLocalComp.LocalCompFile, int> GetSortMethod(SortMethod method)
@@ -2173,10 +2177,13 @@ public partial class PageInstanceCompResource : IRefreshable
             {
                 var newItem = BuildLocalCompItem(newModEntity);
                 modItems[modEntity.RawPath] = newItem;
+                var indexOfShowing = _currentShowingItems.FindIndex(i => ReferenceEquals(i.Entry, modEntity));
+                if (indexOfShowing >= 0) _currentShowingItems[indexOfShowing] = newItem;
                 var indexOfUi = PanList.Children.IndexOf(PanList.Children.OfType<MyLocalCompItem>()
                     .FirstOrDefault(i => ReferenceEquals(i.Entry, modEntity)));
                 if (indexOfUi == -1)
-                    continue; // 因为未知原因 Mod 的状态已经切换完了
+                    continue;
+                newItem.Visibility = Visibility.Visible;
                 PanList.Children.RemoveAt(indexOfUi);
                 PanList.Children.Insert(indexOfUi, newItem);
             }
@@ -2494,6 +2501,8 @@ public partial class PageInstanceCompResource : IRefreshable
                 ModLocalComp.compResourceListLoader.output.Remove(ModEntity);
                 searchResult?.Remove(ModEntity);
                 modItems.Remove(ModEntity.RawPath);
+                _currentShowingItems.RemoveAll(i => i.Entry.Equals(ModEntity));
+                _panListOrderDirty = true;
                 var indexOfUi = PanList.Children.IndexOf(PanList.Children.OfType<MyLocalCompItem>()
                     .FirstOrDefault(i => i.Entry.Equals(ModEntity)));
                 if (indexOfUi >= 0)
@@ -2506,9 +2515,13 @@ public partial class PageInstanceCompResource : IRefreshable
                 HintService.Hint(Lang.Text("Instance.Resource.Delete.Failed"), HintType.Error);
                 ReloadCompFileList(true);
             }
-            else if (PanList.Children.Count == 0)
+            else if (modItems.Count == 0)
             {
                 ReloadCompFileList(true); // 删除了全部项目
+            }
+            else if (_currentShowingItems.Count == 0)
+            {
+                RefreshUI();
             }
             else
             {
@@ -3085,28 +3098,32 @@ public partial class PageInstanceCompResource : IRefreshable
     public void SearchRun(object sender, EventArgs e)
     {
         var curToken = new CancellationTokenSource();
+        var token = curToken.Token;
         var oldToken = Interlocked.Exchange(ref _cancelToken, curToken);
         oldToken?.Cancel();
         oldToken?.Dispose();
 
-        // this exception is ignored
+        if (!IsSearching)
+        {
+            var hadSearch = searchResult is not null;
+            searchResult = null;
+            if (hadSearch) RefreshUI();
+            return;
+        }
+
+        var searchText = SearchBox.Text;
+        var snapshot = modItems.Values.Select(i => i.Entry).ToArray();
         Dispatcher.BeginInvoke(new Func<Task>(async () =>
         {
             try
             {
-                var token = curToken.Token;
                 await Task.Delay(350, token);
                 if (token.IsCancellationRequested) return;
-                if (IsSearching)
-                {
-                    var searchText = SearchBox.Text;
-                    searchResult = await Task.Run(() => GetSearchResult(searchText), token);
-                }
-
+                searchResult = await Task.Run(() => GetSearchResult(searchText, snapshot), token);
                 if (token.IsCancellationRequested) return;
                 RefreshUI();
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException)
             {
             }
             catch (Exception ex)
@@ -3116,11 +3133,11 @@ public partial class PageInstanceCompResource : IRefreshable
         }));
     }
 
-    private List<ModLocalComp.LocalCompFile> GetSearchResult(string query)
+    private List<ModLocalComp.LocalCompFile> GetSearchResult(string query, ModLocalComp.LocalCompFile[] entries)
     {
-        // 构造请求
-        var queryList = new List<ModBase.SearchEntry<ModLocalComp.LocalCompFile>>();
-        foreach (var Entry in ModLocalComp.compResourceListLoader.output.AsReadOnly())
+        // 构造请求（使用 UI 线程传入的快照，避免后台遍历并发修改 List 崩溃）
+        var queryList = new List<ModBase.SearchEntry<ModLocalComp.LocalCompFile>>(entries.Length);
+        foreach (var Entry in entries)
         {
             var searchSource = new List<ModBase.SearchSource>();
             searchSource.Add(new ModBase.SearchSource(Entry.Name, 1d));

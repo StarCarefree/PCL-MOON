@@ -1,4 +1,6 @@
-﻿using System.Text;
+﻿using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -163,6 +165,23 @@ internal static class ModStyle
             return text;
         }
 
+        private static readonly ConcurrentDictionary<string, SolidColorBrush> _BrushCache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConditionalWeakTable<TextBlock, ColorfulState> _LastApplied = new();
+
+        private sealed class ColorfulState(string text, bool isDarkMode)
+        {
+            public readonly string Text = text;
+            public readonly bool IsDarkMode = isDarkMode;
+        }
+
+        private static SolidColorBrush _GetCachedBrush(string color) =>
+            _BrushCache.GetOrAdd(color, static hex =>
+            {
+                var brush = new SolidColorBrush(new ModBase.MyColor(hex));
+                brush.Freeze();
+                return brush;
+            });
+
         /// <summary>
         ///     Minecraft 文本格式化代码，用于显示不同颜色的文本
         /// </summary>
@@ -176,25 +195,66 @@ internal static class ModStyle
                 return;
             }
 
+            text ??= "";
+
+            // 纯文本直接复用 TextBlock.Text，避免为每个列表项创建 TimerRun 与 DispatcherTimer。
+            if (!text.Contains('§'))
+            {
+                _LastApplied.Remove(lab);
+                if (lab.Inlines.Count == 0 && text.Length == 0) return;
+                if (lab.Inlines.Count == 1
+                    && lab.Inlines.FirstInline is Run existingRun
+                    && existingRun is not TimerRun
+                    && existingRun.ReadLocalValue(TextElement.ForegroundProperty) == DependencyProperty.UnsetValue
+                    && string.Equals(existingRun.Text, text, StringComparison.Ordinal))
+                    return;
+                lab.Inlines.Clear();
+                if (text.Length > 0) lab.Text = text;
+                return;
+            }
+
+            if (_LastApplied.TryGetValue(lab, out var last)
+                && last.IsDarkMode == isDarkMode
+                && string.Equals(last.Text, text, StringComparison.Ordinal)
+                && lab.Inlines.Count > 0)
+                return;
+
             lab.Inlines.Clear();
 
             var hasItalicProperty = false; // 斜体
             var hasDeleteLineProperty = false; // 删除线
-            var hasStrickThroughProperty = false; // 下划线
-            var hasBlodProperty = false; // 粗体
+            var hasUnderlineProperty = false; // 下划线
+            var hasBoldProperty = false; // 粗体
             var isRandomText = false; // 随机文本模式
 
             var color = isDarkMode ? "#FFFFFF" : "#888888";
             var isColorCode = false;
-            var curRun = new TimerRun();
-            lab.Inlines.Add(curRun);
-
-            // 用于存储需要随机化的文本段
+            var segment = new StringBuilder();
             var randomTextRuns = new List<TimerRun>();
+
+            void FlushSegment()
+            {
+                if (segment.Length == 0) return;
+                Run run = isRandomText ? new TimerRun { AutoStart = true } : new Run();
+                run.Text = segment.ToString();
+                segment.Clear();
+                run.Foreground = _GetCachedBrush(color);
+                if (hasBoldProperty) run.FontWeight = FontWeights.Bold;
+                if (hasItalicProperty) run.FontStyle = FontStyles.Italic;
+                if (hasDeleteLineProperty || hasUnderlineProperty)
+                {
+                    var decorations = new TextDecorationCollection();
+                    if (hasDeleteLineProperty) decorations.Add(TextDecorations.Strikethrough);
+                    if (hasUnderlineProperty) decorations.Add(TextDecorations.Underline);
+                    run.TextDecorations = decorations;
+                }
+                if (run is TimerRun timerRun) randomTextRuns.Add(timerRun);
+                lab.Inlines.Add(run);
+            }
 
             foreach (var c in text)
             {
-                if (c.ToString() == "§") // 下一字符是格式化代码
+                if (c == '§') // 下一字符是格式化代码
                 {
                     isColorCode = true;
                     continue;
@@ -202,88 +262,55 @@ internal static class ModStyle
 
                 if (isColorCode)
                 {
+                    FlushSegment();
                     var prevColor = color;
                     if (!MotdRenderer.TryGetColorFromCode(c.ToString(), isDarkMode, out color))
                     {
                         color = prevColor; // out 会将 color 置为 null，统一恢复为之前的颜色
                         switch (c)
                         {
-                            // 格式化代码
                             case 'k':
                             case 'K': // 随机字符
-                            {
                                 isRandomText = true;
-                                // 开始新的Run用于随机文本
-                                if (!string.IsNullOrEmpty(curRun.Text))
-                                {
-                                    curRun = new TimerRun();
-                                    lab.Inlines.Add(curRun);
-                                }
-
-                                curRun.AutoStart = true;
-                                randomTextRuns.Add(curRun);
                                 break;
-                            }
                             case 'l': // 粗体
-                            {
-                                hasBlodProperty = true;
+                                hasBoldProperty = true;
                                 break;
-                            }
                             case 'o': // 斜体
-                            {
                                 hasItalicProperty = true;
                                 break;
-                            }
                             case 'n': // 下划线
-                            {
-                                hasStrickThroughProperty = true;
+                                hasUnderlineProperty = true;
                                 break;
-                            }
                             case 'm': // 删除线
-                            {
                                 hasDeleteLineProperty = true;
                                 break;
-                            }
                             case 'r': // 重置
-                            {
                                 color = isDarkMode ? "#FFFFFF" : "#888888";
-                                hasBlodProperty = false;
+                                hasBoldProperty = false;
                                 hasItalicProperty = false;
-                                hasStrickThroughProperty = false;
+                                hasUnderlineProperty = false;
                                 hasDeleteLineProperty = false;
                                 isRandomText = false;
                                 break;
-                            }
                         }
                     }
 
-                    if (!string.IsNullOrEmpty(curRun.Text) && c.ToString() != "k" && c.ToString() != "K") // 遇到格式代码但是有文本，重开一个Run
-                    {
-                        curRun = new TimerRun();
-                        lab.Inlines.Add(curRun);
-                    }
-
-                    curRun.Foreground = new SolidColorBrush(new ModBase.MyColor(color));
-                    curRun.FontWeight = hasBlodProperty ? FontWeights.Bold : FontWeights.Normal;
-                    curRun.FontStyle = hasItalicProperty ? FontStyles.Italic : FontStyles.Normal;
-                    curRun.TextDecorations = hasStrickThroughProperty ? TextDecorations.Strikethrough : null;
-                    curRun.TextDecorations = hasDeleteLineProperty ? TextDecorations.Underline : null;
+                    isColorCode = false;
                 }
                 else if (isRandomText)
                 {
-                    // 随机模式下，添加随机字符
-                    curRun.Text += randomChars[random.Next(randomChars.Length)].ToString();
+                    segment.Append(randomChars[random.Next(randomChars.Length)]);
                 }
                 else
                 {
-                    curRun.Text += c.ToString();
+                    segment.Append(c);
                 }
-
-                if (isColorCode)
-                    isColorCode = false;
             }
 
-            // 设置定时器来更新随机文本
+            FlushSegment();
+            _LastApplied.AddOrUpdate(lab, new ColorfulState(text, isDarkMode));
+
             if (randomTextRuns.Count > 0)
                 foreach (var run in randomTextRuns)
                 {
@@ -292,8 +319,8 @@ internal static class ModStyle
                     {
                         if (!string.IsNullOrEmpty(sender.Text))
                         {
-                            var sb = new StringBuilder();
-                            for (int i = 0, loopTo = sender.Text.Length - 1; i <= loopTo; i++)
+                            var sb = new StringBuilder(sender.Text.Length);
+                            for (var i = 0; i < sender.Text.Length; i++)
                                 sb.Append(randomChars[random.Next(randomChars.Length)]);
                             sender.Text = sb.ToString();
                         }

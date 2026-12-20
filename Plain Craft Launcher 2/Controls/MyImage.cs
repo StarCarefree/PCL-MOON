@@ -36,6 +36,8 @@ public class MyImage : Image
                 try
                 {
                     ImageSource bitmap = value is null ? null : await Task.Run(() => new MyBitmap(value));
+                    if (!string.Equals(field, value, StringComparison.Ordinal))
+                        return;
                     base.Source = bitmap;
                 }
                 catch (Exception ex)
@@ -83,25 +85,44 @@ public class MyImage : Image
         {
             try
             {
+                if (!string.Equals(Source, url, StringComparison.Ordinal))
+                    return;
                 // 下载
                 ActualSource = LoadingSource;
 
                 var resp = await DownloadImageAsync(url);
+                if (!string.Equals(Source, url, StringComparison.Ordinal))
+                    return;
                 if (!string.IsNullOrEmpty(resp))
                 {
                     ActualSource = resp;
                     return;
                 }
 
-                resp = await DownloadImageAsync(FallbackSource);
-                if (!string.IsNullOrEmpty(resp))
+                if (!string.IsNullOrEmpty(FallbackSource))
                 {
-                    ActualSource = resp;
-                    return;
+                    if (FallbackSource.StartsWithF("http"))
+                    {
+                        resp = await DownloadImageAsync(FallbackSource);
+                        if (!string.Equals(Source, url, StringComparison.Ordinal))
+                            return;
+                        if (!string.IsNullOrEmpty(resp))
+                        {
+                            ActualSource = resp;
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        ActualSource = FallbackSource;
+                        return;
+                    }
                 }
             }
             catch (Exception ex)
             {
+                if (!string.Equals(Source, url, StringComparison.Ordinal))
+                    return;
                 // 更换备用地址
                 ModBase.Log(ex, $"Online image get fail（source = {url}, fallback = {FallbackSource}）", ModBase.LogLevel.Developer);
                 tempPath = GetTempPath(url);
@@ -161,7 +182,7 @@ public class MyImage : Image
         }
         catch (Exception ex)
         {
-            if (File.Exists(tempPath)) File.Delete(tempPath);
+            // 下载失败时仅清理临时文件，保留已有的旧缓存供回退展示。
             if (File.Exists(tempDownloadingPath)) File.Delete(tempDownloadingPath);
 
             ModBase.Log(ex, $"Try to get online image fail (url = {url}, dest = {tempPath})");
