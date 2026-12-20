@@ -359,7 +359,7 @@ public static class ModDownload
                 throw new Exception(Lang.Text("Minecraft.Download.Error.VersionListOperationFailed", "Mojang", json));
             // 仅统计 Mojang 官方清单耗时，避免后续第三方 UVMC 请求污染测速
             var deltaTime = TimeUtils.GetTimeTick() - startTime;
-            dlPreferMojang = deltaTime < 4000;
+            dlPreferMojang = deltaTime < 1000;
             ModBase.Log($"[Download] Mojang 官方源加载耗时：{deltaTime}ms，{(dlPreferMojang ? "可优先使用官方源" : "不优先使用官方源")}");
             // 添加 UVMC 项
             var cacheFilePath = ModBase.pathTemp + @"Cache\uvmc-download.json";

@@ -2781,6 +2781,7 @@ public static class ModComp
         ///     下载的文件名。
         /// </summary>
         public readonly string FileName;
+        public readonly long FileSize = -1;
 
         /// <summary>
         ///     该文件来自 CurseForge 还是 Modrinth。
@@ -2894,6 +2895,8 @@ public static class ModComp
                 Status = (CompFileStatus)data["Status"].ToObject<int>();
                 if (data.ContainsKey("FileName"))
                     FileName = data["FileName"].ToString();
+                if (TryReadPositiveInt64(data, "FileSize", out var cachedSize))
+                    FileSize = cachedSize;
                 if (data.ContainsKey("DownloadUrls"))
                     DownloadUrls = data["DownloadUrls"].ToObject<List<string>>();
                 if (data.ContainsKey("ModLoaders"))
@@ -2937,6 +2940,8 @@ public static class ModComp
                     Status = (CompFileStatus)data["releaseType"].ToObject<int>();
                     DownloadCount = (int)data["downloadCount"];
                     FileName = (string)data["fileName"];
+                    if (TryReadPositiveInt64(data, "fileLength", out var fileLength))
+                        FileSize = fileLength;
                     Hash =
                         (string)((JsonArray)data["hashes"]).ToList().FirstOrDefault(s => s["algo"].ToObject<int>() == 1)?[
                             "value"];
@@ -3012,6 +3017,8 @@ public static class ModComp
                     {
                         var file = data["files"].AsArray().FirstOrDefault(f => f?["primary"]?.GetValue<bool>() == true) ?? data["files"][0];
                         FileName = (string)file["filename"];
+                        if (file is JsonObject fileObj && TryReadPositiveInt64(fileObj, "size", out var mrSize))
+                            FileSize = mrSize;
                         DownloadUrls = [file["url"].ToString()];
                         Hash = (string)file["hashes"]["sha1"];
                     }
@@ -3203,9 +3210,11 @@ public static class ModComp
             }
 
             var orderedUrls = ModDownload.DlSourceModDownloadGet(candidateUrls);
+            // 无 Hash 时不把 API 的 fileLength 写入 FileChecker，避免脏大小导致下载误判失败。
+            var checkedSize = !string.IsNullOrEmpty(Hash) && FileSize > 0 ? FileSize : -1;
             return new DownloadFile(HandleModrinthDownloadUrls(orderedUrls, reason, version, modLoader),
                 localAddress + (localAddress.EndsWithF(@"\") ? CompFileNameSanitize(FileName) : ""),
-                new ModBase.FileChecker(hash: Hash), true);
+                new ModBase.FileChecker(actualSize: checkedSize, hash: Hash), true);
         }
 
         /// <summary>
@@ -3262,6 +3271,24 @@ public static class ModComp
         /// <summary>
         ///     将当前实例转为可用于保存缓存的 Json。
         /// </summary>
+        private static bool TryReadPositiveInt64(JsonObject obj, string key, out long value)
+        {
+            value = -1;
+            if (!obj.TryGetPropertyValue(key, out var node) || node is not JsonValue jsonValue)
+                return false;
+            if (jsonValue.TryGetValue<long>(out var longValue) && longValue > 0)
+            {
+                value = longValue;
+                return true;
+            }
+            if (jsonValue.TryGetValue<int>(out var intValue) && intValue > 0)
+            {
+                value = intValue;
+                return true;
+            }
+            return false;
+        }
+
         public JsonObject ToJson()
         {
             var json = new JsonObject();
@@ -3280,6 +3307,8 @@ public static class ModComp
             json.Add("Status", (int)Status);
             if (FileName is not null)
                 json.Add("FileName", FileName);
+            if (FileSize > 0)
+                json.Add("FileSize", FileSize);
             if (DownloadUrls is not null)
                 json.Add("DownloadUrls", new JsonArray(DownloadUrls.Select(s => (JsonNode)s).ToArray()));
             if (Hash is not null)

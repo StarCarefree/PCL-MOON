@@ -14,7 +14,10 @@ namespace PCL.Network;
 internal sealed class AdaptiveRangeDownloader
 {
     internal const long SmallFileThreshold = 4L * 1024 * 1024;
-    private const long TargetSegmentSize = 8L * 1024 * 1024;
+    private const long TargetSegmentSize = 2L * 1024 * 1024;
+    private const int MaxConcurrentRangeFiles = 6;
+    private const int SegmentRequestTimeoutMilliseconds = 15_000;
+    private static readonly SemaphoreSlim ActiveRangeFilesGate = new(MaxConcurrentRangeFiles, MaxConcurrentRangeFiles);
     private const int MaxSegmentCount = 1024;
     private const int MaxExpandedSegmentCount = MaxSegmentCount * 2;
     private const int BufferSize = 64 * 1024;
@@ -22,8 +25,8 @@ internal sealed class AdaptiveRangeDownloader
     private const int SlowCheckSeconds = 8;
     private const long SlowSpeedBytesPerSecond = 50L * 1024;
     private const long ClearlyFastSegmentBytesPerSecond = 128L * 1024;
-    private const long SlowSplitThreshold = 2L * 1024 * 1024;
-    private const long MinimumRestartRemaining = 1L * 1024 * 1024;
+    private const long SlowSplitThreshold = 1L * 1024 * 1024;
+    private const long MinimumRestartRemaining = 512L * 1024;
     private const int MaxSegmentRetries = 2;
 
     private readonly string _url;
@@ -42,45 +45,56 @@ internal sealed class AdaptiveRangeDownloader
         _trackedFile = trackedFile;
     }
 
-    /// <summary>若文件适合 Range 分段下载则完成下载并返回 true，否则返回 false 交给顺序下载器处理。</summary>
-    public static async Task<bool> TryDownloadAsync(string url, string localPath, bool useBrowserUserAgent,
-        string customUserAgent, CancellationToken cancellationToken, DownloadFile? trackedFile,
-        long expectedSize = -1)
+    /// <summary>若文件适合 Range 分段下载则完成下载并返回传输结果，否则 Bytes 为 -1 交给顺序下载器处理。</summary>
+    public static async Task<(long Bytes, double TransferSeconds, bool RecordSpeed)> TryDownloadAsync(string url,
+        string localPath, bool useBrowserUserAgent, string customUserAgent, CancellationToken cancellationToken,
+        DownloadFile? trackedFile, long expectedSize = -1, int requestTimeoutMilliseconds = 25_000,
+        bool isBatchTask = false)
     {
         // 下载清单已有大小时，小文件直接走顺序请求，避免额外的 Range 探测往返。
         if (expectedSize >= 0 && expectedSize < SmallFileThreshold)
-            return false;
+            return (-1, 0, false);
 
         var downloader = new AdaptiveRangeDownloader(url, localPath, useBrowserUserAgent, customUserAgent, trackedFile);
         var totalSize = expectedSize;
         if (totalSize < 0)
         {
-            var probe = await downloader.ProbeAsync(cancellationToken).ConfigureAwait(false);
+            var probe = await downloader.ProbeAsync(cancellationToken, requestTimeoutMilliseconds).ConfigureAwait(false);
             if (probe is null || probe.Value.Size < SmallFileThreshold)
-                return false;
+                return (-1, 0, false);
             totalSize = probe.Value.Size;
         }
 
+        // 先获取分段文件门禁再在内部获取连接配额，避免反向嵌套死锁与多文件分段握手雪崩。
+        await ActiveRangeFilesGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await downloader.DownloadAsync(totalSize, cancellationToken).ConfigureAwait(false);
-            return true;
+            var recordSpeed = ModNet.NetTaskSpeedLimitHigh <= 0;
+            var transferStart = Stopwatch.GetTimestamp();
+            await downloader.DownloadAsync(totalSize, cancellationToken, requestTimeoutMilliseconds, isBatchTask)
+                .ConfigureAwait(false);
+            var elapsed = (double)(Stopwatch.GetTimestamp() - transferStart) / Stopwatch.Frequency;
+            return (totalSize, elapsed, recordSpeed && ModNet.NetTaskSpeedLimitHigh <= 0);
         }
         catch (RangeNotSupportedException ex)
         {
             ModBase.Log(ex, $"[Download] 下载源不支持可靠的 Range，改用顺序下载：{url}", ModBase.LogLevel.Debug);
-            return false;
+            return (-1, 0, false);
+        }
+        finally
+        {
+            ActiveRangeFilesGate.Release();
         }
     }
 
-    private async Task<RangeProbe?> ProbeAsync(CancellationToken cancellationToken)
+    private async Task<RangeProbe?> ProbeAsync(CancellationToken cancellationToken, int requestTimeoutMilliseconds)
     {
         using var connection = await DownloadResourceManager.AcquireConnectionAsync(_url, cancellationToken)
             .ConfigureAwait(false);
         using var request = CreateRequest(HttpMethod.Get, DownloadRequestKind.RangeProbe);
         request.Headers.Range = new RangeHeaderValue(0, 0);
-        using var response = await FileDownloader.SendDownloadRequestAsync(_url, request, cancellationToken)
-            .ConfigureAwait(false);
+        using var response = await FileDownloader.SendDownloadRequestAsync(_url, request, cancellationToken,
+            timeoutMilliseconds: requestTimeoutMilliseconds).ConfigureAwait(false);
 
         if (response.StatusCode != HttpStatusCode.PartialContent)
             return null;
@@ -92,7 +106,8 @@ internal sealed class AdaptiveRangeDownloader
         return new RangeProbe(range.Length.Value);
     }
 
-    private async Task DownloadAsync(long totalSize, CancellationToken cancellationToken)
+    private async Task DownloadAsync(long totalSize, CancellationToken cancellationToken,
+        int initialRequestTimeoutMilliseconds, bool isBatchTask)
     {
         NotifyStarted(totalSize);
         var segments = Channel.CreateUnbounded<DownloadSegment>(new UnboundedChannelOptions
@@ -103,15 +118,17 @@ internal sealed class AdaptiveRangeDownloader
         });
 
         var segmentCount = EnqueueInitialSegments(segments.Writer, totalSize);
-        var workerCount = Math.Min(segmentCount, Math.Clamp(ModNet.NetTaskSingleFileConnectionLimit, 1,
-            ModNet.NetTaskSingleFileConnectionLimitMax));
+        var maxWorkers = Math.Clamp(ModNet.NetTaskSingleFileConnectionLimit, 1,
+            ModNet.NetTaskSingleFileConnectionLimitMax);
+        if (isBatchTask) maxWorkers = Math.Min(maxWorkers, 6);
+        var workerCount = Math.Min(segmentCount, maxWorkers);
         using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         await using var output = new FileStream(_tempPath, FileMode.Create, FileAccess.Write, FileShare.Read,
             bufferSize: 1, FileOptions.Asynchronous | FileOptions.RandomAccess);
         output.SetLength(totalSize);
 
         var session = new DownloadSession(this, segments, totalSize, segmentCount, output.SafeFileHandle,
-            linkedCancellation);
+            linkedCancellation, initialRequestTimeoutMilliseconds);
         var workers = Enumerable.Range(0, workerCount).Select(_ => session.RunWorkerAsync()).ToArray();
         try
         {
@@ -196,6 +213,7 @@ internal sealed class AdaptiveRangeDownloader
         private readonly long _totalSize;
         private readonly SafeFileHandle _fileHandle;
         private readonly CancellationTokenSource _cancellation;
+        private readonly int _initialRequestTimeoutMilliseconds;
         private readonly ConcurrentDictionary<int, RateSample> _rates = new();
         // 尾段可能已没有其他活跃连接，保留近期完成分段作为比较基线。
         private readonly ConcurrentQueue<double> _completedRates = new();
@@ -209,7 +227,8 @@ internal sealed class AdaptiveRangeDownloader
         private Exception? _failure;
 
         public DownloadSession(AdaptiveRangeDownloader owner, Channel<DownloadSegment> segments, long totalSize,
-            int segmentCount, SafeFileHandle fileHandle, CancellationTokenSource cancellation)
+            int segmentCount, SafeFileHandle fileHandle, CancellationTokenSource cancellation,
+            int initialRequestTimeoutMilliseconds)
         {
             _owner = owner;
             _segments = segments;
@@ -218,6 +237,7 @@ internal sealed class AdaptiveRangeDownloader
             _nextSegmentId = segmentCount;
             _fileHandle = fileHandle;
             _cancellation = cancellation;
+            _initialRequestTimeoutMilliseconds = initialRequestTimeoutMilliseconds;
         }
 
         public long DownloadedBytes => Interlocked.Read(ref _downloadedBytes);
@@ -265,6 +285,10 @@ internal sealed class AdaptiveRangeDownloader
 
         private bool TryRecover(DownloadSegment segment, Exception exception)
         {
+            // 尚未收到任何字节且首包超时时直接失败切源，避免大文件首轮白等 3×15s。
+            if (exception is DownloadRequestTimeoutException && DownloadedBytes == 0 &&
+                _initialRequestTimeoutMilliseconds < SegmentRequestTimeoutMilliseconds)
+                return false;
             if (exception is not (SlowSegmentException or IOException or HttpRequestException or TaskCanceledException or
                 DownloadRequestTimeoutException))
                 return false;
@@ -299,8 +323,11 @@ internal sealed class AdaptiveRangeDownloader
             {
                 using var request = _owner.CreateRequest(HttpMethod.Get, DownloadRequestKind.RangeSegment);
                 request.Headers.Range = new RangeHeaderValue(segment.CurrentOffset, segment.End);
+                var reqTimeoutMs = DownloadedBytes == 0
+                    ? _initialRequestTimeoutMilliseconds
+                    : Math.Max(SegmentRequestTimeoutMilliseconds, _initialRequestTimeoutMilliseconds);
                 using var response = await FileDownloader.SendDownloadRequestAsync(_owner._url, request,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken, timeoutMilliseconds: reqTimeoutMs).ConfigureAwait(false);
                 ValidateRangeResponse(response, segment);
 
                 await using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -318,8 +345,7 @@ internal sealed class AdaptiveRangeDownloader
                         read = await input.ReadAsync(buffer.AsMemory(0, BufferSize), readTimeout.Token)
                                 .ConfigureAwait(false);
                     }
-                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested &&
-                                                           readTimeout.IsCancellationRequested)
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {
                         throw new SlowSegmentException("分段在等待数据时超时");
                     }
@@ -433,7 +459,11 @@ internal sealed class AdaptiveRangeDownloader
         private void ValidateRangeResponse(HttpResponseMessage response, DownloadSegment segment)
         {
             if (response.StatusCode != HttpStatusCode.PartialContent)
-                throw new RangeNotSupportedException($"服务器未按 Range 返回分段，状态码：{(int)response.StatusCode}");
+            {
+                if (response.StatusCode is HttpStatusCode.OK or HttpStatusCode.RequestedRangeNotSatisfiable)
+                    throw new RangeNotSupportedException($"服务器未按 Range 返回分段，状态码：{(int)response.StatusCode}");
+                throw new HttpRequestException($"分段下载请求失败：{(int)response.StatusCode}", null, response.StatusCode);
+            }
 
             var range = response.Content.Headers.ContentRange;
             if (range?.Unit != "bytes" || range.From != segment.CurrentOffset || range.To != segment.End ||

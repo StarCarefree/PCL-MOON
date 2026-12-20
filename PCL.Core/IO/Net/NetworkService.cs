@@ -145,6 +145,9 @@ public partial class NetworkService
         MaxAutomaticRedirections = 20,
         UseCookies = false,
         EnableMultipleHttp2Connections = true,
+        ConnectTimeout = TimeSpan.FromSeconds(10),
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(60),
+        MaxConnectionsPerServer = 256,
         ConnectCallback = Config.Network.EnableDoH ? HostConnectionHandler.Instance.GetConnectionAsync : null
     };
 

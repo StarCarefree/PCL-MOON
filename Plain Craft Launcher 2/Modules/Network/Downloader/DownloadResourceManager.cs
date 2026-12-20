@@ -8,9 +8,8 @@ namespace PCL.Network;
 /// <summary>协调所有下载任务共享的连接数、缓冲区和限速额度。</summary>
 internal static class DownloadResourceManager
 {
-    private static readonly AsyncQuota ConnectionQuota = new();
+    private static readonly DualConnectionQuota ConnectionCoordinator = new();
     private static readonly AsyncQuota BufferQuota = new();
-    private static readonly ConcurrentDictionary<string, HostQuotaEntry> HostConnectionQuotas = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Lock SpeedLock = new();
     private static int _activeConnectionCount;
     private static long _speedBytes;
@@ -47,38 +46,22 @@ internal static class DownloadResourceManager
             Interlocked.Add(ref _speedBytes, bytes);
     }
 
-    public static async ValueTask<DownloadConnectionLease> AcquireConnectionAsync(string url,
+    public static ValueTask<DownloadConnectionLease> AcquireConnectionAsync(string url,
         CancellationToken cancellationToken)
     {
         var host = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
-        var hostEntry = AcquireHostQuotaEntry(host);
-        DownloadQuotaLease? hostLease = null;
-        try
-        {
-            hostLease = await hostEntry.Quota.AcquireAsync(1,
-                () => Math.Min(ModNet.NetTaskConnectionsPerHostLimit,
-                    DownloadSourcePolicy.GetHostConnectionLimit(host,
-                        Math.Clamp(ModNet.NetTaskConnectionLimit, 1, ModNet.NetTaskConnectionLimitMax))),
-                cancellationToken)
-            .ConfigureAwait(false);
-            var globalLease = await ConnectionQuota.AcquireAsync(1,
-                () => Math.Clamp(ModNet.NetTaskConnectionLimit, 1, ModNet.NetTaskConnectionLimitMax), cancellationToken)
-                .ConfigureAwait(false);
-            Interlocked.Increment(ref _activeConnectionCount);
-            return new DownloadConnectionLease(globalLease, hostLease, hostEntry);
-        }
-        catch
-        {
-            hostLease?.Dispose();
-            ReleaseHostQuotaEntry(hostEntry);
-            throw;
-        }
+        return ConnectionCoordinator.AcquireAsync(host, cancellationToken);
     }
 
     public static async ValueTask<DownloadBufferLease> RentBufferAsync(int minBytes, CancellationToken cancellationToken)
     {
         var lease = await BufferQuota.AcquireAsync(minBytes, () => ModNet.NetTaskBufferBudgetBytes, cancellationToken).ConfigureAwait(false);
         return new DownloadBufferLease(lease, ArrayPool<byte>.Shared.Rent(minBytes));
+    }
+
+    internal static void IncrementActiveConnection()
+    {
+        Interlocked.Increment(ref _activeConnectionCount);
     }
 
     internal static void ReleaseConnection()
@@ -88,9 +71,7 @@ internal static class DownloadResourceManager
 
     public static void OnConnectionLimitChanged()
     {
-        ConnectionQuota.NotifyCapacityChanged();
-        foreach (var entry in HostConnectionQuotas.Values)
-            entry.Quota.NotifyCapacityChanged();
+        ConnectionCoordinator.NotifyCapacityChanged();
     }
 
     #region Throttle
@@ -220,57 +201,183 @@ internal static class DownloadResourceManager
     }
 
     #endregion
+}
 
-    private static HostQuotaEntry AcquireHostQuotaEntry(string host)
+// 单锁原子检查全局与主机配额并按 FIFO 跳过满额主机唤醒，彻底避免双锁活锁、惊群与跨主机饥饿。
+internal sealed class DualConnectionQuota
+{
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, HostSlot> _hosts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly LinkedList<ConnectionWaiter> _waiters = new();
+    private int _globalUsed;
+
+    public async ValueTask<DownloadConnectionLease> AcquireAsync(string host, CancellationToken cancellationToken)
     {
-        while (true)
+        ConnectionWaiter waiter;
+        HostSlot slot;
+        lock (_lock)
         {
-            var entry = HostConnectionQuotas.GetOrAdd(host, static key => new HostQuotaEntry(key));
-            var referenceAdded = entry.TryAddReference();
-            if (referenceAdded)
+            cancellationToken.ThrowIfCancellationRequested();
+            slot = GetOrCreateSlotLocked(host);
+            var globalCap = GetGlobalCapacity();
+            var hostCap = GetHostCapacity(host, globalCap);
+            if (_globalUsed < globalCap && slot.Used < hostCap && !HasEligibleWaiterForHostLocked(host, globalCap, hostCap))
             {
-                if (HostConnectionQuotas.TryGetValue(host, out var current) && ReferenceEquals(entry, current))
-                    return entry;
-
-                ReleaseHostQuotaEntry(entry);
-                continue;
+                _globalUsed++;
+                slot.Used++;
+                slot.Refs++;
+                DownloadResourceManager.IncrementActiveConnection();
+                return new DownloadConnectionLease(this, slot);
             }
 
-            if (HostConnectionQuotas.TryGetValue(host, out var retiredEntry) && ReferenceEquals(entry, retiredEntry))
-                ((ICollection<KeyValuePair<string, HostQuotaEntry>>)HostConnectionQuotas)
-                    .Remove(new KeyValuePair<string, HostQuotaEntry>(host, entry));
+            slot.Refs++;
+            waiter = new ConnectionWaiter(slot);
+            waiter.Node = _waiters.AddLast(waiter);
+        }
+
+        try
+        {
+            await waiter.Tcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return new DownloadConnectionLease(this, slot);
+        }
+        catch
+        {
+            List<ConnectionWaiter>? waitersToWake = null;
+            lock (_lock)
+            {
+                if (waiter.Node?.List is not null)
+                {
+                    _waiters.Remove(waiter.Node);
+                    slot.Refs--;
+                    CleanupSlotIfUnusedLocked(slot);
+                }
+                else if (waiter.Assigned)
+                {
+                    ReleaseSlotLocked(slot, out waitersToWake);
+                }
+            }
+            WakeWaiters(waitersToWake);
+            throw;
         }
     }
 
-    internal static void ReleaseHostQuotaEntry(HostQuotaEntry entry)
+    public void Release(HostSlot slot)
     {
-        if (!entry.ReleaseReference())
-            return;
+        List<ConnectionWaiter>? waitersToWake;
+        lock (_lock)
+        {
+            ReleaseSlotLocked(slot, out waitersToWake);
+        }
+        WakeWaiters(waitersToWake);
+    }
 
-        ((ICollection<KeyValuePair<string, HostQuotaEntry>>)HostConnectionQuotas)
-            .Remove(new KeyValuePair<string, HostQuotaEntry>(entry.Host, entry));
+    public void NotifyCapacityChanged()
+    {
+        List<ConnectionWaiter>? waitersToWake;
+        lock (_lock)
+        {
+            PromoteWaitersLocked(out waitersToWake);
+        }
+        WakeWaiters(waitersToWake);
+    }
+
+    private void ReleaseSlotLocked(HostSlot slot, out List<ConnectionWaiter>? waitersToWake)
+    {
+        _globalUsed = Math.Max(0, _globalUsed - 1);
+        slot.Used = Math.Max(0, slot.Used - 1);
+        slot.Refs = Math.Max(0, slot.Refs - 1);
+        DownloadResourceManager.ReleaseConnection();
+        CleanupSlotIfUnusedLocked(slot);
+        PromoteWaitersLocked(out waitersToWake);
+    }
+
+    private void PromoteWaitersLocked(out List<ConnectionWaiter>? waitersToWake)
+    {
+        waitersToWake = null;
+        var globalCap = GetGlobalCapacity();
+        if (_globalUsed >= globalCap) return;
+
+        var current = _waiters.First;
+        while (current is not null && _globalUsed < globalCap)
+        {
+            var next = current.Next;
+            var waiter = current.Value;
+            var hostCap = GetHostCapacity(waiter.Slot.Host, globalCap);
+            if (waiter.Slot.Used < hostCap)
+            {
+                _globalUsed++;
+                waiter.Slot.Used++;
+                waiter.Assigned = true;
+                _waiters.Remove(current);
+                DownloadResourceManager.IncrementActiveConnection();
+                waitersToWake ??= [];
+                waitersToWake.Add(waiter);
+            }
+            current = next;
+        }
+    }
+
+    private bool HasEligibleWaiterForHostLocked(string host, int globalCap, int hostCap)
+    {
+        if (_waiters.Count == 0 || _globalUsed >= globalCap) return false;
+        foreach (var waiter in _waiters)
+        {
+            if (string.Equals(waiter.Slot.Host, host, StringComparison.OrdinalIgnoreCase) &&
+                waiter.Slot.Used < hostCap)
+                return true;
+        }
+        return false;
+    }
+
+    private HostSlot GetOrCreateSlotLocked(string host)
+    {
+        if (_hosts.TryGetValue(host, out var existing))
+            return existing;
+        var created = new HostSlot(host);
+        _hosts[host] = created;
+        return created;
+    }
+
+    private void CleanupSlotIfUnusedLocked(HostSlot slot)
+    {
+        if (slot.Refs == 0 && slot.Used == 0)
+            _hosts.Remove(slot.Host);
+    }
+
+    private static void WakeWaiters(List<ConnectionWaiter>? waitersToWake)
+    {
+        if (waitersToWake is null) return;
+        foreach (var waiter in waitersToWake)
+            waiter.Tcs.TrySetResult();
+    }
+
+    private static int GetGlobalCapacity() => Math.Clamp(ModNet.NetTaskConnectionLimit, 1, ModNet.NetTaskConnectionLimitMax);
+    private static int GetHostCapacity(string host, int globalCap) =>
+        Math.Max(1, Math.Min(ModNet.NetTaskConnectionsPerHostLimit, DownloadSourcePolicy.GetHostConnectionLimit(host, globalCap)));
+
+    internal sealed class HostSlot(string host)
+    {
+        public string Host { get; } = host;
+        public int Used { get; set; }
+        public int Refs { get; set; }
+    }
+
+    private sealed class ConnectionWaiter(HostSlot slot)
+    {
+        public HostSlot Slot { get; } = slot;
+        public TaskCompletionSource Tcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public LinkedListNode<ConnectionWaiter>? Node { get; set; }
+        public bool Assigned { get; set; }
     }
 }
 
-internal sealed class DownloadConnectionLease(DownloadQuotaLease globalLease, DownloadQuotaLease hostLease,
-    HostQuotaEntry hostEntry) : IDisposable
+internal sealed class DownloadConnectionLease(DualConnectionQuota quota, DualConnectionQuota.HostSlot slot) : IDisposable
 {
-    private DownloadQuotaLease? _globalLease = globalLease;
-    private DownloadQuotaLease? _hostLease = hostLease;
-    private HostQuotaEntry? _hostEntry = hostEntry;
+    private DualConnectionQuota? _quota = quota;
 
     public void Dispose()
     {
-        var globalLease = Interlocked.Exchange(ref _globalLease, null);
-        if (globalLease is null)
-            return;
-
-        DownloadResourceManager.ReleaseConnection();
-        globalLease.Dispose();
-        Interlocked.Exchange(ref _hostLease, null)?.Dispose();
-        var hostEntry = Interlocked.Exchange(ref _hostEntry, null);
-        if (hostEntry is not null)
-            DownloadResourceManager.ReleaseHostQuotaEntry(hostEntry);
+        Interlocked.Exchange(ref _quota, null)?.Release(slot);
     }
 }
 
@@ -411,39 +518,5 @@ internal sealed class AsyncQuota
         public TaskCompletionSource Tcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public LinkedListNode<QuotaWaiter>? Node { get; set; }
         public bool Assigned { get; set; }
-    }
-}
-
-internal sealed class HostQuotaEntry(string host)
-{
-    private readonly Lock _lock = new();
-    private int _referenceCount;
-    private bool _retired;
-
-    public string Host { get; } = host;
-    public AsyncQuota Quota { get; } = new();
-
-    public bool TryAddReference()
-    {
-        lock (_lock)
-        {
-            if (_retired)
-                return false;
-
-            _referenceCount++;
-            return true;
-        }
-    }
-
-    public bool ReleaseReference()
-    {
-        lock (_lock)
-        {
-            if (--_referenceCount != 0)
-                return false;
-
-            _retired = true;
-            return true;
-        }
     }
 }

@@ -11,7 +11,13 @@ namespace PCL.Network;
 
 public static class FileDownloader
 {
-    private const int RequestTimeoutMilliseconds = 30_000;
+    private const int FastRequestTimeoutMilliseconds = 12_000;
+    private const int FallbackRequestTimeoutMilliseconds = 25_000;
+    private const int SequentialReadTimeoutMilliseconds = 15_000;
+    private const int SlowCheckWarmupSeconds = 10;
+    private const int SlowWindowSeconds = 8;
+    private const long SlowSpeedBytesPerSecond = 50L * 1024;
+    private const long SlowMinRemainingBytes = 512L * 1024;
     // Authenticated file headers must not reach a redirect target or a shared cookie jar.
     private static readonly HttpClient PrivateDownloadClient = new(new HttpClientHandler
     {
@@ -65,21 +71,38 @@ public static class FileDownloader
 
         Exception? lastException = null;
         var sourceErrors = HasPrivateHeaders(trackedFile) ? null : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var isBatchTask = trackedFile?.Loaders.Any(static l => l?.files?.Count > 1) == true;
         for (var retry = 0; ; retry++)
         {
-            for (var urlIndex = 0; urlIndex < urlList.Count; urlIndex++)
+            IReadOnlyList<string> attemptUrls = !HasPrivateHeaders(trackedFile) && urlList.Count > 1
+                ? DownloadSourceHealthTracker.Shared.OrderCandidates(urlList)
+                : urlList;
+
+            for (var urlIndex = 0; urlIndex < attemptUrls.Count; urlIndex++)
             {
-                var url = urlList[urlIndex];
+                var url = attemptUrls[urlIndex];
                 var retriedCurrentSource = false;
+                // 整轮兜底，防止动态重排把唯一可用慢源放在队首时仍被慢速检测掐断。
+                var isFinalAttempt = (attemptUrls.Count == 1 && retry >= 1) || retry >= 3;
+                var requestTimeoutMs = attemptUrls.Count > 1 && retry == 0 && urlIndex < attemptUrls.Count - 1
+                    ? FastRequestTimeoutMilliseconds
+                    : FallbackRequestTimeoutMilliseconds;
                 while (true)
                 {
                     try
                     {
-                        await DownloadSingleAsync(url, localPath, useBrowserUserAgent, customUserAgent, cancellationToken,
-                            enableParallelChunks, trackedFile).ConfigureAwait(false);
+                        var transfer = await DownloadSingleAsync(url, localPath, useBrowserUserAgent,
+                            customUserAgent, cancellationToken, enableParallelChunks, trackedFile,
+                            requestTimeoutMs, isFinalAttempt, isBatchTask).ConfigureAwait(false);
+                        if (!HasPrivateHeaders(trackedFile))
+                        {
+                            DownloadSourceHealthTracker.Shared.RecordSuccess(url,
+                                transfer.RecordSpeed ? transfer.Bytes : 0,
+                                transfer.TransferSeconds);
+                        }
                         return;
                     }
-                    catch (OperationCanceledException)
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
                         CleanupTempFiles(localPath);
                         throw;
@@ -88,6 +111,8 @@ public static class FileDownloader
                     {
                         lastException = HasPrivateHeaders(trackedFile) ? SafePrivateError(ex) : ex;
                         CleanupTempFiles(localPath);
+                        if (!HasPrivateHeaders(trackedFile))
+                            DownloadSourceHealthTracker.Shared.RecordFailure(url, ex);
                         if (HasPrivateHeaders(trackedFile) && ex is HttpRequestException { StatusCode: { } status }
                             && (int)status is >= 300 and < 500)
                         {
@@ -101,7 +126,7 @@ public static class FileDownloader
                             sourceErrors[host] = FormatSourceErrorSummary(ex);
                         }
 
-                        if (!retriedCurrentSource && urlList.Count > 1 && retry == 0 &&
+                        if (!retriedCurrentSource && attemptUrls.Count > 1 && retry == 0 &&
                             DownloadSourcePolicy.ShouldRetryCurrentSourceBeforeFallback(ex))
                         {
                             retriedCurrentSource = true;
@@ -110,8 +135,8 @@ public static class FileDownloader
                             continue;
                         }
 
-                        var nextHint = urlIndex + 1 < urlList.Count
-                            ? $"，切换至备用源：{DownloadSource(urlList[urlIndex + 1], trackedFile)}"
+                        var nextHint = urlIndex + 1 < attemptUrls.Count
+                            ? $"，切换至备用源：{DownloadSource(attemptUrls[urlIndex + 1], trackedFile)}"
                             : string.Empty;
                         ModBase.Log(lastException, $"[Download] 下载源失败：{DownloadSource(url, trackedFile)}{nextHint}");
                         break;
@@ -139,8 +164,10 @@ public static class FileDownloader
             ? $"HTTP {(int)code}"
             : ex.GetType().Name;
 
-    private static async Task DownloadSingleAsync(string url, string localPath, bool useBrowserUserAgent,
-        string customUserAgent, CancellationToken cancellationToken, bool enableParallelChunks, DownloadFile? trackedFile)
+    private static async Task<(long Bytes, double TransferSeconds, bool RecordSpeed)> DownloadSingleAsync(
+        string url, string localPath, bool useBrowserUserAgent, string customUserAgent,
+        CancellationToken cancellationToken, bool enableParallelChunks, DownloadFile? trackedFile,
+        int requestTimeoutMilliseconds, bool isFinalAttempt, bool isBatchTask)
     {
         ModBase.Log($"[Download] 开始下载：{DownloadSource(url, trackedFile)} -> {localPath}");
         CleanupTempFiles(localPath);
@@ -152,29 +179,33 @@ public static class FileDownloader
             ? DownloadRequestKind.SmallOrBatch
             : DownloadRequestKind.LargeOrUnknown;
 
-        if (!HasPrivateHeaders(trackedFile) && enableParallelChunks && await AdaptiveRangeDownloader.TryDownloadAsync(url, localPath,
-                useBrowserUserAgent, customUserAgent, cancellationToken, trackedFile,
-                expectedSize).ConfigureAwait(false))
+        if (!HasPrivateHeaders(trackedFile) && enableParallelChunks)
         {
-            await ValidateTempFileAsync(localPath, checker, cancellationToken).ConfigureAwait(false);
-            PromoteTempFile(localPath);
-            if (!File.Exists(localPath))
-                throw new IOException($"分段下载未产生任何文件：{localPath}");
-            MarkDownloadCompleted(trackedFile);
-            ModBase.Log($"[Download] 分段下载成功：{localPath}");
-            return;
+            var rangeResult = await AdaptiveRangeDownloader.TryDownloadAsync(url, localPath,
+                useBrowserUserAgent, customUserAgent, cancellationToken, trackedFile,
+                expectedSize, requestTimeoutMilliseconds, isBatchTask).ConfigureAwait(false);
+            if (rangeResult.Bytes >= 0)
+            {
+                await ValidateTempFileAsync(localPath, checker, cancellationToken).ConfigureAwait(false);
+                PromoteTempFile(localPath);
+                if (!File.Exists(localPath))
+                    throw new IOException($"分段下载未产生任何文件：{localPath}");
+                MarkDownloadCompleted(trackedFile);
+                ModBase.Log($"[Download] 分段下载成功：{localPath}");
+                return rangeResult;
+            }
         }
 
-        await DownloadSequentiallyAsync(url, localPath, useBrowserUserAgent, customUserAgent, cancellationToken,
-            trackedFile, sequentialRequestKind).ConfigureAwait(false);
+        return await DownloadSequentiallyAsync(url, localPath, useBrowserUserAgent, customUserAgent, cancellationToken,
+            trackedFile, sequentialRequestKind, requestTimeoutMilliseconds, isFinalAttempt).ConfigureAwait(false);
     }
 
-    private static async Task DownloadSequentiallyAsync(string url, string localPath, bool useBrowserUserAgent,
-        string customUserAgent, CancellationToken cancellationToken, DownloadFile? trackedFile,
-        DownloadRequestKind requestKind)
+    private static async Task<(long Bytes, double TransferSeconds, bool RecordSpeed)> DownloadSequentiallyAsync(
+        string url, string localPath, bool useBrowserUserAgent, string customUserAgent,
+        CancellationToken cancellationToken, DownloadFile? trackedFile,
+        DownloadRequestKind requestKind, int requestTimeoutMilliseconds, bool isFinalAttempt)
     {
         const int bufferSize = 64 * 1024;
-        const int readTimeoutMilliseconds = 30_000;
         using var connection = await DownloadResourceManager.AcquireConnectionAsync(url, cancellationToken)
             .ConfigureAwait(false);
         using var request = CreateDownloadRequest(url, useBrowserUserAgent, customUserAgent, requestKind);
@@ -185,7 +216,8 @@ public static class FileDownloader
                 if (!request.Headers.TryAddWithoutValidation(header.Key, header.Value))
                     throw new IOException("下载请求头不受支持。");
             }
-        using var response = await SendDownloadRequestAsync(url, request, cancellationToken, HasPrivateHeaders(trackedFile)).ConfigureAwait(false);
+        using var response = await SendDownloadRequestAsync(url, request, cancellationToken,
+            HasPrivateHeaders(trackedFile), requestTimeoutMilliseconds).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException($"下载请求失败：{(int)response.StatusCode}", null, response.StatusCode);
 
@@ -218,17 +250,21 @@ public static class FileDownloader
             .ConfigureAwait(false);
         var buffer = bufferLease.Buffer;
 
+        var transferStartTick = Stopwatch.GetTimestamp();
+        var slowWindowStartTick = transferStartTick;
+        long slowWindowBytes = 0;
+        var throttledDuringTransfer = ModNet.NetTaskSpeedLimitHigh > 0;
+
         while (true)
         {
             int read;
-            readTimeout.CancelAfter(readTimeoutMilliseconds);
+            readTimeout.CancelAfter(SequentialReadTimeoutMilliseconds);
             try
             {
                 read = await input.ReadAsync(buffer.AsMemory(0, bufferSize), readTimeout.Token)
                     .ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested &&
-                                                   readTimeout.IsCancellationRequested)
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 throw new TimeoutException($"下载超时（{url}）");
             }
@@ -245,9 +281,40 @@ public static class FileDownloader
             DownloadResourceManager.RecordDownloadedBytes(read);
             downloaded += read;
             UpdateSequentialProgress(trackedFile, downloaded, totalSize, ref lastProgressBytes, ref lastProgressTick);
+
+            if (ModNet.NetTaskSpeedLimitHigh > 0)
+            {
+                throttledDuringTransfer = true;
+                slowWindowStartTick = Stopwatch.GetTimestamp();
+                slowWindowBytes = 0;
+            }
+            else if (!isFinalAttempt)
+            {
+                var now = Stopwatch.GetTimestamp();
+                var totalElapsed = (double)(now - transferStartTick) / Stopwatch.Frequency;
+                if (totalElapsed < SlowCheckWarmupSeconds)
+                {
+                    slowWindowStartTick = now;
+                    slowWindowBytes = 0;
+                }
+                else
+                {
+                    slowWindowBytes += read;
+                    var windowElapsed = (double)(now - slowWindowStartTick) / Stopwatch.Frequency;
+                    if (windowElapsed >= SlowWindowSeconds)
+                    {
+                        var windowSpeed = slowWindowBytes / windowElapsed;
+                        var hasEnoughRemaining = totalSize <= 0 || totalSize - downloaded > SlowMinRemainingBytes;
+                        if (windowSpeed < SlowSpeedBytesPerSecond && hasEnoughRemaining)
+                            throw new SlowDownloadException($"下载速度过慢（{windowSpeed / 1024d:F1} KB/s）：{url}");
+                        slowWindowStartTick = now;
+                        slowWindowBytes = 0;
+                    }
+                }
+            }
         }
 
-
+        var transferElapsedSeconds = (double)(Stopwatch.GetTimestamp() - transferStartTick) / Stopwatch.Frequency;
         connection.Dispose();
         await output.DisposeAsync().ConfigureAwait(false);
         if (responseContentLength >= 0 && downloaded != responseContentLength)
@@ -267,6 +334,7 @@ public static class FileDownloader
             throw new IOException($"下载未产生任何文件：{localPath}");
         MarkDownloadCompleted(trackedFile);
         ModBase.Log($"[Download] 顺序下载成功：{localPath}");
+        return (downloaded, transferElapsedSeconds, !throttledDuringTransfer);
     }
 
     private static async Task ValidateTempFileAsync(string localPath, ModBase.FileChecker? checker,
@@ -311,20 +379,20 @@ public static class FileDownloader
     }
 
     internal static async Task<HttpResponseMessage> SendDownloadRequestAsync(string url,
-        HttpRequestMessage request, CancellationToken cancellationToken, bool privateHeaders = false)
+        HttpRequestMessage request, CancellationToken cancellationToken, bool privateHeaders = false,
+        int timeoutMilliseconds = FallbackRequestTimeoutMilliseconds)
     {
         using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        requestTimeout.CancelAfter(RequestTimeoutMilliseconds);
+        requestTimeout.CancelAfter(timeoutMilliseconds);
         try
         {
             return await (privateHeaders ? PrivateDownloadClient : GetHttpClient(url))
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestTimeout.Token)
                 .ConfigureAwait(false);
         }
-        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested &&
-                                                    requestTimeout.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new DownloadRequestTimeoutException($"等待下载源响应超时（30 秒）：{url}", ex);
+            throw new DownloadRequestTimeoutException($"等待下载源响应超时（{timeoutMilliseconds / 1000} 秒）：{url}", ex);
         }
     }
 
@@ -342,22 +410,9 @@ public static class FileDownloader
                 return;
         }
 
-        // 自动模式规则：
-        // 1. 已知小于 4 MiB 的文件，以及批量任务中的顺序下载，优先 HTTP/2，
-        //    让大量小文件复用连接并通过多个 Stream 并发传输。
-        // 2. Range 探测、Range 分段，以及大小未知的单文件下载使用 HTTP/1.1，
-        //    让大文件分段获得独立 TCP 连接；Range 不可用时也避免再次切换协议。
-        // 3. HTTP/2 使用 RequestVersionOrLower，源站或代理不支持时自动回退到 HTTP/1.1。
-        if (requestKind == DownloadRequestKind.SmallOrBatch)
-        {
-            request.Version = HttpVersion.Version20;
-            request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
-        }
-        else
-        {
-            request.Version = HttpVersion.Version11;
-            request.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
-        }
+        // 自动模式统一走 HTTP/1.1 Keep-Alive 多连接池，避免高 RTT 环境下多文件挤在单条 HTTP/2 连接上队头阻塞。
+        request.Version = HttpVersion.Version11;
+        request.VersionPolicy = HttpVersionPolicy.RequestVersionExact;
     }
 
     private static void MarkDownloadCompleted(DownloadFile? trackedFile)
@@ -428,6 +483,8 @@ public static class FileDownloader
 
 internal sealed class DownloadRequestTimeoutException(string message, Exception innerException)
     : TimeoutException(message, innerException);
+
+internal sealed class SlowDownloadException(string message) : TimeoutException(message);
 
 internal enum DownloadRequestKind
 {
