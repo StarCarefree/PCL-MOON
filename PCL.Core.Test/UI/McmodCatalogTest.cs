@@ -227,4 +227,25 @@ public sealed class McmodCatalogTest
         Assert.AreEqual("科技", cats[0].Name);
         Assert.AreEqual("国创", cats[^1].Name);
     }
+
+    [TestMethod]
+    public void SearchAddressAndPageParseHandleFilterAndPagination()
+    {
+        Assert.AreEqual("https://search.mcmod.cn/s?key=RLCraft&filter=2", McmodCatalog.SearchAddress("RLCraft").AbsoluteUri);
+        Assert.AreEqual("https://search.mcmod.cn/s?key=%E4%B9%8C%E6%89%98%E9%82%A6&filter=2&page=2", McmodCatalog.SearchAddress("乌托邦", 2).AbsoluteUri);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => McmodCatalog.SearchAddress("RLCraft", 0));
+
+        var html = """
+            <div class="search-result-list">
+              <div class="result-item"><div class="head"><a href="https://www.mcmod.cn/modpack/1424.html"><em>RLCraft</em> Fanmade</a></div><div class="body">[ban:title_menu][h1=介绍]硬核冒险整合包</div></div>
+            </div>
+            <ul class="pagination"><li><a data-page="3">尾页</a></li></ul>
+            """;
+        var page = McmodCatalog.ParseSearchPage(html, 1);
+        Assert.AreEqual(1, page.Page);
+        Assert.AreEqual(3, page.TotalPages);
+        Assert.AreEqual(1, page.Items.Count);
+        Assert.AreEqual("RLCraft Fanmade", page.Items[0].Name);
+        Assert.AreEqual("硬核冒险整合包", page.Items[0].Description);
+    }
 }

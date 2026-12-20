@@ -113,6 +113,13 @@ internal sealed class BrowseDataService : IDisposable
         return result;
     }
 
+    public async Task<McmodPage> SearchMcmodModpacksAsync(string query, int page = 1, CancellationToken ct = default)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, ct);
+        _mcmodCatalog ??= new McmodCatalog(_mcmodHttp);
+        return await _mcmodCatalog.SearchModpacksPageAsync(query, page, linked.Token);
+    }
+
     public async Task<McmodPack> GetMcmodDetailAsync(int wikiId, string resourceType, CancellationToken ct = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, ct);

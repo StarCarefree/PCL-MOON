@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using PCL.Core.Minecraft.Launcher;
 
@@ -13,7 +14,14 @@ namespace PCL;
 
 public partial class HybridBrowseView
 {
-    private sealed record CardVisualRefs(Border Card, TextBlock MetaText, TextBlock StatText, TextBlock DescText, Button? TranslateBtn);
+    private sealed record CardVisualRefs(
+        Border Card,
+        TextBlock MetaText,
+        TextBlock StatText,
+        TextBlock DescText,
+        Button? TranslateBtn,
+        Image ArtImg,
+        Rectangle? StripeRect);
     private sealed record RecVisualRefs(
         Border Row,
         Border HoverPlate,
@@ -23,7 +31,9 @@ public partial class HybridBrowseView
         ScaleTransform MarkerScale,
         Border ArtBox,
         TextBlock TitleText,
-        TextBlock SubText);
+        TextBlock SubText,
+        Image ArtImg,
+        Rectangle? StripeRect);
 
     private readonly Dictionary<string, CardVisualRefs> _cardRefsById = new(StringComparer.Ordinal);
     private readonly List<RecVisualRefs> _recRows = [];
@@ -106,11 +116,36 @@ public partial class HybridBrowseView
         var filterChanged = !string.Equals(cacheKey, _lastLoadedFilterKey, StringComparison.Ordinal);
         _lastLoadedFilterKey = cacheKey;
 
+        var hasQuery = !string.IsNullOrWhiteSpace(_query);
+        var isChineseQuery = hasQuery && ContainsChinese(_query);
+        var mcmodEligible = useMcmod && (catSource.Length == 0 || catSource == "mcmod");
+        var cfEligible = useCf && (catSource.Length == 0 || catSource == "curseforge");
+        var mrEligible = useMr && (catSource.Length == 0 || catSource == "modrinth");
+        var anyPlatformEligible = cfEligible || mrEligible;
+        var useMcmodOnlineSearch = hasQuery && mcmodEligible && _resourceType == "modpack";
+        var forcePlatform = string.Equals(_forcePlatformFilterKey, cacheKey, StringComparison.Ordinal);
+
+        // 中文有百科时仅搜百科；英文/非中文有百科和平台时先搜百科，无果再回落平台
+        var skipPlatforms = false;
+        var deferPlatforms = false;
+        if (hasQuery && mcmodEligible && anyPlatformEligible && !forcePlatform)
+        {
+            if (isChineseQuery) skipPlatforms = true;
+            else deferPlatforms = true;
+        }
+
+        _mcmodSearchMode = useMcmodOnlineSearch;
+        _platformsSkippedByRule = skipPlatforms;
+        _platformsSkippedReason = skipPlatforms
+            ? $"中文关键词仅搜索 MC百科，未请求 {FormatPlatformLabels(cfEligible, mrEligible)}"
+            : "";
+
         var mcCat = catSource == "mcmod" && int.TryParse(catId, out var parsedMcCat) ? parsedMcCat : 0;
-        var mcmodPageKey = $"{_resourceType}|{mc}|{loader}|{mcCat}|{mcmodSort}|{_sourceStates["mcmod"].Page}";
+        var mcmodPageKey = useMcmodOnlineSearch
+            ? $"search:{_query}|{_sourceStates["mcmod"].Page}"
+            : $"list:{_resourceType}|{mc}|{loader}|{mcCat}|{mcmodSort}|{_sourceStates["mcmod"].Page}";
         var mcmodPageChanged = !string.Equals(mcmodPageKey, _lastMcmodPageKey, StringComparison.Ordinal);
-        var needMcmodFetch = useMcmod && (catSource.Length == 0 || catSource == "mcmod") &&
-                             (forceRefresh || !_sourceStates["mcmod"].HasLoaded || mcmodPageChanged);
+        var needMcmodFetch = mcmodEligible && (forceRefresh || !_sourceStates["mcmod"].HasLoaded || mcmodPageChanged);
 
         // 重置本次启用源状态；切换筛选/搜索词时清空旧平台条目，防止先到源把旧结果带回屏幕
         foreach (var (src, st) in _sourceStates)
@@ -126,7 +161,7 @@ public partial class HybridBrowseView
             }
             else
             {
-                st.Loading = enabled && !filteredOut;
+                st.Loading = enabled && !filteredOut && !skipPlatforms && !deferPlatforms;
                 st.Error = "";
                 st.Items.Clear();
                 if (!enabled || filteredOut || filterChanged) st.RetainedItems.Clear();
@@ -140,7 +175,7 @@ public partial class HybridBrowseView
 
         // 0ms 首屏渲染；无匹配本地结果时清空发现区并显示加载骨架屏
         var mclItems = useMcl ? FilterMclPresets(mc, loader) : [];
-        var mcmodMatched = (useMcmod && (catSource.Length == 0 || catSource == "mcmod") && !_sourceStates["mcmod"].Loading)
+        var mcmodMatched = (mcmodEligible && !_sourceStates["mcmod"].Loading)
             ? FilterMcmodItems()
             : [];
         if (!forceRefresh && _retainedByKey.TryGetValue(cacheKey, out var retained) && retained.Count > 0)
@@ -154,12 +189,12 @@ public partial class HybridBrowseView
         {
             RebuildMergedAndRender();
         }
-        else if (useCf || useMr || needMcmodFetch)
+        else if ((!skipPlatforms && !deferPlatforms && anyPlatformEligible) || needMcmodFetch)
         {
             _mergedItems.Clear();
             RebuildDiscoveryPool();
             RenderSkeletonCards(6);
-            CatalogCountText.Text = string.IsNullOrEmpty(_query) ? "加载中…" : $"正在搜索「{_query}」…";
+            CatalogCountText.Text = hasQuery ? $"正在搜索「{_query}」…" : "加载中…";
         }
         else
         {
@@ -172,57 +207,125 @@ public partial class HybridBrowseView
         // 分类异步合流加载（MC百科整合包 0ms 静态常量，不抢锁不阻塞列表）
         _ = LoadCategoriesAsync(force: false);
 
+        if (deferPlatforms)
+        {
+            if (needMcmodFetch)
+                await FetchMcmodAsync(reqVer, ct, useMcmodOnlineSearch, mc, loader, mcCat, mcmodSort);
+            if (reqVer != _requestVersion || ct.IsCancellationRequested) return;
+
+            if (FilterMcmodItems().Count > 0)
+            {
+                _platformsSkippedByRule = true;
+                _platformsSkippedReason = $"已命中 MC百科，未额外请求 {FormatPlatformLabels(cfEligible, mrEligible)}";
+                UpdateSourcesSummary();
+                UpdatePagination();
+                QueueAssociationLookup(reqVer);
+                return;
+            }
+
+            if (cfEligible) _sourceStates["curseforge"].Loading = true;
+            if (mrEligible) _sourceStates["modrinth"].Loading = true;
+            if (_mergedItems.Count == 0)
+            {
+                RebuildDiscoveryPool();
+                RenderSkeletonCards(6);
+                CatalogCountText.Text = hasQuery ? $"MC百科无结果，正在搜索「{_query}」…" : "加载中…";
+            }
+            UpdateSourcesSummary();
+            var fallbackTasks = StartPlatformFetches(reqVer, ct, cfEligible, mrEligible, mc, loader, sort, catSource, catId);
+            if (fallbackTasks.Count > 0)
+            {
+                try { await Task.WhenAll(fallbackTasks); }
+                catch { }
+            }
+            if (reqVer != _requestVersion || ct.IsCancellationRequested) return;
+            if (_pageTranslateEnabled)
+                StartBatchTranslateCurrentPage();
+            return;
+        }
+
         // 拆除 Task.WhenAll：每个远程源独立并发、先到先合流上屏
         var pendingRemote = new List<Task>();
-
-        if (useCf && (catSource.Length == 0 || catSource == "curseforge"))
-            pendingRemote.Add(FetchSourceAsync("curseforge", reqVer, ct, async token =>
-            {
-                var st = _sourceStates["curseforge"];
-                var cfCat = catSource == "curseforge" ? catId : "";
-                var pageData = await _service.GetPlatformPageAsync(
-                    "curseforge", st.Page, _query, mc, loader, sort, _resourceType, cfCat, token);
-                st.TotalPages = pageData.TotalPages;
-                return pageData.Items.Select(p => BrowseItem.FromPlatformPack(p)).ToList();
-            }));
-
-        if (useMr && (catSource.Length == 0 || catSource == "modrinth"))
-            pendingRemote.Add(FetchSourceAsync("modrinth", reqVer, ct, async token =>
-            {
-                var st = _sourceStates["modrinth"];
-                var mrCat = catSource == "modrinth" ? catId : "";
-                var pageData = await _service.GetPlatformPageAsync(
-                    "modrinth", st.Page, _query, mc, loader, sort, _resourceType, mrCat, token);
-                st.TotalPages = pageData.TotalPages;
-                return pageData.Items.Select(p => BrowseItem.FromPlatformPack(p)).ToList();
-            }));
-
+        if (!skipPlatforms)
+            pendingRemote.AddRange(StartPlatformFetches(reqVer, ct, cfEligible, mrEligible, mc, loader, sort, catSource, catId));
         if (needMcmodFetch)
-            pendingRemote.Add(FetchSourceAsync("mcmod", reqVer, ct, async token =>
-            {
-                var st = _sourceStates["mcmod"];
-                var pageData = await _service.GetMcmodPageAsync(
-                    st.Page, mc, loader, mcCat, _resourceType, mcmodSort, token);
-                st.TotalPages = pageData.TotalPages;
-                if (_resourceType == "datapack" && pageData.Categories.Count > 0)
-                    _ = Dispatcher.BeginInvoke(() => RebuildCategoryCombo());
-                return pageData.Items.Select(p => BrowseItem.FromMcmodPack(p)).ToList();
-            }));
+            pendingRemote.Add(FetchMcmodAsync(reqVer, ct, useMcmodOnlineSearch, mc, loader, mcCat, mcmodSort));
 
         if (pendingRemote.Count == 0)
         {
-            if (useMcmod) QueueAssociationLookup(reqVer);
+            if (mcmodEligible) QueueAssociationLookup(reqVer);
             return;
         }
         try { await Task.WhenAll(pendingRemote); }
         catch { }
 
         if (reqVer != _requestVersion || ct.IsCancellationRequested) return;
-        if (useMcmod)
+        if (mcmodEligible)
             QueueAssociationLookup(reqVer);
         if (_pageTranslateEnabled)
             StartBatchTranslateCurrentPage();
     }
+
+    private Task FetchMcmodAsync(int reqVer, CancellationToken ct, bool useOnlineSearch, string mc, string loader, int mcCat, string mcmodSort)
+        => FetchSourceAsync("mcmod", reqVer, ct, async token =>
+        {
+            var st = _sourceStates["mcmod"];
+            var pageData = useOnlineSearch
+                ? await _service!.SearchMcmodModpacksAsync(_query, st.Page, token)
+                : await _service!.GetMcmodPageAsync(st.Page, mc, loader, mcCat, _resourceType, mcmodSort, token);
+            st.TotalPages = pageData.TotalPages;
+            if (!useOnlineSearch && _resourceType == "datapack" && pageData.Categories.Count > 0)
+                _ = Dispatcher.BeginInvoke(() => RebuildCategoryCombo());
+            return pageData.Items.Select(p => BrowseItem.FromMcmodPack(p)).ToList();
+        });
+
+    private List<Task> StartPlatformFetches(
+        int reqVer, CancellationToken ct, bool cfEligible, bool mrEligible,
+        string mc, string loader, string sort, string catSource, string catId)
+    {
+        var tasks = new List<Task>(2);
+        if (cfEligible)
+            tasks.Add(FetchSourceAsync("curseforge", reqVer, ct, async token =>
+            {
+                var st = _sourceStates["curseforge"];
+                var cfCat = catSource == "curseforge" ? catId : "";
+                var pageData = await _service!.GetPlatformPageAsync(
+                    "curseforge", st.Page, _query, mc, loader, sort, _resourceType, cfCat, token);
+                st.TotalPages = pageData.TotalPages;
+                return pageData.Items.Select(p => BrowseItem.FromPlatformPack(p)).ToList();
+            }));
+
+        if (mrEligible)
+            tasks.Add(FetchSourceAsync("modrinth", reqVer, ct, async token =>
+            {
+                var st = _sourceStates["modrinth"];
+                var mrCat = catSource == "modrinth" ? catId : "";
+                var pageData = await _service!.GetPlatformPageAsync(
+                    "modrinth", st.Page, _query, mc, loader, sort, _resourceType, mrCat, token);
+                st.TotalPages = pageData.TotalPages;
+                return pageData.Items.Select(p => BrowseItem.FromPlatformPack(p)).ToList();
+            }));
+        return tasks;
+    }
+
+    private static bool ContainsChinese(string text)
+    {
+        foreach (var ch in text)
+        {
+            if (ch is (>= '\u4E00' and <= '\u9FFF') or (>= '\u3400' and <= '\u4DBF'))
+                return true;
+        }
+        return false;
+    }
+
+    private static string FormatPlatformLabels(bool useCf, bool useMr)
+        => (useCf, useMr) switch
+        {
+            (true, true) => "CurseForge / Modrinth",
+            (true, false) => "CurseForge",
+            (false, true) => "Modrinth",
+            _ => "平台源"
+        };
 
     private async Task FetchSourceAsync(string source, int reqVer, CancellationToken ct, Func<CancellationToken, Task<List<BrowseItem>>> loader)
     {
@@ -302,9 +405,12 @@ public partial class HybridBrowseView
         if (source == "mcmod")
         {
             var mcCat = catSource == "mcmod" && int.TryParse(catId, out var cid) ? cid : 0;
+            var useOnlineSearch = _mcmodSearchMode && !string.IsNullOrWhiteSpace(_query) && _resourceType == "modpack";
             _ = FetchSourceAsync("mcmod", reqVer, ct, async token =>
             {
-                var p = await _service.GetMcmodPageAsync(st.Page, mc, loader, mcCat, _resourceType, mcmodSort, token);
+                var p = useOnlineSearch
+                    ? await _service.SearchMcmodModpacksAsync(_query, st.Page, token)
+                    : await _service.GetMcmodPageAsync(st.Page, mc, loader, mcCat, _resourceType, mcmodSort, token);
                 st.TotalPages = p.TotalPages;
                 return p.Items.Select(x => BrowseItem.FromMcmodPack(x)).ToList();
             });
@@ -344,9 +450,9 @@ public partial class HybridBrowseView
     {
         if (ChkSourceMcmod.IsChecked != true || _resourceType is not ("modpack" or "datapack")) return [];
         var items = _sourceStates["mcmod"].Items;
-        return string.IsNullOrWhiteSpace(_query)
-            ? items
-            : items.Where(it => MatchesQuery(it, _query)).ToList();
+        if (_mcmodSearchMode || string.IsNullOrWhiteSpace(_query))
+            return items;
+        return items.Where(it => MatchesQuery(it, _query)).ToList();
     }
 
     private List<BrowseItem> FilterMclPresets(string mc, string loader)
@@ -653,7 +759,7 @@ public partial class HybridBrowseView
         card.MouseLeftButtonUp += (_, _) => OpenDetail(item);
         AttachCardHoverOverlay(card, root, img, translateBtn,
             () => item.ShowTranslated || Equals(translateBtn?.Tag, "busy"));
-        _cardRefsById[item.Id] = new CardVisualRefs(card, metaText, statText, descText, translateBtn);
+        _cardRefsById[item.Id] = new CardVisualRefs(card, metaText, statText, descText, translateBtn, img, stripeRect);
         return card;
     }
 
@@ -821,6 +927,7 @@ public partial class HybridBrowseView
                           || (src == "modrinth" && ChkSourceMr.IsChecked == true)
                           || (src == "mcmod" && ChkSourceMcmod.IsChecked == true && _resourceType is "modpack" or "datapack");
             if (!enabled) continue;
+            if (_platformsSkippedByRule && src is "curseforge" or "modrinth") continue;
             var st = _sourceStates[src];
             if (st.Loading)
             {
@@ -834,6 +941,10 @@ public partial class HybridBrowseView
                 var capture = src;
                 actions.Add(($"重试 {label}", () => RetrySingleSource(capture)));
             }
+            else if (src == "mcmod" && _mcmodSearchMode)
+            {
+                parts.Add($"{label} {st.Items.Count}（全站搜索）");
+            }
             else if (src == "mcmod" && !string.IsNullOrWhiteSpace(_query))
             {
                 parts.Add($"{label} {FilterMcmodItems().Count}/{st.Items.Count}（当前页筛选）");
@@ -844,12 +955,29 @@ public partial class HybridBrowseView
             }
         }
 
+        if (_platformsSkippedByRule)
+        {
+            var (catSource, _) = ParseCategorySelection(SelectedValue(ComboCategory));
+            var cfEligible = ChkSourceCf.IsChecked == true && (catSource.Length == 0 || catSource == "curseforge");
+            var mrEligible = ChkSourceMr.IsChecked == true && (catSource.Length == 0 || catSource == "modrinth");
+            if (cfEligible || mrEligible)
+            {
+                actions.Add(($"也搜 {FormatPlatformLabels(cfEligible, mrEligible)}", () =>
+                {
+                    _forcePlatformFilterKey = CurrentFilterKey();
+                    _ = LoadCurrentAsync(resetPage: true);
+                }));
+            }
+        }
+
         if (_associationPaused)
             actions.Add(("重试关联核对", () => QueueAssociationLookup(_requestVersion)));
 
         var summaryText = parts.Count == 0
             ? "未启用任何资源来源，请在上方勾选至少一个来源。"
             : $"当前页 {_mergedItems.Count} 个{ResourceTypeLabel(_resourceType)}（合并去重后） · " + string.Join(" / ", parts);
+        if (parts.Count > 0 && _platformsSkippedByRule && !string.IsNullOrEmpty(_platformsSkippedReason))
+            summaryText += " · " + _platformsSkippedReason;
         if (parts.Count > 0 && !string.IsNullOrEmpty(_associationStatus))
             summaryText += " · " + _associationStatus;
 
@@ -905,6 +1033,7 @@ public partial class HybridBrowseView
                           || (src == "modrinth" && ChkSourceMr.IsChecked == true)
                           || (src == "mcmod" && ChkSourceMcmod.IsChecked == true && _resourceType is "modpack" or "datapack");
             if (!enabled) continue;
+            if (_platformsSkippedByRule && src is "curseforge" or "modrinth") continue;
             var st = _sourceStates[src];
             if (st.Page > 1) canPrev = true;
             if (st.Page < st.TotalPages) canNext = true;
@@ -1110,7 +1239,9 @@ public partial class HybridBrowseView
                         if (ct.IsCancellationRequested || reqVer != _requestVersion) return;
                         _mcmodDetailCache[cacheKey] = detail;
                         _mcmodDetailChecked[cacheKey] = "ok";
+                        var hadIcon = !string.IsNullOrWhiteSpace(item.IconUrl);
                         item.ApplyMcmodDetail(detail);
+                        var iconFilled = !hadIcon && !string.IsNullOrWhiteSpace(item.IconUrl);
                         foreach (var v in item.MinecraftVersions) EnsureMcVersionOption(v);
 
                         if (_cardRefsById.TryGetValue(item.Id, out var cardRefs))
@@ -1124,15 +1255,40 @@ public partial class HybridBrowseView
                                 ? Visibility.Hidden
                                 : Visibility.Visible;
                             cardRefs.DescText.Text = FormatCardDesc(item);
+                            if (iconFilled)
+                            {
+                                var cardStripe = cardRefs.StripeRect;
+                                BrowseImageLoader.Load(cardRefs.ArtImg, item.IconUrl, 96, ok =>
+                                {
+                                    if (cardStripe is not null)
+                                        cardStripe.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
+                                });
+                            }
                         }
                         if (_recRefsById.TryGetValue(item.Id, out var recRefs))
+                        {
                             recRefs.SubText.Text = item.MetaLine;
+                            if (iconFilled)
+                            {
+                                var recStripe = recRefs.StripeRect;
+                                BrowseImageLoader.Load(recRefs.ArtImg, item.IconUrl, 96, ok =>
+                                {
+                                    if (recStripe is not null)
+                                        recStripe.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
+                                });
+                            }
+                        }
                         if (_discoveryPool.Count > 0 && _discoveryPool[_discoveryIndex % _discoveryPool.Count].Id == item.Id)
                         {
                             BannerDesc.Text = FormatCardDesc(item);
                             BannerMcVer.Text = item.MinecraftVersions.Length > 0 ? item.VersionSummary.Replace("MC ", "") : "未提供";
                             BannerMcVer.ToolTip = item.MinecraftVersions.Length > 0 ? string.Join(", ", item.MinecraftVersions) : null;
                             UpdateBannerSecondMeta(item);
+                            if (iconFilled)
+                            {
+                                _lastBannerKey = $"{item.Id}|{item.BackgroundUrl}|{item.IconUrl}";
+                                BrowseImageLoader.Load(BannerImage, item.IconUrl, 480);
+                            }
                         }
 
                         // 原地移除被百科关联确认去重的 CF/Modrinth 卡片，绝不触发全量重建

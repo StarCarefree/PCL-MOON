@@ -108,20 +108,26 @@ public sealed class McmodCatalog(HttpClient http)
             html => ParseDetail(html, id, resourceType), token).ConfigureAwait(false);
     }
 
-    public static Uri SearchAddress(string query)
+    public static Uri SearchAddress(string query, int page = 1)
     {
+        if (page is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(page));
         var text = query.Trim();
         if (text.Length is < 1 or > 80 || text.Any(char.IsControl)) throw new ArgumentException("无效的百科搜索词。");
-        return new Uri("https://search.mcmod.cn/s?key=" + Uri.EscapeDataString(text));
+        return new Uri("https://search.mcmod.cn/s?key=" + Uri.EscapeDataString(text) + "&filter=2" + (page > 1 ? $"&page={page}" : ""));
+    }
+
+    public async Task<McmodPage> SearchModpacksPageAsync(string query, int page = 1, CancellationToken token = default)
+    {
+        var address = SearchAddress(query, page);
+        return (McmodPage)await CachedAsync("search:" + address.AbsoluteUri, address.AbsoluteUri, html => ParseSearchPage(html, page), token).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<McmodPack>> SearchModpacksAsync(string query, CancellationToken token = default)
-    {
-        var address = SearchAddress(query);
-        return (IReadOnlyList<McmodPack>)await CachedAsync("search:" + address.AbsoluteUri, address.AbsoluteUri, ParseSearch, token).ConfigureAwait(false);
-    }
+        => (await SearchModpacksPageAsync(query, 1, token).ConfigureAwait(false)).Items;
 
-    public static IReadOnlyList<McmodPack> ParseSearch(string html)
+    public static IReadOnlyList<McmodPack> ParseSearch(string html) => ParseSearchPage(html, 1).Items;
+
+    public static McmodPage ParseSearchPage(string html, int page = 1)
     {
         var root = Document(html);
         var nodes = ByClass(root, "result-item").ToArray();
@@ -138,12 +144,18 @@ public sealed class McmodCatalog(HttpClient http)
             var body = ByClass(node, "body").FirstOrDefault();
             var desc = Text(body);
             if (desc == name) desc = "";
+            if (desc.Length > 0)
+                desc = Regex.Replace(Regex.Replace(desc, @"\[[^\]]{1,40}\]", " "), @"\s+", " ").Trim();
             items.Add(new McmodPack { WikiId = id, ResourceType = "modpack", Name = name, Description = desc });
-            if (items.Count >= 12) break;
+            if (items.Count >= 30) break;
         }
         if (items.Count == 0 && !html.Contains("没有找到", StringComparison.Ordinal) && !html.Contains("search-result", StringComparison.Ordinal) && !html.Contains("result-item", StringComparison.Ordinal))
             throw new InvalidDataException("未识别到百科搜索结果，页面可能暂不可用。");
-        return items;
+        var pages = root.Descendants("a")
+            .Where(a => a.Attributes["data-page"] is not null)
+            .Select(a => int.TryParse(a.GetAttributeValue("data-page", ""), out var p) ? p : 1)
+            .DefaultIfEmpty(1).Max();
+        return new McmodPage(page, Math.Clamp(pages, page, 100), items);
     }
 
     private static int ModpackId(HtmlNode anchor)

@@ -17,7 +17,7 @@ internal sealed class BrowseItem
     public string EnglishName { get; set; } = "";
     public string Description { get; set; } = "";
     public string TranslatedDescription { get; set; } = "";
-    public string IconUrl { get; init; } = "";
+    public string IconUrl { get; set; } = "";
     public string BackgroundUrl { get; init; } = "";
     public string Website { get; init; } = "";
     public string[] MinecraftVersions { get; set; } = [];
@@ -70,6 +70,7 @@ internal sealed class BrowseItem
     {
         if (!string.IsNullOrWhiteSpace(detail.EnglishName)) EnglishName = detail.EnglishName;
         if (!string.IsNullOrWhiteSpace(detail.Description)) Description = detail.Description;
+        if (!string.IsNullOrWhiteSpace(detail.Icon)) IconUrl = detail.Icon;
         if (detail.MinecraftVersions.Length > 0) MinecraftVersions = detail.MinecraftVersions;
         if (detail.Loaders.Length > 0) Loaders = detail.Loaders;
         if (detail.Authors.Length > 0) Authors = detail.Authors;

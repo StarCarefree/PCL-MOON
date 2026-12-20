@@ -55,6 +55,10 @@ public partial class HybridBrowseView : UserControl
     private string _query = "";
     private string _lastLoadedFilterKey = "";
     private string _lastMcmodPageKey = "";
+    private bool _mcmodSearchMode;
+    private bool _platformsSkippedByRule;
+    private string _platformsSkippedReason = "";
+    private string _forcePlatformFilterKey = "";
     private int _requestVersion;
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _assocCts;
@@ -318,6 +322,10 @@ public partial class HybridBrowseView : UserControl
             _platformCats.Clear();
             _lastLoadedFilterKey = "";
             _lastMcmodPageKey = "";
+            _mcmodSearchMode = false;
+            _platformsSkippedByRule = false;
+            _platformsSkippedReason = "";
+            _forcePlatformFilterKey = "";
             _lastHostTaskFp = "";
             _lastHostDataFp = "";
             _initialLoaded = false;
@@ -753,6 +761,7 @@ public partial class HybridBrowseView : UserControl
         _isComposing = false;
         var next = SearchBox.Text.Trim();
         var sameQuery = string.Equals(next, _query, StringComparison.Ordinal);
+        if (!sameQuery) _forcePlatformFilterKey = "";
         _query = next;
         if (_resourceType == "server") RenderServers();
         else _ = LoadCurrentAsync(resetPage: true, forceRefresh: sameQuery);
@@ -762,6 +771,7 @@ public partial class HybridBrowseView : UserControl
     {
         var next = SearchBox.Text.Trim();
         if (string.Equals(next, _query, StringComparison.Ordinal)) return;
+        _forcePlatformFilterKey = "";
         _query = next;
         if (_resourceType == "server") RenderServers();
         else _ = LoadCurrentAsync(resetPage: true);
@@ -771,6 +781,7 @@ public partial class HybridBrowseView : UserControl
     {
         _searchDebounceTimer.Stop();
         _isComposing = false;
+        _forcePlatformFilterKey = "";
         _suppressEvents = true;
         SearchBox.Text = "";
         _suppressEvents = false;
@@ -840,6 +851,7 @@ public partial class HybridBrowseView : UserControl
         _suppressEvents = true;
         _searchDebounceTimer.Stop();
         _isComposing = false;
+        _forcePlatformFilterKey = "";
         SearchBox.Text = "";
         _query = "";
         ComboMcVersion.SelectedIndex = 0;

@@ -422,7 +422,7 @@ public partial class HybridBrowseView
             row.MouseLeftButtonUp += (_, _) => OpenDetail(item);
             RecommendList.Children.Add(row);
 
-            var refs = new RecVisualRefs(row, hoverPlate, selectedPlate, bottomEdge, marker, markerScale, artBox, title, sub);
+            var refs = new RecVisualRefs(row, hoverPlate, selectedPlate, bottomEdge, marker, markerScale, artBox, title, sub, img, stripeRect);
             _recRows.Add(refs);
             _recRefsById[item.Id] = refs;
         }
