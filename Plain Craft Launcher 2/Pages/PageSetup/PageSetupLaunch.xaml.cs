@@ -15,11 +15,25 @@ namespace PCL;
 public partial class PageSetupLaunch
 {
     private bool isLoad;
+    private DispatcherTimer? _ramTimer;
 
     public PageSetupLaunch()
     {
         Loaded += PageSetupLaunch_Loaded;
+        Unloaded += PageSetupLaunch_Unloaded;
         InitializeComponent();
+    }
+
+    private void PageSetupLaunch_Unloaded(object sender, RoutedEventArgs e)
+    {
+        _ramTimer?.Stop();
+    }
+
+    public override void DetachForUnload()
+    {
+        _ramTimer?.Stop();
+        _ramTimer = null;
+        base.DetachForUnload();
     }
 
     private void PageSetupLaunch_Loaded(object sender, RoutedEventArgs e)
@@ -33,6 +47,13 @@ public partial class PageSetupLaunch
         else
             BtnSwitch.Visibility = Visibility.Visible;
 
+        if (_ramTimer is null)
+        {
+            _ramTimer = new DispatcherTimer { Interval = new TimeSpan(0, 0, 0, 1) };
+            _ramTimer.Tick += (_, _) => RefreshRam();
+        }
+        _ramTimer.Start();
+
         // 非重复加载部分
         if (isLoad)
             return;
@@ -42,10 +63,6 @@ public partial class PageSetupLaunch
         Reload();
         ModAnimation.AniControlEnabled -= 1;
 
-        // 内存自动刷新
-        var timer = new DispatcherTimer { Interval = new TimeSpan(0, 0, 0, 1) };
-        timer.Tick += (_, _) => RefreshRam();
-        timer.Start();
         RectRamGame.SizeChanged += (s, e) => RefreshRamText();
     }
 
@@ -294,7 +311,8 @@ public partial class PageSetupLaunch
     /// </summary>
     public void RefreshRam(bool showAnim)
     {
-        if (LabRamGame is null || LabRamUsed is null || ModMain.frmMain.pageCurrent != FormMain.PageType.Setup ||
+        if (LabRamGame is null || LabRamUsed is null || ModMain.frmMain is null || ModMain.frmSetupLeft is null ||
+            ModMain.frmMain.pageCurrent != FormMain.PageType.Setup ||
             ModMain.frmSetupLeft.pageID != FormMain.PageSubType.SetupLaunch)
             return;
         // 获取内存情况

@@ -331,6 +331,13 @@ public partial class PageInstanceScreenshot : IRefreshable
         }
     }
 
+    public override void DetachForUnload()
+    {
+        PanList?.Children.Clear();
+        fileList.Clear();
+        base.DetachForUnload();
+    }
+
     private void BtnOpenFolder_Click(object sender, MouseButtonEventArgs e)
     {
         if (!Directory.Exists(screenshotPath))

@@ -470,6 +470,9 @@ public partial class MyLocalCompItem
 
     internal string RawTitleText { get; private set; } = "";
     internal string RawDescriptionText { get; private set; } = "";
+    internal string? LastFormattedTitle { get; set; }
+    internal string? LastFormattedDesc { get; set; }
+    internal bool? LastFormattedDarkMode { get; set; }
 
     // 标题
     public string Title
@@ -503,7 +506,10 @@ public partial class MyLocalCompItem
                 return;
             RawTitleText = value;
             field = rawValue;
-            ModStyle.MinecraftFormatter.SetColorfulTextLab(value, LabTitle, ThemeManager.IsDarkMode);
+            var isDarkMode = ThemeManager.IsDarkMode;
+            ModStyle.MinecraftFormatter.SetColorfulTextLab(value, LabTitle, isDarkMode);
+            LastFormattedTitle = value;
+            LastFormattedDarkMode = isDarkMode;
         }
     }
 
@@ -530,7 +536,10 @@ public partial class MyLocalCompItem
             if (string.Equals(RawDescriptionText, value, StringComparison.Ordinal))
                 return;
             RawDescriptionText = value;
-            ModStyle.MinecraftFormatter.SetColorfulTextLab(value, LabInfo, ThemeManager.IsDarkMode);
+            var isDarkMode = ThemeManager.IsDarkMode;
+            ModStyle.MinecraftFormatter.SetColorfulTextLab(value, LabInfo, isDarkMode);
+            LastFormattedDesc = value;
+            LastFormattedDarkMode = isDarkMode;
         }
     }
 
@@ -708,8 +717,7 @@ public partial class MyLocalCompItem
             return;
         for (int i = CurrentSwipe.Start, loopTo = CurrentSwipe.End; i <= loopTo; i++)
         {
-            var item = (MyLocalCompItem)elements[i];
-            if (item.Visibility != Visibility.Visible)
+            if (elements[i] is not MyLocalCompItem item || item.Visibility != Visibility.Visible)
                 continue;
             item.InitLate(item, (EventArgs)e);
             item.Checked = CurrentSwipe.SwipeToState;

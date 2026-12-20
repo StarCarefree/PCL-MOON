@@ -8,6 +8,7 @@ namespace PCL.Core.Utils.OS;
 public static class HardwareInfo
 {
     private static readonly object _Lock = new();
+    private static volatile bool _initialized;
     
     /// <summary>
     /// 系统 CPU 信息
@@ -26,6 +27,16 @@ public static class HardwareInfo
 
     public readonly record struct GPUInfo(string Name, string DriverVersion, long Memory);
 
+    public static void EnsureInitialized()
+    {
+        if (_initialized) return;
+        lock (_Lock)
+        {
+            if (_initialized) return;
+            GetHardwareInfo();
+        }
+    }
+
     /// <summary>
     /// 获取系统信息，例如 CPU 与 GPU，并存储到 CPUName 和 GPUs
     /// </summary>
@@ -35,10 +46,12 @@ public static class HardwareInfo
         var cpuName = (string?)null;
         try
         {
-            using var searcher = new ManagementObjectSearcher(@"root\CIMV2", "SELECT * FROM Win32_Processor");
-            foreach (ManagementObject queryObj in searcher.Get())
+            using var searcher = new ManagementObjectSearcher(@"root\CIMV2", "SELECT Name FROM Win32_Processor");
+            using var results = searcher.Get();
+            foreach (ManagementObject queryObj in results)
             {
-                cpuName = queryObj["Name"]?.ToString()?.Trim();
+                using (queryObj)
+                    cpuName = queryObj["Name"]?.ToString()?.Trim();
                 break;
             }
         }
@@ -52,18 +65,22 @@ public static class HardwareInfo
         try
         {
             using var searcher =
-                new ManagementObjectSearcher(@"root\CIMV2", "SELECT * FROM Win32_VideoController");
-            foreach (ManagementObject queryObj in searcher.Get())
+                new ManagementObjectSearcher(@"root\CIMV2", "SELECT Name, DriverVersion, AdapterRAM FROM Win32_VideoController");
+            using var results = searcher.Get();
+            foreach (ManagementObject queryObj in results)
             {
-                var gpuInfo = new GPUInfo
+                using (queryObj)
                 {
-                    Name = queryObj["Name"]?.ToString() ?? "",
-                    DriverVersion = queryObj["DriverVersion"]?.ToString() ?? "",
-                    Memory = queryObj["AdapterRAM"] is not null and not DBNull
-                        ? Convert.ToInt64(queryObj["AdapterRAM"]) / (1024 * 1024)
-                        : 0
-                };
-                gpuList.Add(gpuInfo);
+                    var gpuInfo = new GPUInfo
+                    {
+                        Name = queryObj["Name"]?.ToString() ?? "",
+                        DriverVersion = queryObj["DriverVersion"]?.ToString() ?? "",
+                        Memory = queryObj["AdapterRAM"] is not null and not DBNull
+                            ? Convert.ToInt64(queryObj["AdapterRAM"]) / (1024 * 1024)
+                            : 0
+                    };
+                    gpuList.Add(gpuInfo);
+                }
             }
         }
         catch (Exception ex)
@@ -77,6 +94,7 @@ public static class HardwareInfo
                 CPUName = cpuName;
             if (gpuList.Count > 0)
                 GPUs = gpuList;
+            _initialized = true;
         }
         LogWrapper.Info("已获取系统硬件信息");
     }

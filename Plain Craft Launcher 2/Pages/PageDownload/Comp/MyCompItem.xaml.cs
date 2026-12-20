@@ -187,6 +187,16 @@ public partial class MyCompItem
         return formattedText.Width > textBlock.ActualWidth;
     }
 
+    private static readonly SolidColorBrush TagBackgroundBrush = CreateFrozenBrush(Color.FromArgb(17, 0, 0, 0));
+    private static readonly SolidColorBrush TagForegroundBrush = CreateFrozenBrush(Color.FromRgb(134, 134, 134));
+
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
     // Tag
     public List<string> Tags
     {
@@ -198,7 +208,7 @@ public partial class MyCompItem
             {
                 var newTag = new Border
                 {
-                    Background = new SolidColorBrush(Color.FromArgb(17, 0, 0, 0)),
+                    Background = TagBackgroundBrush,
                     Padding = new Thickness(3d, 1d, 3d, 1d),
                     CornerRadius = new CornerRadius(3d),
                     Margin = new Thickness(0d, 0d, 3d, 0d),
@@ -208,7 +218,7 @@ public partial class MyCompItem
                 var tagTextBlock = new TextBlock
                 {
                     Text = tagText,
-                    Foreground = new SolidColorBrush(Color.FromRgb(134, 134, 134)),
+                    Foreground = TagForegroundBrush,
                     FontSize = 11d
                 };
                 newTag.Child = tagTextBlock;

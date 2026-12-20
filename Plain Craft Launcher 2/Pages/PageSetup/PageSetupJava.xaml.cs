@@ -24,6 +24,9 @@ public partial class PageSetupJava
 
     private void PageSetupLaunch_Loaded(object sender, RoutedEventArgs e)
     {
+        if (isLoad)
+            return;
+        isLoad = true;
         PageLoaderInit(PanLoad, CardLoad, PanMain, null, loader, _ => OnLoadFinished(), Load_Input);
     }
 

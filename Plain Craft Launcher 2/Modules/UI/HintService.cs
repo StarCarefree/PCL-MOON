@@ -41,19 +41,39 @@ public static class HintService
     {
         try
         {
-            ModMain.frmMain!.PanHint.HorizontalAlignment = HorizontalAlignment.Right;
-            ModMain.frmMain.PanHint.VerticalAlignment = VerticalAlignment.Bottom;
+            if (ModMain.frmMain is not { } frmMain)
+                return;
 
-            var extraHeight = ModMain.frmMain.PanExtraButtons.ActualHeight;
-            ModMain.frmMain.PanHint.Margin = new Thickness(0, 0, 0, extraHeight > 0 ? extraHeight + 20 : 20);
+            var hasWaiting = !HintWaiting.IsEmpty;
+            if (!hasWaiting && frmMain.PanHint.Children.Count == 0)
+                return;
 
-            if (!HintWaiting.Any())
+            if (frmMain.PanHint.HorizontalAlignment != HorizontalAlignment.Right)
+                frmMain.PanHint.HorizontalAlignment = HorizontalAlignment.Right;
+            if (frmMain.PanHint.VerticalAlignment != VerticalAlignment.Bottom)
+                frmMain.PanHint.VerticalAlignment = VerticalAlignment.Bottom;
+
+            var extraHeight = frmMain.PanExtraButtons.ActualHeight;
+            var targetBottom = extraHeight > 0 ? extraHeight + 20 : 20;
+            if (Math.Abs(frmMain.PanHint.Margin.Bottom - targetBottom) > 0.01)
+                frmMain.PanHint.Margin = new Thickness(0, 0, 0, targetBottom);
+
+            if (!hasWaiting)
                 return;
 
             var currentHint = HintWaiting[0];
 
-            var duplicate = ModMain.frmMain.PanHint.Children.OfType<MyToast>()
-                .FirstOrDefault(t => !t.IsDismissing && t.Context == currentHint.Text && t.ToastType == currentHint.Type);
+            MyToast? duplicate = null;
+            MyToast? oldest = null;
+            var activeCount = 0;
+            foreach (var child in frmMain.PanHint.Children)
+            {
+                if (child is not MyToast item || item.IsDismissing) continue;
+                activeCount++;
+                oldest ??= item;
+                if (duplicate is null && item.Context == currentHint.Text && item.ToastType == currentHint.Type)
+                    duplicate = item;
+            }
             if (duplicate != null)
             {
                 duplicate.Emphasize();
@@ -61,10 +81,8 @@ public static class HintService
                 return;
             }
 
-            var activeCount = ModMain.frmMain.PanHint.Children.OfType<MyToast>().Count(t => !t.IsDismissing);
             if (activeCount >= 5)
             {
-                var oldest = ModMain.frmMain.PanHint.Children.OfType<MyToast>().FirstOrDefault(t => !t.IsDismissing);
                 oldest?.Dismiss();
                 return;
             }

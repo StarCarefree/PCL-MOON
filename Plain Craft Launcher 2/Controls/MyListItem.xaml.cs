@@ -276,6 +276,16 @@ public partial class MyListItem : IMyRadio
         }
     }
 
+    private static readonly SolidColorBrush TagBackgroundBrush = CreateFrozenBrush(Color.FromArgb(17, 0, 0, 0));
+    private static readonly SolidColorBrush TagForegroundBrush = CreateFrozenBrush(Color.FromRgb(134, 134, 134));
+
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
     /// <summary>
     ///     标签，可以传入 String 和 List(Of String)
     /// </summary>
@@ -292,7 +302,7 @@ public partial class MyListItem : IMyRadio
             {
                 var newTag = new Border
                 {
-                    Background = new SolidColorBrush(Color.FromArgb(17, 0, 0, 0)),
+                    Background = TagBackgroundBrush,
                     Padding = new Thickness(3d, 1d, 3d, 1d),
                     CornerRadius = new CornerRadius(3d),
                     Margin = new Thickness(0d, 0d, 3d, 0d),
@@ -302,7 +312,7 @@ public partial class MyListItem : IMyRadio
                 var tagTextBlock = new TextBlock
                 {
                     Text = TagText,
-                    Foreground = new SolidColorBrush(Color.FromRgb(134, 134, 134)),
+                    Foreground = TagForegroundBrush,
                     FontSize = 11d
                 };
                 newTag.Child = tagTextBlock;
@@ -600,6 +610,7 @@ public partial class MyListItem : IMyRadio
                     Tag = this,
                     IsHitTestVisible = LogoClickable,
                     Source = logo,
+                    DecodePixelWidth = 96,
                     RenderTransformOrigin = new Point(0.5d, 0.5d),
                     RenderTransform = new ScaleTransform { ScaleX = LogoScale, ScaleY = LogoScale },
                     SnapsToDevicePixels = true,
@@ -609,12 +620,16 @@ public partial class MyListItem : IMyRadio
             }
             else if (logo.EndsWithF(".png", true) || logo.EndsWithF(".jpg", true) || logo.EndsWithF(".webp", true))
             {
-                // 位图
+                // 位图：头颅/披风保持原尺寸以保像素锐度，其余列表图标按需缩略解码并冻结画刷
+                var isPixelArt = logo.Contains(ModBase.pathTemp + @"Cache\Skin\Head") ||
+                                 logo.Contains(ModBase.pathTemp + @"Cache\Cape");
+                var logoBrush = new ImageBrush((ImageSource)new MyBitmap(logo, isPixelArt ? 0 : 96)) { Stretch = Stretch.Uniform };
+                if (logoBrush.CanFreeze) logoBrush.Freeze();
                 pathLogo = new Canvas
                 {
                     Tag = this,
                     IsHitTestVisible = LogoClickable,
-                    Background = new ImageBrush((ImageSource)new MyBitmap(logo)) { Stretch = Stretch.Uniform },
+                    Background = logoBrush,
                     RenderTransformOrigin = new Point(0.5d, 0.5d),
                     RenderTransform = new ScaleTransform { ScaleX = LogoScale, ScaleY = LogoScale },
                     SnapsToDevicePixels = true,
@@ -622,8 +637,7 @@ public partial class MyListItem : IMyRadio
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch
                 };
-                if (logo.Contains(ModBase.pathTemp + @"Cache\Skin\Head") ||
-                    logo.Contains(ModBase.pathTemp + @"Cache\Cape"))
+                if (isPixelArt)
                     RenderOptions.SetBitmapScalingMode(pathLogo, BitmapScalingMode.NearestNeighbor);
                 else
                     RenderOptions.SetBitmapScalingMode(pathLogo, BitmapScalingMode.Linear);

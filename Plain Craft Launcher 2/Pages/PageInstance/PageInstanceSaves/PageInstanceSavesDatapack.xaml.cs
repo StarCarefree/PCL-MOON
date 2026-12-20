@@ -159,7 +159,7 @@ public partial class PageInstanceSavesDatapack : IRefreshable
 
     public void Refresh()
     {
-        ModMain.frmInstanceSavesDatapack.ReloadDatapackFileList(true);
+        ReloadDatapackFileList(true);
         ModBase.Log("[Datapack] 刷新数据包列表");
     }
 
@@ -189,6 +189,26 @@ public partial class PageInstanceSavesDatapack : IRefreshable
     /// <summary>
     ///     已加载的数据包 UI 缓存。Key 为数据包的 RawPath。
     /// </summary>
+    private readonly List<(ModLocalComp.LocalCompFile Entry, ModLocalComp.LocalCompFile.OnCompUpdateEventHandler Handler)> _compUpdateBindings = [];
+
+    private void UnbindAllCompUpdates()
+    {
+        foreach (var (entry, handler) in _compUpdateBindings)
+            entry.OnCompUpdate -= handler;
+        _compUpdateBindings.Clear();
+    }
+
+    public override void DetachForUnload()
+    {
+        if (ModMain.frmMain is not null) ModMain.frmMain.KeyDown -= FrmMain_KeyDown;
+        if (ModLocalComp.compResourceListLoader.input?.compType == ModComp.CompType.DataPack)
+            ModLoader.LoaderFolderReset(ModLocalComp.compResourceListLoader);
+        UnbindAllCompUpdates();
+        PanList?.Children.Clear();
+        datapackItems.Clear();
+        base.DetachForUnload();
+    }
+
     public Dictionary<string, MyLocalCompItem> datapackItems = new();
 
     /// <summary>
@@ -219,6 +239,7 @@ public partial class PageInstanceSavesDatapack : IRefreshable
             }
 
             // 修改缓存
+            UnbindAllCompUpdates();
             datapackItems.Clear();
             var itemsToShow = ModLocalComp.compResourceListLoader.output.ToList();
 
@@ -257,7 +278,9 @@ public partial class PageInstanceSavesDatapack : IRefreshable
                 Checked = selectedDatapacks.Contains(entry.RawPath)
             };
             newItem.CurrentSwipe = currentSwipSelect;
-            entry.OnCompUpdate += _ => newItem.Refresh();
+            ModLocalComp.LocalCompFile.OnCompUpdateEventHandler onUpdate = _ => newItem.Refresh();
+            entry.OnCompUpdate += onUpdate;
+            _compUpdateBindings.Add((entry, onUpdate));
             newItem.RefreshImmediate();
             ModAnimation.AniControlEnabled -= 1;
             return newItem;

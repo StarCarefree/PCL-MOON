@@ -2905,6 +2905,8 @@ public static class ModBase
             }
         }
 
+        public bool IsEmpty => Count == 0;
+
         public bool IsReadOnly => ((ICollection<T>)_internalList).IsReadOnly;
 
         public bool Contains(T item)

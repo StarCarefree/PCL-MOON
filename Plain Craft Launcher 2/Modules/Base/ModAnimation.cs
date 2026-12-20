@@ -136,8 +136,17 @@ public static partial class ModAnimation
                 i += 1;
                 // 初始化
                 var entry = snapshot[i];
+                if (entry.isFirstFrame)
+                {
+                    // 首帧跳过入队前已累积的旧 deltaTick，避免冷首帧布局阻塞吞掉进入过渡动画
+                    entry.isFirstFrame = false;
+                    continue;
+                }
                 if (entry.startTick > aniLastTick)
                     continue; // 跳过本刻之后开始的动画
+                var entryDelta = entry.clampFrameDelta
+                    ? (int)Math.Round(Math.Min(deltaTick, Math.Max(1d, 33d * aniSpeed)))
+                    : deltaTick;
                 var canRemoveAfter = true; // 是否应该去除“之后”标记
                 var ii = 0;
 
@@ -150,7 +159,7 @@ public static partial class ModAnimation
                     {
                         canRemoveAfter = false; // 取消“之后”标记 
                         // 增加执行时间
-                        anim.timeFinished += deltaTick;
+                        anim.timeFinished += entryDelta;
                         // 执行动画
                         if (anim.timeFinished > 0)
                         {
@@ -473,6 +482,8 @@ public static partial class ModAnimation
     {
         public List<AniData> data;
         public long startTick;
+        public bool isFirstFrame;
+        public bool clampFrameDelta;
         public int Uuid = ModBase.GetUuid();
     }
 
@@ -1544,7 +1555,12 @@ public static partial class ModAnimation
             aniLastTick = TimeUtils.GetTimeTick(); // 避免处理动画时已经造成了极大的延迟，导致动画突然结束
         // 添加到正在执行的动画组
         var newEntry = new AniGroupEntry
-            { data = ModBase.GetFullList<AniData>(aniGroup), startTick = TimeUtils.GetTimeTick() };
+        {
+            data = ModBase.GetFullList<AniData>(aniGroup),
+            startTick = TimeUtils.GetTimeTick(),
+            isFirstFrame = refreshTime,
+            clampFrameDelta = refreshTime
+        };
         if (string.IsNullOrEmpty(name))
             name = newEntry.Uuid.ToString();
         else

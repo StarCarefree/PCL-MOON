@@ -978,8 +978,8 @@ public partial class PageDownloadCompDetail
                         {
                             foreach (var item in list)
                                 stack.Children.Add(item.ToListItem(
-                                    (sender, e) => ModMain.frmDownloadCompDetail.Install_Click((MyListItem)sender, e),
-                                    ModMain.frmDownloadCompDetail.Save_Click, badDisplayName));
+                                    (sender, e) => Install_Click((MyListItem)sender, e),
+                                    Save_Click, badDisplayName));
                             break;
                         }
                         case ModComp.CompType.World:
@@ -987,8 +987,8 @@ public partial class PageDownloadCompDetail
                             foreach (var item in list)
                                 stack.Children.Add(item.ToListItem(
                                     (sender, e) =>
-                                        ModMain.frmDownloadCompDetail.InstallWorld_Click((MyListItem)sender, e),
-                                    ModMain.frmDownloadCompDetail.Save_Click, badDisplayName));
+                                        InstallWorld_Click((MyListItem)sender, e),
+                                    Save_Click, badDisplayName));
                             break;
                         }
 
@@ -996,7 +996,7 @@ public partial class PageDownloadCompDetail
                         {
                             ModComp.CompFilesCardPreload(stack, list);
                             foreach (var item in list)
-                                stack.Children.Add(item.ToListItem(ModMain.frmDownloadCompDetail.Save_Click,
+                                stack.Children.Add(item.ToListItem(Save_Click,
                                     badDisplayName: badDisplayName));
                             break;
                         }
@@ -1033,6 +1033,14 @@ public partial class PageDownloadCompDetail
                 ModBase.LogLevel.Feedback,
                 userSummary: Lang.Text("Download.Comp.Error.OperationFailed"));
         }
+    }
+
+    public override void DetachForUnload()
+    {
+        PanResults?.Children.Clear();
+        PanInstanceFilter?.Children.Clear();
+        PanModLoaderFilter?.Children.Clear();
+        base.DetachForUnload();
     }
 
     /// <summary>

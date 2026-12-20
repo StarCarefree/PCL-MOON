@@ -26,6 +26,7 @@ internal sealed partial class WebUiController : IDisposable
     private DependencyPropertyDescriptor? _modalVisibility;
     private CancellationTokenSource? _suspendCts;
     private int _generation;
+    private int _activeRequests;
     private bool _ready;
     private bool _revealed;
     private bool _disposed;
@@ -146,12 +147,13 @@ internal sealed partial class WebUiController : IDisposable
                 {
                     _ready = true;
                     SendBootstrap(core);
-                    try { _library?.Capture(); }
+                    try { _library?.EnsureScanned(); }
                     catch (Exception ex) { ModBase.Log(ex, "浏览页首次扫描整合包失败", ModBase.LogLevel.Debug); }
                     Refresh(force: true);
                     SendPendingPluginBrowse();
                 }
                 Reveal(view, form, generation);
+                if (!IsPresented || _hostBackground) EnterLowMemoryState();
             });
             _timer = new DispatcherTimer(DispatcherPriority.Background, form.Dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
             _timer.Tick += OnTick;
@@ -204,8 +206,13 @@ internal sealed partial class WebUiController : IDisposable
             return;
         }
         _hostBackground = isBackground;
+        UpdatePresentation();
         if (isBackground) EnterLowMemoryState();
-        else if (IsPresented) EnsureActiveMemoryState();
+        else if (IsPresented)
+        {
+            if (_view is null && _form is { } form) _ = AttachAsync(form);
+            else EnsureActiveMemoryState();
+        }
     }
 
     public void Hide()
@@ -223,7 +230,7 @@ internal sealed partial class WebUiController : IDisposable
     {
         if (_view is null || _form is null) return;
         // A WPF overlay cannot cover WebView2's child HWND. Hide the browser during native modal dialogs.
-        var visible = IsPresented && _form.PanMsgBackground.Visibility != Visibility.Visible;
+        var visible = IsPresented && !_hostBackground && _form.PanMsgBackground.Visibility != Visibility.Visible;
         // 加载期间保持 Hidden：WebView 照常初始化和布局，但不遮住下方的骨架
         _view.Visibility = !visible ? Visibility.Collapsed : _revealed ? Visibility.Visible : Visibility.Hidden;
         if (visible && !_hostBackground) EnsureActiveMemoryState();
@@ -275,22 +282,54 @@ internal sealed partial class WebUiController : IDisposable
         _suspendCts = cts;
         var generation = _generation;
         var token = cts.Token;
-        _ = ScheduleSuspendAsync(core, generation, token);
+        _ = ScheduleBackgroundLifecycleAsync(core, generation, token);
     }
 
-    private async Task ScheduleSuspendAsync(CoreWebView2 core, int generation, CancellationToken token)
+    private static TimeSpan GetIdleReleaseDelay(bool isHostBackground)
+    {
+#if DEBUG
+        if (int.TryParse(Environment.GetEnvironmentVariable("PCL_WEBUI_IDLE_RELEASE_SECONDS"), out var overrideSec) && overrideSec >= 15)
+            return TimeSpan.FromSeconds(overrideSec);
+#endif
+        return isHostBackground ? TimeSpan.FromSeconds(30) : TimeSpan.FromSeconds(90);
+    }
+
+    private async Task ScheduleBackgroundLifecycleAsync(CoreWebView2 core, int generation, CancellationToken token)
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(15), token);
+            var suspendDelay = TimeSpan.FromSeconds(15);
+            await Task.Delay(suspendDelay, token);
             if (token.IsCancellationRequested || _disposed || generation != _generation || _form is null) return;
             await SwitchToUiAsync(_form.Dispatcher);
             if (token.IsCancellationRequested || _disposed || generation != _generation || !_ready) return;
             if ((IsPresented && !_hostBackground) || _view?.Visibility != Visibility.Collapsed || _view.CoreWebView2 != core) return;
-            _suspended = await core.TrySuspendAsync();
+
+            // 仅在宿主窗口已隐藏/最小化时才调用 TrySuspendAsync；前台切原生页保持 Low，避免 V8 全堆扫描软缺页推高 renderer PWS
+            if (_hostBackground && !_suspended)
+                _suspended = await core.TrySuspendAsync();
+
+            var releaseDelay = GetIdleReleaseDelay(_hostBackground);
+            var remaining = releaseDelay - suspendDelay;
+            if (remaining > TimeSpan.Zero)
+                await Task.Delay(remaining, token);
+            if (token.IsCancellationRequested || _disposed || generation != _generation || _form is null) return;
+            await SwitchToUiAsync(_form.Dispatcher);
+            if (token.IsCancellationRequested || _disposed || generation != _generation || !_ready) return;
+            if (IsPresented && !_hostBackground) return;
+            while (Volatile.Read(ref _activeRequests) > 0 || (_library?.IsBusy ?? false))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), token);
+                if (token.IsCancellationRequested || _disposed || generation != _generation || _form is null) return;
+                await SwitchToUiAsync(_form.Dispatcher);
+                if (token.IsCancellationRequested || _disposed || generation != _generation || !_ready) return;
+                if (IsPresented && !_hostBackground) return;
+            }
+            ReleaseView();
+            ModBase.Log("[WebUi] 浏览页后台空闲超时，已释放 WebView2 进程树", ModBase.LogLevel.Debug);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { ModBase.Log(ex, "挂起浏览页进程失败", ModBase.LogLevel.Debug); }
+        catch (Exception ex) { ModBase.Log(ex, "管理浏览页后台生命周期失败", ModBase.LogLevel.Debug); }
     }
 
     private async void OnTick(object? sender, EventArgs e)
@@ -298,7 +337,7 @@ internal sealed partial class WebUiController : IDisposable
         if (_disposed || !IsPresented || _form is not { } form || form.WindowState == WindowState.Minimized || form.Hidden || form.PanMsgBackground.Visibility == Visibility.Visible) return;
         try
         {
-            try { _library?.Capture(); }
+            try { _library?.EnsureScanned(); }
             catch (Exception ex) { ModBase.Log(ex, "浏览页扫描整合包失败", ModBase.LogLevel.Debug); }
             Refresh();
             if (_library is not null) await _library.RefreshIfNeededAsync(form);
@@ -327,10 +366,7 @@ internal sealed partial class WebUiController : IDisposable
         if (!_ready || !IsPresented || _form is null || _library is null || _view?.CoreWebView2 is not { } core || _form.WindowState == WindowState.Minimized) return;
         try
         {
-            var snapshot = new JsonObject { ["type"] = "browse", ["launcher"] = _library.Capture(scan: false) };
-            var json = snapshot.ToJsonString();
-            if (!force && json == _lastSnapshot) return;
-            _lastSnapshot = json;
+            if (!_library.TryBuildBrowseMessage(force, ref _lastSnapshot, out var json)) return;
             core.PostWebMessageAsJson(json);
         }
         catch (Exception ex) { ModBase.Log(ex, "浏览数据同步失败", ModBase.LogLevel.Debug); }
@@ -354,19 +390,27 @@ internal sealed partial class WebUiController : IDisposable
             }
 #endif
             if (!IsPresented || form.PanMsgBackground.Visibility == Visibility.Visible) return;
-            switch (type)
+            Interlocked.Increment(ref _activeRequests);
+            try
             {
-                case "bootstrap": SendBootstrap(core); Refresh(force: true); break;
-                case "mcmod": await HandleMcmodAsync(core, message, form); break;
-                case "platform": await HandlePlatformAsync(core, message, form); break;
-                case "launcher" when _library is not null:
-                    await _library.HandleAsync(message, form);
-                    if (ReadString(message, "operation") is "quarkList" or "quarkDownload") PostLibraryReply(core, message);
-                    Refresh(force: true);
-                    break;
-                case "native": await form.NavigateHybridAsync(ReadString(message, "page")); break;
-                case "servers": await HandleServersAsync(core); break;
-                case "openExternal": OpenExternal(ReadString(message, "url")); break;
+                switch (type)
+                {
+                    case "bootstrap": SendBootstrap(core); Refresh(force: true); break;
+                    case "mcmod": await HandleMcmodAsync(core, message, form); break;
+                    case "platform": await HandlePlatformAsync(core, message, form); break;
+                    case "launcher" when _library is not null:
+                        await _library.HandleAsync(message, form);
+                        if (ReadString(message, "operation") is "quarkList" or "quarkDownload") PostLibraryReply(core, message);
+                        Refresh(force: true);
+                        break;
+                    case "native": await form.NavigateHybridAsync(ReadString(message, "page")); break;
+                    case "servers": await HandleServersAsync(core); break;
+                    case "openExternal": OpenExternal(ReadString(message, "url")); break;
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeRequests);
             }
         }
         catch (Exception ex)
@@ -518,6 +562,8 @@ internal sealed partial class WebUiController : IDisposable
         _ready = false;
         _revealed = false;
         _lastSnapshot = "";
+        _lastPresentation = null;
+        _library?.ResetSyncState();
         if (_timer is not null) { _timer.Stop(); _timer.Tick -= OnTick; _timer = null; }
         if (_form is not null)
         {
@@ -530,6 +576,7 @@ internal sealed partial class WebUiController : IDisposable
         _modalVisibility = null;
         _view?.Dispose();
         _view = null;
+        _initializing = null;
     }
     public void Dispose()
     {

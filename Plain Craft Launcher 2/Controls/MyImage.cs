@@ -36,16 +36,22 @@ public class MyImage : Image
                 base.Source = null;
                 return;
             }
+            var decodeWidth = ResolveDecodePixelWidth();
             if (MyBitmap.TryGetCachedBuiltin(value, out var cachedBuiltin))
             {
                 base.Source = cachedBuiltin;
+                return;
+            }
+            if (MyBitmap.TryGetCachedLocal(value, decodeWidth, out var cachedLocal))
+            {
+                base.Source = cachedLocal;
                 return;
             }
             Dispatcher.BeginInvoke(new Func<Task>(async () =>
             {
                 try
                 {
-                    ImageSource bitmap = value is null ? null : await Task.Run(() => new MyBitmap(value));
+                    ImageSource bitmap = value is null ? null : await Task.Run(() => new MyBitmap(value, decodeWidth));
                     if (!string.Equals(field, value, StringComparison.Ordinal))
                         return;
                     base.Source = bitmap;
@@ -201,6 +207,28 @@ public class MyImage : Image
     }
 
     #region 公开属性
+
+    public int DecodePixelWidth
+    {
+        get => (int)GetValue(DecodePixelWidthProperty);
+        set => SetValue(DecodePixelWidthProperty, value);
+    }
+
+    public static readonly DependencyProperty DecodePixelWidthProperty =
+        DependencyProperty.Register(nameof(DecodePixelWidth), typeof(int), typeof(MyImage), new PropertyMetadata(0));
+
+    private int ResolveDecodePixelWidth()
+    {
+        if (DecodePixelWidth > 0) return DecodePixelWidth;
+        if (Width > 0 && !double.IsNaN(Width) && Width <= 256)
+        {
+            var dpiX = ModMain.frmMain is { } frm
+                ? VisualTreeHelper.GetDpi(frm).DpiScaleX
+                : VisualTreeHelper.GetDpi(this).DpiScaleX;
+            return (int)Math.Ceiling(Width * (dpiX > 0 ? dpiX : 1.0));
+        }
+        return 0;
+    }
 
     public TimeSpan fileCacheExpiredTime = TimeSpan.FromDays(14d);
 

@@ -624,10 +624,12 @@ public partial class PageDownloadCompFavorites
                     var finalChoices = Target.Where(i => i.GameVersions.Contains(selectedVersionStr)).ToList();
                     finalChoices.Sort((a, b) => a.ReleaseDate > b.ReleaseDate);
                     // 获取文件名
-                    var targetProject = ModComp.compProjectCache[finalChoices.First().ProjectId];
-                    var fileName = ModComp.CompFileNameGet(targetProject, finalChoices.First());
+                    var firstFile = finalChoices.First();
+                    var fileName = ModComp.compProjectCache.TryGetValue(firstFile.ProjectId, out var targetProject)
+                        ? ModComp.CompFileNameGet(targetProject, firstFile)
+                        : firstFile.FileName;
                     // 选择最新版本进行下载
-                    res.Add(finalChoices.First().ToNetFile(System.IO.Path.Combine(saveFolder, fileName)));
+                    res.Add(firstFile.ToNetFile(System.IO.Path.Combine(saveFolder, fileName)));
                 }
 
                 ts.output = res;

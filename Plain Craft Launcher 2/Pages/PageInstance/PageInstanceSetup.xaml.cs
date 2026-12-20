@@ -20,10 +20,12 @@ namespace PCL;
 public partial class PageInstanceSetup
 {
     private new bool isLoaded;
+    private DispatcherTimer? _ramTimer;
 
     public PageInstanceSetup()
     {     
         Loaded += PageSetupSystem_Loaded;
+        Unloaded += PageSetupSystem_Unloaded;
         InitializeComponent();
 
         ComboArgumentIndieV2.SelectionChanged += ComboArgumentIndieV2_SelectionChanged;
@@ -68,11 +70,30 @@ public partial class PageInstanceSetup
         CheckArgumentTitleEmpty.Change += CheckArgumentTitleEmpty_Change;
     }
 
+    private void PageSetupSystem_Unloaded(object sender, RoutedEventArgs e)
+    {
+        _ramTimer?.Stop();
+    }
+
+    public override void DetachForUnload()
+    {
+        _ramTimer?.Stop();
+        _ramTimer = null;
+        base.DetachForUnload();
+    }
+
     private void PageSetupSystem_Loaded(object sender, RoutedEventArgs e)
     {
         // 重复加载部分
         PanBack.ScrollToHome();
         RefreshRam(false);
+
+        if (_ramTimer is null)
+        {
+            _ramTimer = new DispatcherTimer { Interval = new TimeSpan(0, 0, 0, 1) };
+            _ramTimer.Tick += (_, _) => RefreshRam();
+        }
+        _ramTimer.Start();
 
         // 由于各个实例不同，每次都需要重新加载
         ModAnimation.AniControlEnabled += 1;
@@ -84,10 +105,6 @@ public partial class PageInstanceSetup
             return;
         isLoaded = true;
 
-        // 内存自动刷新
-        var timer = new DispatcherTimer { Interval = new TimeSpan(0, 0, 0, 1) };
-        timer.Tick += (_, _) => RefreshRam();
-        timer.Start();
         RectRamGame.SizeChanged += (s, e) => RefreshRamText();
     }
 
@@ -261,7 +278,7 @@ public partial class PageInstanceSetup
     /// </summary>
     public void RefreshRam(bool showAnim)
     {
-        if (LabRamGame is null || LabRamUsed is null ||
+        if (LabRamGame is null || LabRamUsed is null || ModMain.frmMain is null || ModMain.frmInstanceLeft is null ||
             ModMain.frmMain.pageCurrent != FormMain.PageType.InstanceSetup ||
             ModMain.frmInstanceLeft.pageID != FormMain.PageSubType.VersionSetup)
             return;

@@ -18,6 +18,15 @@ public static class BrowseServerStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static readonly object CacheLock = new();
+    private static string? _cachedPath;
+    private static bool _cachedExists;
+    private static long _cachedWriteTicks;
+    private static long _cachedLength;
+    private static IReadOnlyList<ServerDefinition> _cachedItems = [];
+    private static long _version;
+
+    public static long ChangeVersion => Volatile.Read(ref _version);
 
     public static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCL-MOON", "browse-servers.json");
@@ -26,9 +35,44 @@ public static class BrowseServerStore
     {
         try
         {
-            if (!File.Exists(FilePath)) return [];
-            var items = JsonSerializer.Deserialize<List<ServerDefinition>>(File.ReadAllText(FilePath), Json) ?? [];
-            return items.Where(item => item.Local && PackCatalog.IsAddress(item.Address) && !string.IsNullOrWhiteSpace(item.Name)).Take(200).ToArray();
+            var path = FilePath;
+            var info = new FileInfo(path);
+            var exists = info.Exists;
+            var writeTicks = exists ? info.LastWriteTimeUtc.Ticks : 0L;
+            var length = exists ? info.Length : 0L;
+
+            lock (CacheLock)
+            {
+                if (string.Equals(_cachedPath, path, StringComparison.OrdinalIgnoreCase) &&
+                    _cachedExists == exists &&
+                    _cachedWriteTicks == writeTicks &&
+                    _cachedLength == length)
+                {
+                    return _cachedItems;
+                }
+            }
+
+            IReadOnlyList<ServerDefinition> loaded;
+            if (!exists)
+            {
+                loaded = [];
+            }
+            else
+            {
+                var items = JsonSerializer.Deserialize<List<ServerDefinition>>(File.ReadAllText(path), Json) ?? [];
+                loaded = items.Where(item => item.Local && PackCatalog.IsAddress(item.Address) && !string.IsNullOrWhiteSpace(item.Name)).Take(200).ToArray();
+            }
+
+            lock (CacheLock)
+            {
+                _cachedPath = path;
+                _cachedExists = exists;
+                _cachedWriteTicks = writeTicks;
+                _cachedLength = length;
+                _cachedItems = loaded;
+                Interlocked.Increment(ref _version);
+            }
+            return loaded;
         }
         catch (Exception ex)
         {
@@ -93,10 +137,34 @@ public static class BrowseServerStore
 
     private static void Write(IReadOnlyList<ServerDefinition> items)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        var temporary = FilePath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(items, Json));
-        File.Move(temporary, FilePath, true);
+        var path = FilePath;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporary = path + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(items, Json));
+            File.Move(temporary, path, true);
+            var info = new FileInfo(path);
+            var normalized = items.Where(item => item.Local && PackCatalog.IsAddress(item.Address) && !string.IsNullOrWhiteSpace(item.Name)).Take(200).ToArray();
+            lock (CacheLock)
+            {
+                _cachedPath = path;
+                _cachedExists = info.Exists;
+                _cachedWriteTicks = info.Exists ? info.LastWriteTimeUtc.Ticks : 0L;
+                _cachedLength = info.Exists ? info.Length : 0L;
+                _cachedItems = normalized;
+                Interlocked.Increment(ref _version);
+            }
+        }
+        catch
+        {
+            lock (CacheLock)
+            {
+                _cachedPath = null;
+                Interlocked.Increment(ref _version);
+            }
+            throw;
+        }
     }
 
     private static string Clean(string value)

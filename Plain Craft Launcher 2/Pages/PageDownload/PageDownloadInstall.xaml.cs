@@ -125,6 +125,22 @@ public partial class PageDownloadInstall
         LoadLegacyFabricApi.State = ModDownload.dlLegacyFabricApiLoader;
     }
 
+    public override void DetachForUnload()
+    {
+        if (LoadOptiFine is not null) LoadOptiFine.State = null!;
+        if (LoadLiteLoader is not null) LoadLiteLoader.State = null!;
+        if (LoadForge is not null) LoadForge.State = null!;
+        if (LoadNeoForge is not null) LoadNeoForge.State = null!;
+        if (LoadCleanroom is not null) LoadCleanroom.State = null!;
+        if (LoadFabric is not null) LoadFabric.State = null!;
+        if (LoadFabricApi is not null) LoadFabricApi.State = null!;
+        if (LoadLegacyFabric is not null) LoadLegacyFabric.State = null!;
+        if (LoadLegacyFabricApi is not null) LoadLegacyFabricApi.State = null!;
+        if (LoadOptiFabric is not null) LoadOptiFabric.State = null!;
+        if (LoadLabyMod is not null) LoadLabyMod.State = null!;
+        base.DetachForUnload();
+    }
+
     private string GetLoaderError(MyLoading loader)
     {
         if (loader is null || !loader.State.IsLoader)
@@ -1106,7 +1122,7 @@ public partial class PageDownloadInstall
             stack.Children.Add(
                 ModDownloadLib.McDownloadListItem(
                     (JsonObject)item,
-                    (sender, e) => ModMain.frmDownloadInstall.MinecraftSelected((MyListItem)sender, e),
+                    (sender, e) => ModMain.frmDownloadInstall?.MinecraftSelected((MyListItem)sender, e),
                     false
                 )
             );

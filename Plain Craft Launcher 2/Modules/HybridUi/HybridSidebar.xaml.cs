@@ -372,7 +372,7 @@ public partial class HybridSidebar : UserControl
         if (Icons.TryGetValue(path, out var cached)) return cached;
         try
         {
-            ImageSource image = new MyBitmap(path);
+            ImageSource image = new MyBitmap(path, 96);
             Icons[path] = image;
             return image;
         }

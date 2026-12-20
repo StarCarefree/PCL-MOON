@@ -74,6 +74,38 @@ public class MyPageRight : AdornerDecorator
     private FrameworkElement? panAlways;
     private bool pageLoaderAutoRun;
     private int pageLoaderUiPreparing;
+    private ModLoader.LoaderBase.PreviewFinishEventHandler? _loaderPreviewFinishHandler;
+    private ModLoader.LoaderBase.OnStateChangedUiEventHandler? _loaderStateChangedHandler;
+    private MyLoading.ClickEventHandler? _loaderRetryClickHandler;
+
+    internal bool IsLoaderLoading => pageLoader?.State == ModBase.LoadState.Loading || pageLoaderUiPreparing > 0;
+
+    private void DetachPageLoader()
+    {
+        if (pageLoader is not null)
+        {
+            if (_loaderPreviewFinishHandler is not null) pageLoader.PreviewFinish -= _loaderPreviewFinishHandler;
+            if (_loaderStateChangedHandler is not null) pageLoader.OnStateChangedUi -= _loaderStateChangedHandler;
+        }
+        if (pageLoaderUi is not null)
+        {
+            pageLoaderUi.State = null!;
+            if (_loaderRetryClickHandler is not null) pageLoaderUi.Click -= _loaderRetryClickHandler;
+        }
+        pageLoader = null!;
+        pageLoaderUi = null;
+        pageLoaderInputInvoke = null;
+        _loaderPreviewFinishHandler = null;
+        _loaderStateChangedHandler = null;
+        _loaderRetryClickHandler = null;
+    }
+
+    /// <summary>解绑与静态加载器的事件关联，确保页面置空后可被 GC 回收。</summary>
+    public virtual void DetachForUnload()
+    {
+        ModAnimation.AniStop("PageRight PageChange " + pageUuid);
+        DetachPageLoader();
+    }
 
     // 初始化
     /// <summary>
@@ -91,6 +123,8 @@ public class MyPageRight : AdornerDecorator
         Func<object>? inputInvoke = null, bool autoRun = true,
         Func<ModLoader.LoaderBase, Task>? finishedInvokeAsync = null)
     {
+        // 重复初始化前先解绑旧加载器引用
+        if (pageLoader is not null || pageLoaderUi is not null) DetachPageLoader();
         // 初始化参数
         this.panLoader = panLoader;
         this.panContent = panContent;
@@ -119,7 +153,8 @@ public class MyPageRight : AdornerDecorator
 
         // 后台加载线程等待分批初始化完成，UI 线程仍可继续绘制动画。
         if (finishedInvoke is not null || finishedInvokeAsync is not null)
-            realLoader.PreviewFinish += _ =>
+        {
+            _loaderPreviewFinishHandler = _ =>
             {
                 var loaderTask = realLoader as LoaderTask;
                 var taskId = Task.CurrentId ?? -1;
@@ -137,8 +172,11 @@ public class MyPageRight : AdornerDecorator
                 preparation.GetAwaiter().GetResult();
                 Thread.Sleep(20); // 由于大量初始化控件会导致掉帧，延迟触发 State 改变事件
             };
-        realLoader.OnStateChangedUi += (loader, newState, oldState) =>
+            realLoader.PreviewFinish += _loaderPreviewFinishHandler;
+        }
+        _loaderStateChangedHandler = (loader, newState, oldState) =>
             ModBase.RunInUi(() => PageLoaderState(loader, newState, oldState));
+        realLoader.OnStateChangedUi += _loaderStateChangedHandler;
         // 隐藏 UI
         panLoader.Visibility = Visibility.Collapsed;
         panContent.Visibility = Visibility.Collapsed;
@@ -183,10 +221,11 @@ public class MyPageRight : AdornerDecorator
         }
         // 设置加载环
         pageLoaderUi.State = realLoader;
-        pageLoaderUi.Click += (_, _) =>
+        _loaderRetryClickHandler = (_, _) =>
         {
             if (realLoader.State == ModBase.LoadState.Failed) PageLoaderRestart();
-        }; // 点击重试事件
+        };
+        pageLoaderUi.Click += _loaderRetryClickHandler; // 点击重试事件
     }
 
     // 重试
@@ -512,7 +551,7 @@ public class MyPageRight : AdornerDecorator
         {
             case PageStates.LoaderStayForce:
             {
-                if (pageLoaderUiPreparing == 0 && pageLoader.State == ModBase.LoadState.Finished)
+                if (pageLoaderUiPreparing == 0 && pageLoader?.State == ModBase.LoadState.Finished)
                 {
                     PageState = PageStates.LoaderExit;
                     TriggerExitAnimation(panLoader);

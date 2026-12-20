@@ -146,12 +146,14 @@ public static class UpdateManager
                     });
                 loaders.Add(new ModLoader.LoaderTask<int, int>(Lang.Text("Update.Task.RefreshSettings"), _ =>
                 {
-                    if (ModMain.frmSetupUpdate is not null)
-                        ModBase.RunInUi(() =>
+                    ModBase.RunInUi(() =>
+                    {
+                        if (ModMain.frmSetupUpdate is { } page)
                         {
-                            ModMain.frmSetupUpdate.BtnUpdate.Text = Lang.Text("Update.Task.RestartInstall");
-                            ModMain.frmSetupUpdate.BtnUpdate.IsEnabled = true;
-                        });
+                            page.BtnUpdate.Text = Lang.Text("Update.Task.RestartInstall");
+                            page.BtnUpdate.IsEnabled = true;
+                        }
+                    });
                 })
                 {
                     show = false

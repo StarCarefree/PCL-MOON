@@ -11,6 +11,11 @@ public sealed class QuarkOpenSessionStore
     private readonly string _launcherDirectory;
     private readonly string _dataDirectory;
     private bool _migrationChecked;
+    private bool _hasCachedFile;
+    private bool _cachedExists;
+    private long _cachedWriteTicks;
+    private long _cachedLength;
+    private QuarkOpenSession? _cachedSession;
     public string SessionPath { get; }
 
     public QuarkOpenSessionStore(string launcherDirectory, string? dataDirectory = null)
@@ -23,7 +28,29 @@ public sealed class QuarkOpenSessionStore
 
     public QuarkOpenSession? Load()
     {
-        var saved = QuarkOpenSessionFile.TryLoad(SessionPath);
+        var info = new FileInfo(SessionPath);
+        var exists = info.Exists;
+        var writeTicks = exists ? info.LastWriteTimeUtc.Ticks : 0L;
+        var length = exists ? info.Length : 0L;
+
+        if (_hasCachedFile && _cachedExists == exists && _cachedWriteTicks == writeTicks && _cachedLength == length)
+        {
+            if (_cachedSession is not null)
+                return _cachedSession.IsReusable ? _cachedSession : null;
+            if (!exists && _migrationChecked)
+                return null;
+        }
+
+        QuarkOpenSession? saved = null;
+        if (exists)
+            saved = QuarkOpenSessionFile.TryLoad(SessionPath);
+
+        _hasCachedFile = true;
+        _cachedExists = exists;
+        _cachedWriteTicks = writeTicks;
+        _cachedLength = length;
+        _cachedSession = saved;
+
         // Never replace an existing session with an older token from an extraction cache.
         if (saved is not null) return saved.IsReusable ? saved : null;
         if (_migrationChecked) return null;
@@ -43,6 +70,12 @@ public sealed class QuarkOpenSessionStore
     {
         QuarkOpenSessionFile.Save(SessionPath, session);
         _migrationChecked = true;
+        var info = new FileInfo(SessionPath);
+        _hasCachedFile = true;
+        _cachedExists = info.Exists;
+        _cachedWriteTicks = info.Exists ? info.LastWriteTimeUtc.Ticks : 0L;
+        _cachedLength = info.Exists ? info.Length : 0L;
+        _cachedSession = session;
     }
 
     private IEnumerable<string> LegacyPaths()

@@ -91,8 +91,47 @@ internal sealed class LauncherLibrary : IDisposable
     private string? _customAdLastInstanceDir;
     private DateTime _customAdNextScanUtc;
     private JsonObject? _customAdNode;
+    private long _collectionVersion;
+    private CaptureStamp _lastSentStamp;
+    private bool _hasLastSentStamp;
     private bool _disposed;
     public bool IsBusy => _work is not null;
+
+    private readonly record struct CaptureStamp(
+        long CollectionVersion,
+        string Selected,
+        string Phase,
+        string Error,
+        string TaskScope,
+        bool Busy,
+        bool GameRunning,
+        bool Indeterminate,
+        double Progress,
+        string Directory,
+        object? InstanceListRef,
+        int InstanceGroupCount,
+        string AccountName,
+        ProfileType? AccountType,
+        string AccountServer,
+        BitmapSource? AvatarSource,
+        long GameLinkVersion,
+        long BrowseServersVersion,
+        bool QuarkAuthorized,
+        bool DisableAds,
+        string CustomAdFingerprint,
+        string SelectedInstanceDir,
+        Settings SettingsRef,
+        string CatalogSource,
+        List<PackDefinition> PacksRef,
+        List<ServerDefinition> ServersRef);
+
+    internal void EnsureScanned() => ScanInstalled();
+
+    internal void ResetSyncState()
+    {
+        _hasLastSentStamp = false;
+        _lastSentStamp = default;
+    }
 
     public LauncherLibrary()
     {
@@ -128,7 +167,7 @@ internal sealed class LauncherLibrary : IDisposable
         }
     }
 
-    private JsonObject? CaptureCustomAdNode()
+    private void EnsureCustomAdFresh()
     {
         if (Config.System.DisableAds)
         {
@@ -136,12 +175,12 @@ internal sealed class LauncherLibrary : IDisposable
             _customAdLastInstanceDir = null;
             _customAdNextScanUtc = default;
             _customAdNode = null;
-            return null;
+            return;
         }
         var instanceDir = ModInstanceList.McMcInstanceSelected?.PathInstance;
         var now = DateTime.UtcNow;
         if (string.Equals(instanceDir, _customAdLastInstanceDir, StringComparison.OrdinalIgnoreCase) && now < _customAdNextScanUtc)
-            return _customAdNode?.DeepClone() as JsonObject;
+            return;
         _customAdLastInstanceDir = instanceDir;
         _customAdNextScanUtc = now.AddSeconds(4);
         var launcherDir = ModBase.exePath;
@@ -152,7 +191,68 @@ internal sealed class LauncherLibrary : IDisposable
             var resolved = CustomAdCatalog.Resolve(instanceDir, launcherDir);
             _customAdNode = resolved is null ? null : CustomAdCatalog.ToJsonObject(resolved);
         }
+    }
+
+    private JsonObject? CaptureCustomAdNode()
+    {
+        EnsureCustomAdFresh();
         return _customAdNode?.DeepClone() as JsonObject;
+    }
+
+    private CaptureStamp ComputeStamp()
+    {
+        EnsureCustomAdFresh();
+        _ = BrowseServerStore.Load();
+        var account = ProfileService.Current;
+        var avatar = ModMain.frmLoginProfileSkin?.Skin?.ImgBack?.Source as BitmapSource;
+        var launchBusy = ModLaunch.isLaunching;
+        var gameRunning = ModWatcher.hasRunningMinecraft;
+        var progress = launchBusy ? ModLaunch.mcLaunchLoader.Progress : _installer is not null ? .25 + .75 * _installer.Progress
+            : _downloadTask is not null ? .25 * _downloadTask.Progress : _progress;
+        return new CaptureStamp(
+            CollectionVersion: _collectionVersion,
+            Selected: _selected,
+            Phase: launchBusy ? "正在启动游戏" : gameRunning ? "游戏运行中" : _phase,
+            Error: _error,
+            TaskScope: _taskScope,
+            Busy: _work is not null || launchBusy,
+            GameRunning: gameRunning,
+            Indeterminate: _work is not null && _installer is null && _downloadTask is null && !_phase.StartsWith("下载整合包", StringComparison.Ordinal),
+            Progress: progress,
+            Directory: ModFolder.mcFolderSelected ?? "",
+            InstanceListRef: ModInstanceList.mcInstanceList,
+            InstanceGroupCount: ModInstanceList.mcInstanceList.Count,
+            AccountName: account?.UserName ?? "",
+            AccountType: account?.ProfileType,
+            AccountServer: account?.ServerName ?? "",
+            AvatarSource: avatar,
+            GameLinkVersion: GameLinkSession.ChangeVersion,
+            BrowseServersVersion: BrowseServerStore.ChangeVersion,
+            QuarkAuthorized: HasQuarkSession(),
+            DisableAds: Config.System.DisableAds,
+            CustomAdFingerprint: _customAdFingerprint,
+            SelectedInstanceDir: ModInstanceList.McMcInstanceSelected?.PathInstance ?? "",
+            SettingsRef: _settings,
+            CatalogSource: _catalogSource,
+            PacksRef: _packs,
+            ServersRef: _servers);
+    }
+
+    internal bool TryBuildBrowseMessage(bool force, ref string lastSnapshot, out string json)
+    {
+        var stamp = ComputeStamp();
+        if (!force && _hasLastSentStamp && stamp.Equals(_lastSentStamp))
+        {
+            json = "";
+            return false;
+        }
+        _lastSentStamp = stamp;
+        _hasLastSentStamp = true;
+        var snapshot = new JsonObject { ["type"] = "browse", ["launcher"] = Capture(scan: false) };
+        json = snapshot.ToJsonString();
+        if (!force && json == lastSnapshot) return false;
+        lastSnapshot = json;
+        return true;
     }
 
     public JsonObject Capture(bool scan = true)
@@ -271,6 +371,7 @@ internal sealed class LauncherLibrary : IDisposable
         foreach (var id in _updates.Keys.Where(id => !_installed.ContainsKey(id)).ToArray()) _updates.Remove(id);
         PublishManaged();
         _selected = PackCatalog.ResolveSelection(_selected, _packs.Select(p => p.Id), Instances().Select(i => "instance:" + i.Name));
+        _collectionVersion++;
     }
 
     private void TryRegisterManaged(McInstance instance)
@@ -313,16 +414,23 @@ internal sealed class LauncherLibrary : IDisposable
 
     private void PublishManaged()
     {
+        var changed = false;
         foreach (var id in _publishedManaged.Where(id => !_managed.ContainsKey(id)).ToArray())
         {
             _packs.RemoveAll(pack => pack.Id == id);
             _publishedManaged.Remove(id);
+            changed = true;
         }
         foreach (var pack in _managed.Values)
         {
-            if (_packs.All(item => item.Id != pack.Id)) _packs.Add(pack);
+            if (_packs.All(item => item.Id != pack.Id))
+            {
+                _packs.Add(pack);
+                changed = true;
+            }
             _publishedManaged.Add(pack.Id);
         }
+        if (changed) _collectionVersion++;
     }
 
     public async Task CheckManagedOnceAsync()
@@ -360,7 +468,7 @@ internal sealed class LauncherLibrary : IDisposable
                 var source = SourceFor(root, installed.Instance);
                 if (source is not { Enabled: true })
                 {
-                    _updates.Remove(id);
+                    if (_updates.Remove(id)) _collectionVersion++;
                     if (!manual) _once.MarkDone(root);
                     continue;
                 }
@@ -369,6 +477,7 @@ internal sealed class LauncherLibrary : IDisposable
                 if (!manual) _once.MarkDone(root);
                 if (plan is null) _updates.Remove(id);
                 else { _updates[id] = plan; found++; }
+                _collectionVersion++;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception ex)
@@ -527,7 +636,7 @@ internal sealed class LauncherLibrary : IDisposable
                     }, token);
                     if (java is null) throw new InvalidOperationException("未找到 Java 21，请在设置中添加 Java。");
                     await new ExternalPackUpdater(_http, java.Installation.JavaExePath).ApplyAsync(existing.Instance.PathIndie, plan, new Progress<double>(p => { _progress = p; PublishWork(); }), token, PackCatalog.TestArchive);
-                    _updates.Remove(pack.Id); _phase = "更新完成";
+                    _updates.Remove(pack.Id); _phase = "更新完成"; _collectionVersion++;
                 });
             }
             else { SelectInstance(existing.Instance); Launch(form); }

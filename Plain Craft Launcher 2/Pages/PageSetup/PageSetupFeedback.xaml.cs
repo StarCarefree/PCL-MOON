@@ -48,13 +48,13 @@ public partial class PageSetupFeedback
 
     private void PageOtherFeedback_Loaded(object sender, RoutedEventArgs e)
     {
-        PageLoaderInit(Load, PanLoad, PanContent, PanInfo, Loader, _ => RefreshList());
         // 重复加载部分
         PanBack.ScrollToHome();
         // 非重复加载部分
         if (_isLoaded)
             return;
         _isLoaded = true;
+        PageLoaderInit(Load, PanLoad, PanContent, PanInfo, Loader, _ => RefreshList());
     }
 
     public void FeedbackListGet(ModLoader.LoaderTask<bool, List<Feedback>> task)

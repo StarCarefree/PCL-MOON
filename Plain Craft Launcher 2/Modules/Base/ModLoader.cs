@@ -22,6 +22,7 @@ public static class ModLoader
     // 任务栏进度条
     public static ModBase.SafeList<LoaderBase> loaderTaskbar = new();
     public static double loaderTaskbarProgress; // 平滑后的进度
+    private static double _lastAppliedBtnProgress = double.NaN;
     private static TaskbarItemProgressState loaderTaskbarProgressLast = TaskbarItemProgressState.None;
 
     // 文件夹刷新类委托
@@ -39,26 +40,43 @@ public static class ModLoader
     {
         try
         {
+            if (ModMain.frmMain is not { } frmMain)
+                return;
+            var isEmpty = loaderTaskbar.IsEmpty;
+            if (isEmpty && loaderTaskbarProgressLast == TaskbarItemProgressState.None &&
+                loaderTaskbarProgress >= 1d && _lastAppliedBtnProgress >= 1d)
+                return;
+
             TaskbarItemProgressState newState;
-            var newProgress = LoaderTaskbarProgressGet();
+            var newProgress = isEmpty ? 1d : LoaderTaskbarProgressGet();
             // 若单个任务已中止，或全部任务已完成，则刷新并移除
-            foreach (var Task in loaderTaskbar)
-                if (loaderTaskbar.All(l => l.State != ModBase.LoadState.Loading) ||
-                    Task.State == ModBase.LoadState.Waiting || Task.State == ModBase.LoadState.Aborted)
-                {
-                    ModMain.frmSpeedLeft?.TaskRefresh(Task);
-                    loaderTaskbar.Remove(Task);
-                    ModBase.Log($"[Taskbar] {Task.name} 已移出任务列表");
-                }
+            if (!isEmpty)
+            {
+                var snapshot = loaderTaskbar.ToList();
+                var allNotLoading = snapshot.All(l => l.State != ModBase.LoadState.Loading);
+                foreach (var Task in snapshot)
+                    if (allNotLoading ||
+                        Task.State == ModBase.LoadState.Waiting || Task.State == ModBase.LoadState.Aborted)
+                    {
+                        ModMain.frmSpeedLeft?.TaskRefresh(Task);
+                        loaderTaskbar.Remove(Task);
+                        ModBase.Log($"[Taskbar] {Task.name} 已移出任务列表");
+                    }
+                isEmpty = loaderTaskbar.IsEmpty;
+            }
 
             // 更新平滑后的进度
             if (newProgress <= 0d || newProgress >= 1d || loaderTaskbarProgress > newProgress)
                 loaderTaskbarProgress = newProgress;
             else
                 loaderTaskbarProgress = loaderTaskbarProgress * 0.9d + newProgress * 0.1d;
-            ModBase.RunInUi(() => ModMain.frmMain.BtnExtraDownload.Progress = loaderTaskbarProgress);
+            if (double.IsNaN(_lastAppliedBtnProgress) || Math.Abs(_lastAppliedBtnProgress - loaderTaskbarProgress) > 1e-6)
+            {
+                _lastAppliedBtnProgress = loaderTaskbarProgress;
+                ModBase.RunInUi(() => ModMain.frmMain?.BtnExtraDownload.Progress = loaderTaskbarProgress);
+            }
             // 更新任务栏信息
-            if (!loaderTaskbar.Any() || loaderTaskbarProgress == 1d)
+            if (isEmpty || loaderTaskbarProgress == 1d)
             {
                 newState = TaskbarItemProgressState.None;
             }
@@ -69,14 +87,14 @@ public static class ModLoader
             else
             {
                 newState = TaskbarItemProgressState.Normal;
-                ModMain.frmMain.TaskbarItemInfo.ProgressValue = loaderTaskbarProgress;
+                frmMain.TaskbarItemInfo.ProgressValue = loaderTaskbarProgress;
             }
 
             if (loaderTaskbarProgressLast != newState)
             {
                 loaderTaskbarProgressLast = newState;
-                ModMain.frmMain.TaskbarItemInfo.ProgressState = newState;
-                ModMain.frmMain.BtnExtraDownload.ShowRefresh();
+                frmMain.TaskbarItemInfo.ProgressState = newState;
+                frmMain.BtnExtraDownload.ShowRefresh();
             }
         }
         catch (Exception ex)
@@ -93,7 +111,7 @@ public static class ModLoader
     {
         try
         {
-            if (!loaderTaskbar.Any())
+            if (loaderTaskbar.IsEmpty)
                 return 1d;
 
             return ModBase.MathClamp(
@@ -160,6 +178,8 @@ public static class ModLoader
             loader.Start(loaderInput ?? folderPath, true);
         return true;
     }
+
+    public static void LoaderFolderReset(LoaderBase loader) => loaderFolderDictionary.Remove(loader);
 
     private static DateTime GetActualLastWriteTimeUtc(DirectoryInfo folderInfo, int maxDepth)
     {

@@ -195,6 +195,7 @@ internal sealed class CrashReportExporter
         StringBuilder builder,
         string launcherLog)
     {
+        HardwareInfo.EnsureInitialized();
         builder.AppendLine(Lang.Text("Crash.Report.Environment.EnvironmentSection"));
 
         builder.AppendLine(

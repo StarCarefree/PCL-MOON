@@ -137,55 +137,93 @@ namespace PCL
         /// </summary>
         internal static List<McAssetsToken> McAssetsListGet(McInstance mcInstance)
         {
-            // 正常索引走精确查找；非标准大小写仍与通用 JsonNode 解析器兼容。
-            static JsonElement Property(JsonElement value, string name)
+            // 正常索引走精确 UTF-8 查找；非标准大小写仍与通用 JsonNode 解析器兼容。
+            static JsonElement Property(JsonElement value, ReadOnlySpan<byte> utf8Name, string name)
             {
-                if (value.TryGetProperty(name, out var property)) return property;
+                if (value.TryGetProperty(utf8Name, out var property)) return property;
                 foreach (var item in value.EnumerateObject())
                     if (item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) return item.Value;
                 return default;
+            }
+            static int TryHexByte(string value)
+            {
+                static int HexDigit(char c)
+                {
+                    if ((uint)(c - '0') <= 9) return c - '0';
+                    if ((uint)(c - 'a') <= 5) return c - 'a' + 10;
+                    return -1;
+                }
+                if (value.Length < 2) return -1;
+                var hi = HexDigit(value[0]);
+                var lo = HexDigit(value[1]);
+                return hi >= 0 && lo >= 0 ? (hi << 4) | lo : -1;
             }
             var indexName = McAssetsGetIndexName(mcInstance);
             try
             {
                 // 初始化
-                if (!File.Exists($@"{ModFolder.mcFolderSelected}assets\indexes\{indexName}.json"))
-                    throw new FileNotFoundException(Lang.Text("Minecraft.Error.AssetIndexNotFound"),
-                        Path.Combine(ModFolder.mcFolderSelected, "assets", "indexes", indexName + ".json"));
-                // 索引只读，无需为每个资源构建可变 JsonNode 树或将数字转成字符串再解析。
-                using var document = JsonDocument.Parse(
-                    ModBase.ReadFile($@"{ModFolder.mcFolderSelected}assets\indexes\{indexName}.json"),
-                    JsonCompat.DocumentOptions);
+                var indexPath = Path.Combine(ModFolder.mcFolderSelected, "assets", "indexes", indexName + ".json");
+                if (!File.Exists(indexPath))
+                    throw new FileNotFoundException(Lang.Text("Minecraft.Error.AssetIndexNotFound"), indexPath);
+                // 索引只读，直接从 FileStream 解析，避免大 JSON 先读入 UTF-16 string 占 LOH。
+                using var stream = new FileStream(indexPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var document = JsonDocument.Parse(stream, JsonCompat.DocumentOptions);
                 var json = document.RootElement;
-                var remapValue = Property(json, "map_to_resources");
+                var remapValue = Property(json, "map_to_resources"u8, "map_to_resources");
                 var remap = remapValue.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) &&
                             remapValue.Deserialize<bool>(JsonCompat.SerializerOptions);
-                var virtualValue = Property(json, "virtual");
+                var virtualValue = Property(json, "virtual"u8, "virtual");
                 var virtualFiles = virtualValue.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) &&
                                    virtualValue.Deserialize<bool>(JsonCompat.SerializerOptions);
-                var objects = Property(json, "objects");
-                var result = new List<McAssetsToken>(objects.GetPropertyCount());
+                var objects = Property(json, "objects"u8, "objects");
+                var objectCount = objects.GetPropertyCount();
+                var result = new List<McAssetsToken>(objectCount);
+                var useLegacyPath = remap || virtualFiles;
                 // 同一对象可能对应多个逻辑资源名，只检查/下载一次。旧版按逻辑路径保存，不能按哈希去重。
                 // 大小有冲突的条目仍分别校验，不能因为去重隐藏损坏的索引。
-                var seen = remap || virtualFiles ? null : new HashSet<(string Hash, long Size)>();
+                var seen = useLegacyPath ? null : new HashSet<(string Hash, long Size)>(objectCount);
                 var assetsRoot = Path.Combine(ModFolder.mcFolderSelected, "assets");
                 var targetRoot = remap ? Path.Combine(mcInstance.PathIndie, "resources") :
                     virtualFiles ? Path.Combine(assetsRoot, "virtual", "legacy") : Path.Combine(assetsRoot, "objects");
+                var prefixDirs = useLegacyPath ? null : new string?[256];
 
                 foreach (var file in objects.EnumerateObject())
                 {
-                    var hash = Property(file.Value, "hash").GetString();
-                    var sizeValue = Property(file.Value, "size");
+                    var hash = Property(file.Value, "hash"u8, "hash").GetString();
+                    var sizeValue = Property(file.Value, "size"u8, "size");
                     var size = sizeValue.ValueKind == JsonValueKind.String
                         ? long.Parse(sizeValue.GetString(), CultureInfo.InvariantCulture) : sizeValue.GetInt64();
                     if (seen is not null && !seen.Add((hash, size))) continue;
-                    var localPath = remap || virtualFiles
-                        ? Path.Combine(targetRoot, file.Name.Replace("/", @"\"))
-                        : Path.Combine(targetRoot, McAssetsHashPrefix(hash), hash);
+                    string localPath;
+                    string sourcePath;
+                    if (useLegacyPath)
+                    {
+                        sourcePath = file.Name;
+                        localPath = Path.Combine(targetRoot, sourcePath.Replace("/", @"\"));
+                    }
+                    else
+                    {
+                        sourcePath = string.Empty;
+                        var bucket = TryHexByte(hash);
+                        if (bucket >= 0)
+                        {
+                            var dirPrefix = prefixDirs![bucket];
+                            if (dirPrefix is null)
+                            {
+                                dirPrefix = $"{targetRoot}{Path.DirectorySeparatorChar}{hash[0]}{hash[1]}{Path.DirectorySeparatorChar}";
+                                prefixDirs[bucket] = dirPrefix;
+                            }
+                            localPath = string.Concat(dirPrefix, hash);
+                        }
+                        else
+                        {
+                            localPath = Path.Combine(targetRoot, McAssetsHashPrefix(hash), hash);
+                        }
+                    }
                     result.Add(new McAssetsToken
                     {
                         localPath = localPath,
-                        sourcePath = file.Name,
+                        sourcePath = sourcePath,
                         hash = hash,
                         size = size
                     });

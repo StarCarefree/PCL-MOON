@@ -2843,8 +2843,8 @@ public static class ModLocalComp
 
                     var projectId = modrinthVersion[Entry.ModrinthHash]["project_id"].ToString();
                     // 读取已加载的缓存，加快结果出现速度
-                    if (compProjectCache.ContainsKey(projectId) && Entry.Comp is null)
-                        Entry.Comp = compProjectCache[projectId];
+                    if (Entry.Comp is null && compProjectCache.TryGetValue(projectId, out var cachedProject))
+                        Entry.Comp = cachedProject;
 
                     if (!modrinthMapping.ContainsKey(projectId)) modrinthMapping[projectId] = new List<LocalCompFile>();
                     modrinthMapping[projectId].Add(Entry);
@@ -2953,8 +2953,8 @@ public static class ModLocalComp
                     {
                         if (Entry.CurseForgeHash != hash) continue;
                         // 读取已加载的缓存，加快结果出现速度
-                        if (compProjectCache.ContainsKey(projectId) && Entry.Comp is null)
-                            Entry.Comp = compProjectCache[projectId];
+                        if (Entry.Comp is null && compProjectCache.TryGetValue(projectId, out var cachedCfProject))
+                            Entry.Comp = cachedCfProject;
 
                         if (!curseForgeMapping.ContainsKey(projectId))
                             curseForgeMapping[projectId] = new List<LocalCompFile>();

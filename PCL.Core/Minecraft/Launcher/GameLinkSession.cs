@@ -18,6 +18,7 @@ public sealed record GameLinkState(string SessionId, string Instance, int? Proce
 public sealed class GameLinkSession : IDisposable
 {
     private static readonly ConcurrentDictionary<string, GameLinkSession> Active = new();
+    private static long _changeVersion;
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
@@ -28,13 +29,21 @@ public sealed class GameLinkSession : IDisposable
     private GameLinkState _state;
     public string Id { get; } = Guid.NewGuid().ToString("N");
     public GameLinkState State => Volatile.Read(ref _state);
-    public static GameLinkState[] Snapshot() => Active.Values.Select(s => s.State).OrderBy(s => s.Instance).ToArray();
+    public static long ChangeVersion => Volatile.Read(ref _changeVersion);
+    public static GameLinkState[] Snapshot() => Active.IsEmpty ? [] : Active.Values.Select(s => s.State).OrderBy(s => s.Instance).ToArray();
+
+    private void SetState(GameLinkState next)
+    {
+        Volatile.Write(ref _state, next);
+        Interlocked.Increment(ref _changeVersion);
+    }
 
     public GameLinkSession(string instance)
     {
         _state = new(Id, instance, null, "waiting", "", "等待游戏 Agent 连接", "");
         _listener.Start();
         Active[Id] = this;
+        Interlocked.Increment(ref _changeVersion);
         _ = ListenAsync();
     }
 
@@ -54,7 +63,7 @@ public sealed class GameLinkSession : IDisposable
 
     public void Attach(Process process)
     {
-        Volatile.Write(ref _state, State with { ProcessId = process.Id });
+        SetState(State with { ProcessId = process.Id });
         process.EnableRaisingEvents = true;
         process.Exited += (_, _) => Dispose();
         if (process.HasExited) Dispose();
@@ -113,7 +122,7 @@ public sealed class GameLinkSession : IDisposable
                     _writer = null;
                     client.Dispose();
                     if (!_stop.IsCancellationRequested)
-                        Volatile.Write(ref _state, State with { State = "error", Message = "游戏 Agent 连接已关闭；运行时控制不可用" });
+                        SetState(State with { State = "error", Message = "游戏 Agent 连接已关闭；运行时控制不可用" });
                     return;
                 }
                 catch (Exception) when (!_stop.IsCancellationRequested && _client == null) { client.Dispose(); }
@@ -122,7 +131,7 @@ public sealed class GameLinkSession : IDisposable
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or IOException or FormatException)
         {
-            if (!_stop.IsCancellationRequested) Volatile.Write(ref _state, State with { State = "error", Message = "游戏 Agent 通信失败" });
+            if (!_stop.IsCancellationRequested) SetState(State with { State = "error", Message = "游戏 Agent 通信失败" });
         }
         finally
         {
@@ -136,7 +145,7 @@ public sealed class GameLinkSession : IDisposable
         var parts = line.Split('\t');
         if (parts.Length != 5 || parts[0] != "STATE") throw new IOException("Invalid game state frame");
         if (!new[] { "waiting", "ready", "connecting", "connected", "disconnected", "unsupported", "error" }.Contains(parts[2])) throw new IOException("Invalid game state");
-        Volatile.Write(ref _state, State with { RequestId = parts[1], State = parts[2], Address = Decode(parts[3]), Message = Decode(parts[4]) });
+        SetState(State with { RequestId = parts[1], State = parts[2], Address = Decode(parts[3]), Message = Decode(parts[4]) });
     }
 
     private static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
@@ -160,6 +169,7 @@ public sealed class GameLinkSession : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         Active.TryRemove(Id, out _);
+        Interlocked.Increment(ref _changeVersion);
         _stop.Cancel();
         _listener.Stop();
         _writer = null;

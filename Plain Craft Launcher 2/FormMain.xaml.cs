@@ -74,6 +74,16 @@ public partial class FormMain
     private readonly WebUiController _webUi = new();
     internal WebUiController WebUi => _webUi;
     private CancellationTokenSource? _backgroundTrimCts;
+    private long _lastBackgroundCompactTick;
+    private MyPageLeft? _emptySubPageLeft;
+
+    private MyPageLeft GetEmptySubPageLeft()
+    {
+        if (_emptySubPageLeft is null) _emptySubPageLeft = new MyPageLeft();
+        else if (ReferenceEquals(_emptySubPageLeft, pageLeft) || ReferenceEquals(_emptySubPageLeft, PanMainLeft.Child)) return new MyPageLeft();
+        else if (_emptySubPageLeft.Parent is Decorator decorator) decorator.Child = null;
+        return _emptySubPageLeft;
+    }
     public MediaElement? VideoBack { get; private set; }
 
     public MediaElement EnsureVideoBack()
@@ -359,8 +369,6 @@ public partial class FormMain
                 {
                     ModDownload.dlClientListMojangLoader.Start(1); // PCL 会同时根据这里的加载结果决定是否使用官方源进行下载
                     RunCountSub();
-                    UpdateManager.serverLoader.Start(1);
-                    ModBase.RunInNewThread(ModMain.TryClearTaskTemp, "TryClearTaskTemp", ThreadPriority.BelowNormal);
                 }
                 catch (Exception ex)
                 {
@@ -371,8 +379,24 @@ public partial class FormMain
                         userSummary: Lang.Text("Main.Error.OperationFailed"));
                 }
 
-                ModBase.RunInNewThread(TryPromptLightThemeOnFirstOpen, "Light Theme Prompt", ThreadPriority.BelowNormal);
-                HardwareInfo.GetHardwareInfo();
+                if (!States.UI.LightThemePrompted)
+                    ModBase.RunInNewThread(TryPromptLightThemeOnFirstOpen, "Light Theme Prompt", ThreadPriority.BelowNormal);
+
+                Thread.Sleep(1500);
+                if (_isClosing) return;
+                try
+                {
+                    UpdateManager.serverLoader.Start(1);
+                    ModMain.TryClearTaskTemp();
+                }
+                catch (Exception ex)
+                {
+                    ModBase.Log(
+                        ex,
+                        "初始化加载池运行失败",
+                        ModBase.LogLevel.Feedback,
+                        userSummary: Lang.Text("Main.Error.OperationFailed"));
+                }
             }
             catch (Exception ex)
             {
@@ -1458,9 +1482,72 @@ public partial class FormMain
         video.Play();
     }
 
+    private void TryReleasePage<T>(ref T? slot, bool extraGuard = true) where T : MyPageRight
+    {
+        if (slot is null || !extraGuard || ReferenceEquals(slot, pageRight) || slot.IsLoaderLoading) return;
+        slot.DetachForUnload();
+        slot = null;
+    }
+
+    private void ReleaseInactiveHeavyPages()
+    {
+        TryReleasePage(ref ModMain.frmDownloadClient);
+        TryReleasePage(ref ModMain.frmDownloadOptiFine);
+        TryReleasePage(ref ModMain.frmDownloadLiteLoader);
+        TryReleasePage(ref ModMain.frmDownloadForge);
+        TryReleasePage(ref ModMain.frmDownloadNeoForge);
+        TryReleasePage(ref ModMain.frmDownloadCleanroom);
+        TryReleasePage(ref ModMain.frmDownloadFabric);
+        TryReleasePage(ref ModMain.frmDownloadLabyMod);
+        TryReleasePage(ref ModMain.frmDownloadLegacyFabric);
+        TryReleasePage(ref ModMain.frmDownloadMod);
+        TryReleasePage(ref ModMain.frmDownloadPack);
+        TryReleasePage(ref ModMain.frmDownloadDataPack);
+        TryReleasePage(ref ModMain.frmDownloadShader);
+        TryReleasePage(ref ModMain.frmDownloadResourcePack);
+        TryReleasePage(ref ModMain.frmDownloadWorld);
+        TryReleasePage(ref ModMain.frmDownloadCompFavorites);
+        TryReleasePage(ref ModMain.frmDownloadInstall, !(ModMain.frmDownloadInstall?.isInSelectPage ?? false));
+        TryReleasePage(ref ModMain.frmDownloadCompDetail, pageCurrent.page != PageType.CompDetail && !pageStack.Any(s => s.page == PageType.CompDetail));
+
+        if (pageCurrent.page != PageType.Setup)
+        {
+            TryReleasePage(ref ModMain.frmSetupLaunch);
+            TryReleasePage(ref ModMain.frmSetupUI);
+            TryReleasePage(ref ModMain.frmSetupGameManage);
+            TryReleasePage(ref ModMain.frmSetupUpdate);
+            TryReleasePage(ref ModMain.frmSetupJava);
+            TryReleasePage(ref ModMain.frmSetupAbout);
+            TryReleasePage(ref ModMain.frmSetupLog);
+            TryReleasePage(ref ModMain.frmSetupFeedback);
+            TryReleasePage(ref ModMain.frmSetupLauncherLanguage);
+            TryReleasePage(ref ModMain.frmSetupLauncherMisc);
+        }
+
+        if (pageCurrent.page != PageType.InstanceSetup && pageCurrent.page != PageType.VersionSaves && !pageStack.Any(s => s.page == PageType.InstanceSetup || s.page == PageType.VersionSaves))
+        {
+            TryReleasePage(ref ModMain.frmInstanceOverall);
+            TryReleasePage(ref ModMain.frmInstanceMod);
+            TryReleasePage(ref ModMain.frmInstanceModDisabled);
+            TryReleasePage(ref ModMain.frmInstanceModJarInJar);
+            TryReleasePage(ref ModMain.frmInstanceScreenshot);
+            TryReleasePage(ref ModMain.frmInstanceSaves);
+            TryReleasePage(ref ModMain.frmInstanceShader);
+            TryReleasePage(ref ModMain.frmInstanceSchematic);
+            TryReleasePage(ref ModMain.frmInstanceResourcePack);
+            TryReleasePage(ref ModMain.frmInstanceSetup);
+            TryReleasePage(ref ModMain.frmInstanceInstall, !(ModMain.frmInstanceInstall?.isInSelectPage ?? false));
+            TryReleasePage(ref ModMain.frmInstanceExport);
+            TryReleasePage(ref ModMain.frmInstanceServer);
+            TryReleasePage(ref ModMain.frmInstanceSavesInfo);
+            TryReleasePage(ref ModMain.frmInstanceSavesDatapack);
+        }
+    }
+
     // 最小化或隐藏后台状态同步与温和内存整理
     private void OnWindowBackgroundStateChanged(bool isBackground)
     {
+        ModMain.SetTimerMainBackground(isBackground);
         _webUi.OnHostVisibilityChanged(isBackground);
         _backgroundTrimCts?.Cancel();
         _backgroundTrimCts?.Dispose();
@@ -1476,12 +1563,32 @@ public partial class FormMain
             try
             {
                 await Task.Delay(5000, token);
-                if (token.IsCancellationRequested || _isClosing) return;
-                var stillBackground = Dispatcher.Invoke(() =>
-                    !_isClosing && (WindowState == WindowState.Minimized || Hidden));
-                if (!stillBackground) return;
+                if (token.IsCancellationRequested || _isClosing || ModLaunch.isLaunching) return;
+                var trimPlan = Dispatcher.Invoke(() =>
+                {
+                    if (_isClosing || ModLaunch.isLaunching || (WindowState != WindowState.Minimized && !Hidden))
+                        return (ShouldCompact: false, CanTrimCompCache: false);
+                    var now = Environment.TickCount64;
+                    if (_lastBackgroundCompactTick != 0 && now - _lastBackgroundCompactTick < 60_000)
+                        return (ShouldCompact: false, CanTrimCompCache: false);
+                    _lastBackgroundCompactTick = now;
+                    ReleaseInactiveHeavyPages();
+                    var canTrimCompCache = pageCurrent.page != PageType.CompDetail && !pageStack.Any(s => s.page == PageType.CompDetail);
+                    return (ShouldCompact: true, CanTrimCompCache: canTrimCompCache);
+                });
+                if (!trimPlan.ShouldCompact) return;
+                MyBitmap.TrimLocalCache();
+                if (trimPlan.CanTrimCompCache && ModLoader.loaderTaskbar.Count == 0)
+                {
+                    ModComp.compFilesCache.Clear();
+                    ModComp.compProjectCache.TrimTo(128);
+                }
+                // 后台非阻塞 GC 不支持 LOH 压实，窗口隐藏后执行阻塞压缩配合 ConserveMemory 归还空闲 Region
                 GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);
+                GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
             }
             catch (OperationCanceledException) { }
             catch { }
@@ -1501,6 +1608,7 @@ public partial class FormMain
                 break;
             }
             case WindowState.Normal:
+            case WindowState.Maximized:
             {
                 ModVideoBack.isMinimized = false;
                 ModVideoBack.VideoPlay();
@@ -2099,14 +2207,14 @@ public partial class FormMain
                     {
                         if (ModMain.frmDownloadCompDetail is null)
                             ModMain.frmDownloadCompDetail = new PageDownloadCompDetail();
-                        PageChangeAnim(new MyPageLeft(), ModMain.frmDownloadCompDetail);
+                        PageChangeAnim(GetEmptySubPageLeft(), ModMain.frmDownloadCompDetail);
                         break;
                     }
                 case PageType.HelpDetail: // 帮助详情
                     {
                         if (stack.helpPage is null)
                             throw new InvalidOperationException("帮助详情页面未初始化");
-                        PageChangeAnim(new MyPageLeft(), stack.helpPage);
+                        PageChangeAnim(GetEmptySubPageLeft(), stack.helpPage);
                         break;
                     }
                 case PageType.VersionSaves: // 存档管理

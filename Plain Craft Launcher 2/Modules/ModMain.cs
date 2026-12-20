@@ -99,15 +99,19 @@ public static class ModMain
     /// </summary>
     public static List<MyMsgBoxConverter> WaitingMyMsgBox { get; } = [];
 
+    private static readonly TimeSpan TimerMainForegroundInterval = TimeSpan.FromMilliseconds(49);
+    private static readonly TimeSpan TimerMainBackgroundInterval = TimeSpan.FromMilliseconds(350);
+
     private static void TimerMain()
     {
         try
         {
             #region 每 50ms 执行一次的代码
 
+            if (frmMain is null) return;
             HintService.Tick();
             MyMsgBoxTick();
-            frmMain!.DragTick();
+            frmMain.DragTick();
             ModLoader.LoaderTaskbarProgressRefresh();
         }
 
@@ -150,14 +154,11 @@ public static class ModMain
                 if (frmMain!.BtnExtraApril_ShowCheck() && aprilDistance != 0)
                     frmMain.BtnExtraApril.Ribble();
                 // 以未知原因窗口被丢到一边去的修复（Top、Left = -25600），还有 #745
-                ModBase.RunInUi(() =>
+                if (!frmMain.Hidden)
                 {
-                    if (!frmMain.Hidden)
-                    {
-                        if (frmMain.Top < -9000) frmMain.Top = 100d;
-                        if (frmMain.Left < -9000) frmMain.Left = 100d;
-                    }
-                }); // 窗口拉至最大时 Left = -18.8
+                    if (frmMain.Top < -9000) frmMain.Top = 100d;
+                    if (frmMain.Left < -9000) frmMain.Left = 100d;
+                } // 窗口拉至最大时 Left = -18.8
             }
 
             #endregion
@@ -175,9 +176,26 @@ public static class ModMain
 
     private static DispatcherTimer? timerMain;
 
+    public static void SetTimerMainBackground(bool isBackground)
+    {
+        var timer = timerMain;
+        if (timer is null) return;
+        var target = isBackground ? TimerMainBackgroundInterval : TimerMainForegroundInterval;
+        if (timer.Dispatcher.CheckAccess())
+        {
+            if (timer.Interval != target) timer.Interval = target;
+            return;
+        }
+        timer.Dispatcher.BeginInvoke(() =>
+        {
+            if (timerMain is not null && timerMain.Interval != target)
+                timerMain.Interval = target;
+        });
+    }
+
     public static void TimerMainStart()
     {
-        timerMain = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(49) };
+        timerMain = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimerMainForegroundInterval };
         timerMain.Tick += (_, _) =>
         {
             try
@@ -676,7 +694,7 @@ public static class ModMain
                 // 弹窗中
                 frmMain.PanMsgBackground.Visibility = Visibility.Visible;
             }
-            else if (WaitingMyMsgBox.Any())
+            else if (WaitingMyMsgBox.Count > 0)
             {
                 // 没有弹窗，显示一个等待的弹窗
                 frmMain.PanMsgBackground.Visibility = Visibility.Visible;

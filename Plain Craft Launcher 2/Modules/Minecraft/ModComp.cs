@@ -2219,7 +2219,7 @@ public static class ModComp
     /// <summary>
     ///     已知工程信息的缓存。
     /// </summary>
-    public static ConcurrentDictionary<string, CompProject> compProjectCache = new();
+    public static BoundedLruCache<string, CompProject> compProjectCache = new(512);
 
     /// <summary>
     /// CurseForge 分类 URL 段 → classId 映射。提为 static 避免每次解析重新分配。
@@ -3371,7 +3371,7 @@ public static class ModComp
     /// <summary>
     ///     已知文件信息的缓存。
     /// </summary>
-    public static ConcurrentDictionary<string, List<CompFile>> compFilesCache = new();
+    public static BoundedLruCache<string, List<CompFile>> compFilesCache = new(32);
 
     /// <summary>
     ///     获取某个工程下的全部文件列表。
@@ -3400,7 +3400,7 @@ public static class ModComp
         }
 
         // 2. 获取并缓存文件列表
-        if (!compFilesCache.ContainsKey(projectId))
+        if (!compFilesCache.TryGetValue(projectId, out var currentFiles))
         {
             ModBase.Log("[Comp] 开始获取文件列表：" + projectId);
             JsonArray resultJsonArray;
@@ -3419,13 +3419,13 @@ public static class ModComp
                     ModDownload.DlModRequest<JsonArray>($"https://api.modrinth.com/v2/project/{projectId}/version?include_changelog=false", cancellationToken);
             }
 
-            compFilesCache[projectId] = resultJsonArray.Select(a => new CompFile((JsonObject)a, targetProject.Type))
+            currentFiles = resultJsonArray.Select(a => new CompFile((JsonObject)a, targetProject.Type))
                 .Where(a => a.Available).GroupBy(a => a.Id).Select(g => g.First())
                 .ToList(); // 使用 GroupBy 实现更高效的 Distinct
+            compFilesCache[projectId] = currentFiles;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var currentFiles = compFilesCache[projectId];
 
         // 3. 提取所有需要获取信息的前置 ID（合并必要和可选）
         var allRawDeps = currentFiles.SelectMany(f => f.RawDependencies.Concat(f.RawOptionalDependencies)).Distinct()
@@ -3462,9 +3462,13 @@ public static class ModComp
 
         cancellationToken.ThrowIfCancellationRequested();
         // 5. 建立文件与依赖工程的关联映射
-        // 优化：预先筛选出存在于缓存中的依赖工程，避免在多层循环中重复查询字典
-        var availableDeps = allRawDeps.Where(id => compProjectCache.ContainsKey(id) && (id ?? "") != (projectId ?? ""))
-            .Select(id => compProjectCache[id]).ToList();
+        // 优化：预先筛选出存在于缓存中的依赖工程，避免在多层循环中重复查询字典与并发淘汰竞态
+        var availableDeps = new List<CompProject>();
+        foreach (var id in allRawDeps)
+        {
+            if ((id ?? "") != (projectId ?? "") && compProjectCache.TryGetValue(id, out var depProject))
+                availableDeps.Add(depProject);
+        }
 
         foreach (var file in currentFiles)
         lock (file)
@@ -3483,7 +3487,8 @@ public static class ModComp
             }
         }
 
-        return compFilesCache[projectId];
+        if (targetProject is not null) compProjectCache[projectId] = targetProject;
+        return currentFiles;
     }
 
     public static string CompFileNameGet(CompProject proj, CompFile file)

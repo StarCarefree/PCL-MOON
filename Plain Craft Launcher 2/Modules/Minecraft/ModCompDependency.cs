@@ -242,17 +242,7 @@ public static class ModCompDependency
         foreach (var install in result.ToInstall.AsEnumerable().Reverse())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!ModComp.compProjectCache.TryGetValue(install.ProjectId, out var depProject))
-            {
-                continue;
-            }
-
             var fromCurseForge = string.Equals(install.Source, "CurseForge", StringComparison.OrdinalIgnoreCase);
-            if (depProject.FromCurseForge != fromCurseForge)
-            {
-                continue;
-            }
-
             var depCompFile = ModComp.CompFilesGet(install.ProjectId, fromCurseForge, cancellationToken)
                 .FirstOrDefault(file => string.Equals(file.Id, install.File.Id, StringComparison.OrdinalIgnoreCase));
             if (depCompFile is null)
@@ -260,7 +250,10 @@ public static class ModCompDependency
                 continue;
             }
 
-            var depFileName = ModComp.CompFileNameGet(depProject, depCompFile);
+            var depFileName = ModComp.compProjectCache.TryGetValue(install.ProjectId, out var depProject)
+                              && depProject.FromCurseForge == fromCurseForge
+                ? ModComp.CompFileNameGet(depProject, depCompFile)
+                : depCompFile.FileName;
             var targetPath = Path.Combine(targetModsFolder ?? string.Empty, depFileName);
             downloads.Add((depFileName, depCompFile.ToNetFile(targetPath, ModComp.DownloadReason.Dependency)));
         }

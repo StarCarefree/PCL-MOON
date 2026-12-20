@@ -33,6 +33,7 @@ public partial class PageInstanceCompResource : IRefreshable
         Loaded += (_, _) => PageOther_Loaded();
         PageEnter += PageOther_Loaded;
         Initialized += (_, _) => LoaderInit();
+        PanBack.ScrollChanged += PanBack_ScrollChanged;
         PageExit += OnPageExit;
         Load.Click += Load_Click;
         BtnManageBack.Click += BtnManageBack_Click;
@@ -175,6 +176,7 @@ public partial class PageInstanceCompResource : IRefreshable
         BtnSelectFavorites.Click += BtnSelectFavorites_Click;
         BtnSelectShare.Click += BtnSelectShare_Click;
         SearchBox.TextChanged += SearchRun;
+        PanBack.ScrollChanged += PanBack_ScrollChanged;
     }
 
     private ModLocalComp.CompLocalLoaderData GetRequireLoaderData()
@@ -265,7 +267,8 @@ public partial class PageInstanceCompResource : IRefreshable
     /// </summary>
     public void ReloadCompFileList(bool forceReload = false)
     {
-        if (LoaderRun(forceReload
+        var needForce = forceReload || !ReferenceEquals(ModLocalComp.compResourceListLoader.input?.frm, this);
+        if (LoaderRun(needForce
                 ? ModLoader.LoaderFolderRunType.ForceRun
                 : ModLoader.LoaderFolderRunType.RunOnUpdated))
         {
@@ -497,6 +500,173 @@ public partial class PageInstanceCompResource : IRefreshable
     /// </summary>
     public Dictionary<string, MyLocalCompItem> modItems = new();
 
+    private const int WindowedItemThreshold = 60;
+    private const double WindowedItemHeight = 44d;
+    private const int WindowedOverscan = 12;
+    private bool _windowedMode;
+    private List<ModLocalComp.LocalCompFile> _allEntries = [];
+    private List<ModLocalComp.LocalCompFile> _windowedShowingEntries = [];
+    private int _windowFirst = -1;
+    private int _windowLast = -1;
+    private Border? _topSpacer;
+    private Border? _bottomSpacer;
+    private readonly Dictionary<MyLocalCompItem, (ModLocalComp.LocalCompFile Entry, ModLocalComp.LocalCompFile.OnCompUpdateEventHandler Handler)> _compUpdateBindings = new();
+
+    private void UnbindCompUpdate(MyLocalCompItem item)
+    {
+        if (_compUpdateBindings.Remove(item, out var binding))
+            binding.Entry.OnCompUpdate -= binding.Handler;
+    }
+
+    private void UnbindAllCompUpdates()
+    {
+        foreach (var (_, binding) in _compUpdateBindings)
+            binding.Entry.OnCompUpdate -= binding.Handler;
+        _compUpdateBindings.Clear();
+    }
+
+    public override void DetachForUnload()
+    {
+        if (ModMain.frmMain is not null) ModMain.frmMain.KeyDown -= FrmMain_KeyDown;
+        if (ReferenceEquals(ModLocalComp.compResourceListLoader.input?.frm, this))
+        {
+            ModLocalComp.compResourceListLoader.input.frm = null;
+            ModLoader.LoaderFolderReset(ModLocalComp.compResourceListLoader);
+        }
+        UnbindAllCompUpdates();
+        PanList?.Children.Clear();
+        modItems.Clear();
+        _allEntries.Clear();
+        _windowedShowingEntries.Clear();
+        _currentShowingItems.Clear();
+        _windowFirst = -1;
+        _windowLast = -1;
+        base.DetachForUnload();
+    }
+
+    private void PanBack_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (!_windowedMode || _windowedShowingEntries.Count == 0) return;
+        if (Math.Abs(e.VerticalChange) < 1 && Math.Abs(e.ViewportHeightChange) < 1) return;
+        var (first, last) = ComputeWindowRange(_windowedShowingEntries.Count);
+        if (Math.Abs(e.VerticalChange) < 1 && _windowFirst >= 0 && first >= _windowFirst && last <= _windowLast) return;
+        if (_windowFirst >= 0 && Math.Abs(first - _windowFirst) < 4 && Math.Abs(last - _windowLast) < 4) return;
+        UpdateWindowedViewport(force: false);
+    }
+
+    private (int First, int Last) ComputeWindowRange(int total)
+    {
+        if (total <= 0) return (0, -1);
+        var viewport = PanBack.ViewportHeight > 0
+            ? PanBack.ViewportHeight
+            : (ActualHeight > 0 ? ActualHeight : (ModMain.frmMain?.ActualHeight ?? 800d));
+        var listTop = 0d;
+        try
+        {
+            if (PanList is not null && PanList.IsVisible && PanBack.IsVisible)
+            {
+                // 计算 PanList 顶部相对 ScrollViewer 内容的偏移
+                var pos = PanList.TransformToVisual(PanMain).Transform(new Point(0, 0));
+                listTop = Math.Max(0d, pos.Y);
+            }
+        }
+        catch { listTop = 0d; }
+        var maxScrollTop = Math.Max(0d, total * WindowedItemHeight - viewport);
+        var scrollTop = Math.Clamp(PanBack.VerticalOffset - listTop, 0d, maxScrollTop);
+        var first = Math.Clamp((int)Math.Floor(scrollTop / WindowedItemHeight) - WindowedOverscan, 0, total - 1);
+        var last = Math.Clamp((int)Math.Ceiling((scrollTop + viewport) / WindowedItemHeight) + WindowedOverscan, first, total - 1);
+        return (first, last);
+    }
+
+    private void FormatItemTextIfNeeded(MyLocalCompItem item, bool isDarkMode)
+    {
+        var title = item.RawTitleText ?? "";
+        var desc = item.RawDescriptionText ?? "";
+        if (item.LastFormattedDarkMode == isDarkMode
+            && string.Equals(item.LastFormattedTitle, title, StringComparison.Ordinal)
+            && string.Equals(item.LastFormattedDesc, desc, StringComparison.Ordinal))
+            return;
+        ModStyle.MinecraftFormatter.SetColorfulTextLab(title, item.LabTitle, isDarkMode);
+        ModStyle.MinecraftFormatter.SetColorfulTextLab(desc, item.LabInfo, isDarkMode);
+        item.LastFormattedTitle = title;
+        item.LastFormattedDesc = desc;
+        item.LastFormattedDarkMode = isDarkMode;
+    }
+
+    private void UpdateWindowedViewport(bool force)
+    {
+        if (!_windowedMode || PanList is null) return;
+        var total = _windowedShowingEntries.Count;
+        if (total == 0)
+        {
+            UnbindAllCompUpdates();
+            modItems.Clear();
+            PanList.Children.Clear();
+            _currentShowingItems = [];
+            PanList.Visibility = Visibility.Collapsed;
+            _windowFirst = -1;
+            _windowLast = -1;
+            return;
+        }
+        var (first, last) = ComputeWindowRange(total);
+        if (!force && first == _windowFirst && last == _windowLast) return;
+
+        var isDarkMode = ThemeService.IsDarkMode;
+        var keepKeys = new HashSet<string>(Math.Max(0, last - first + 1));
+        for (var i = first; i <= last; i++) keepKeys.Add(_windowedShowingEntries[i].RawPath);
+
+        // 回收窗口外控件并立即解绑 entry.OnCompUpdate，防止滚动反复叠加委托
+        List<string>? toRemove = null;
+        foreach (var (key, oldItem) in modItems)
+        {
+            if (keepKeys.Contains(key)) continue;
+            UnbindCompUpdate(oldItem);
+            (toRemove ??= []).Add(key);
+        }
+        if (toRemove is not null)
+            foreach (var key in toRemove) modItems.Remove(key);
+
+        _topSpacer ??= new Border { IsHitTestVisible = false, Background = null };
+        _bottomSpacer ??= new Border { IsHitTestVisible = false, Background = null };
+        _topSpacer.Height = first * WindowedItemHeight;
+        _bottomSpacer.Height = Math.Max(0, total - last - 1) * WindowedItemHeight;
+
+        ModAnimation.AniControlEnabled += 1;
+        try
+        {
+            PanList.Children.Clear();
+            PanList.Children.Add(_topSpacer);
+            var visibleItems = new List<MyLocalCompItem>(Math.Max(0, last - first + 1));
+            for (var i = first; i <= last; i++)
+            {
+                var entry = _windowedShowingEntries[i];
+                if (!modItems.TryGetValue(entry.RawPath, out var item))
+                {
+                    item = BuildLocalCompItem(entry);
+                    modItems[entry.RawPath] = item;
+                }
+                else if (item.Parent is Panel p)
+                {
+                    p.Children.Remove(item);
+                }
+                item.Visibility = Visibility.Visible;
+                FormatItemTextIfNeeded(item, isDarkMode);
+                item.Checked = selectedMods.Contains(entry.RawPath);
+                PanList.Children.Add(item);
+                visibleItems.Add(item);
+            }
+            PanList.Children.Add(_bottomSpacer);
+            _currentShowingItems = visibleItems;
+            PanList.Visibility = Visibility.Visible;
+            _windowFirst = first;
+            _windowLast = last;
+        }
+        finally
+        {
+            ModAnimation.AniControlEnabled -= 1;
+        }
+    }
+
     /// <summary>
     ///     将加载器结果的 Mod 列表加载为 UI。
     /// </summary>
@@ -587,7 +757,11 @@ public partial class PageInstanceCompResource : IRefreshable
                 PanEmpty.Visibility = Visibility.Visible;
                 PanBack.Visibility = Visibility.Collapsed;
                 PanSchematicEmpty.Visibility = Visibility.Collapsed;
+                UnbindAllCompUpdates();
                 modItems = new Dictionary<string, MyLocalCompItem>();
+                _allEntries = [];
+                _windowedShowingEntries = [];
+                _windowedMode = false;
                 _currentShowingItems = [];
                 _panListOrderDirty = true;
                 PanList.Children.Clear();
@@ -595,6 +769,50 @@ public partial class PageInstanceCompResource : IRefreshable
                 return;
             }
 
+            // 大列表启用视口窗口化：仅物化可见区域 + overscan 行控件，避免数百项全量常驻 VisualTree
+            _allEntries = itemsToShow;
+            if (itemsToShow.Count > WindowedItemThreshold)
+            {
+                currentSortMethod = SortMethod.CompName;
+                BtnSort.Text = Lang.Text("Instance.Resource.Sort.Text", GetSortName(SortMethod.CompName));
+                if (Filter != FilterType.All)
+                    Filter = FilterType.All;
+                SearchBox.Text = "";
+                var showingWindowEntries = itemsToShow.Where(m => CanPassFilter(m)).ToList();
+                SortEntries(showingWindowEntries);
+                var (initFirst, initLast) = ComputeWindowRange(showingWindowEntries.Count);
+                var nextWindowItems = new Dictionary<string, MyLocalCompItem>();
+                var winSlice = System.Diagnostics.Stopwatch.StartNew();
+                var winBatch = 0;
+                for (var i = initFirst; i <= initLast; i++)
+                {
+                    var entry = showingWindowEntries[i];
+                    nextWindowItems[entry.RawPath] = BuildLocalCompItem(entry);
+                    if (++winBatch < 4 && winSlice.ElapsedMilliseconds < 8) continue;
+                    // 分批让出 UI 线程，确保首屏窗口化构建期间加载动画保持流畅
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    if (!IsCurrent())
+                    {
+                        foreach (var pending in nextWindowItems.Values) UnbindCompUpdate(pending);
+                        return;
+                    }
+                    winBatch = 0;
+                    winSlice.Restart();
+                }
+                foreach (var old in modItems.Values) UnbindCompUpdate(old);
+                modItems = nextWindowItems;
+                _windowedMode = true;
+                _windowFirst = -1;
+                _windowLast = -1;
+                _panListOrderDirty = true;
+                RefreshUI(forceRebuildOrder: true, syncBars: true);
+                await Dispatcher.Yield(DispatcherPriority.Background);
+                return;
+            }
+
+            _windowedMode = false;
+            _windowedShowingEntries = [];
+            UnbindAllCompUpdates();
             // 修改缓存
             var nextModItems = new Dictionary<string, MyLocalCompItem>();
             var slice = System.Diagnostics.Stopwatch.StartNew();
@@ -605,7 +823,11 @@ public partial class PageInstanceCompResource : IRefreshable
                 if (++batchCount < 8 && slice.ElapsedMilliseconds < 8) continue;
                 // 让出输入与渲染时间，避免大量控件初始化把加载动画一并卡住。
                 await Dispatcher.Yield(DispatcherPriority.Background);
-                if (!IsCurrent()) return;
+                if (!IsCurrent())
+                {
+                    foreach (var pending in nextModItems.Values) UnbindCompUpdate(pending);
+                    return;
+                }
                 batchCount = 0;
                 slice.Restart();
             }
@@ -651,11 +873,13 @@ public partial class PageInstanceCompResource : IRefreshable
                 Checked = selectedMods.Contains(entry.RawPath)
             };
             newItem.CurrentSwipe = currentSwipSelect;
-            entry.OnCompUpdate += _ =>
+            ModLocalComp.LocalCompFile.OnCompUpdateEventHandler handler = _ =>
             {
                 _panListOrderDirty = true;
                 newItem.Refresh();
             };
+            entry.OnCompUpdate += handler;
+            _compUpdateBindings[newItem] = (entry, handler);
             // 构建列表项时同步填充文本/标签/图标地址，避免卡片首次出现时先呈空白壳再异步刷出。
             newItem.RefreshImmediate();
             ModAnimation.AniControlEnabled -= 1;
@@ -778,6 +1002,28 @@ public partial class PageInstanceCompResource : IRefreshable
     {
         if (PanList is null)
             return;
+        if (_windowedMode)
+        {
+            var showingWindowEntries = (IsSearching ? (searchResult ?? []) : _allEntries)
+                .Where(m => CanPassFilter(m)).ToList();
+            SortEntries(showingWindowEntries);
+            _windowedShowingEntries = showingWindowEntries;
+            var showingWindowPaths = new HashSet<string>(showingWindowEntries.Select(s => s.RawPath ?? ""));
+            selectedMods = new HashSet<string>(selectedMods.Where(m => showingWindowPaths.Contains(m ?? "")));
+            UpdateWindowedViewport(force: true);
+            PanListBack?.TriggerForceResize();
+            if (syncBars)
+            {
+                ++_barsVersion;
+                RefreshBarsCore();
+            }
+            else
+            {
+                RefreshBars();
+            }
+            return;
+        }
+
         var allEntries = modItems.Values.Select(i => i.Entry).ToList();
         var showingMods = (IsSearching ? (searchResult ?? []) : allEntries)
             .Where(m => CanPassFilter(m)).ToList();
@@ -828,8 +1074,7 @@ public partial class PageInstanceCompResource : IRefreshable
                 if (visible)
                 {
                     visibleItems.Add(item);
-                    ModStyle.MinecraftFormatter.SetColorfulTextLab(item.RawTitleText, item.LabTitle, isDarkMode);
-                    ModStyle.MinecraftFormatter.SetColorfulTextLab(item.RawDescriptionText, item.LabInfo, isDarkMode);
+                    FormatItemTextIfNeeded(item, isDarkMode);
                     item.Checked = selectedMods.Contains(rawPath);
                 }
                 else if (item.Checked)
@@ -880,7 +1125,7 @@ public partial class PageInstanceCompResource : IRefreshable
                 // -----------------
                 var itemSource = IsSearching
                     ? (searchResult ?? []).ToArray()
-                    : modItems.Values.Select(i => i.Entry).ToArray();
+                    : _windowedMode ? _allEntries.ToArray() : modItems.Values.Select(i => i.Entry).ToArray();
                 var anyCount = 0;
                 var enabledCount = 0;
                 var disabledCount = 0;
@@ -1097,7 +1342,8 @@ public partial class PageInstanceCompResource : IRefreshable
     /// </summary>
     private void BtnManageSelectAll_Click(object sender, MouseButtonEventArgs e)
     {
-        ChangeAllSelected(selectedMods.Count < _currentShowingItems.Count);
+        var showingCount = _windowedMode ? _windowedShowingEntries.Count : _currentShowingItems.Count;
+        ChangeAllSelected(selectedMods.Count < showingCount);
     }
 
     /// <summary>
@@ -1618,14 +1864,27 @@ public partial class PageInstanceCompResource : IRefreshable
     {
         ModAnimation.AniControlEnabled += 1;
         selectedMods.Clear();
-        var showingSet = new HashSet<MyLocalCompItem>(_currentShowingItems);
-        foreach (var Item in modItems.Values)
+        if (_windowedMode)
         {
-            // #4992，Mod 从过滤器看可能不应在列表中，但因为刚切换状态所以依然保留在列表中，所以应该从当前显示列表判断，而非从过滤器判断
-            var shouldSelected = value && showingSet.Contains(Item);
-            Item.Checked = shouldSelected;
-            if (shouldSelected)
-                selectedMods.Add(Item.Entry.RawPath);
+            if (value)
+            {
+                foreach (var entry in _windowedShowingEntries)
+                    selectedMods.Add(entry.RawPath);
+            }
+            foreach (var item in modItems.Values)
+                item.Checked = value && selectedMods.Contains(item.Entry.RawPath);
+        }
+        else
+        {
+            var showingSet = new HashSet<MyLocalCompItem>(_currentShowingItems);
+            foreach (var Item in modItems.Values)
+            {
+                // #4992，Mod 从过滤器看可能不应在列表中，但因为刚切换状态所以依然保留在列表中，所以应该从当前显示列表判断，而非从过滤器判断
+                var shouldSelected = value && showingSet.Contains(Item);
+                Item.Checked = shouldSelected;
+                if (shouldSelected)
+                    selectedMods.Add(Item.Entry.RawPath);
+            }
         }
 
         ModAnimation.AniControlEnabled -= 1;
@@ -2191,6 +2450,10 @@ public partial class PageInstanceCompResource : IRefreshable
                 ModLocalComp.compResourceListLoader.output.RemoveAt(indexOfLoader);
                 ModLocalComp.compResourceListLoader.output.Insert(indexOfLoader, newModEntity);
             }
+            var idxAll = _allEntries.IndexOf(modEntity);
+            if (idxAll >= 0) _allEntries[idxAll] = newModEntity;
+            var idxWin = _windowedShowingEntries.IndexOf(modEntity);
+            if (idxWin >= 0) _windowedShowingEntries[idxWin] = newModEntity;
 
             if (searchResult is not null && searchResult.Contains(modEntity)) // #4862
             {
@@ -2202,6 +2465,10 @@ public partial class PageInstanceCompResource : IRefreshable
             // 更改 UI 中的列表
             try
             {
+                if (_windowedMode && !modItems.ContainsKey(modEntity.RawPath))
+                    continue;
+                if (modItems.TryGetValue(modEntity.RawPath, out var oldItem))
+                    UnbindCompUpdate(oldItem);
                 var newItem = BuildLocalCompItem(newModEntity);
                 modItems[modEntity.RawPath] = newItem;
                 var indexOfShowing = _currentShowingItems.FindIndex(i => ReferenceEquals(i.Entry, modEntity));
@@ -2527,7 +2794,10 @@ public partial class PageInstanceCompResource : IRefreshable
                 // 更改 Loader 和 UI 中的列表
                 ModLocalComp.compResourceListLoader.output.Remove(ModEntity);
                 searchResult?.Remove(ModEntity);
-                modItems.Remove(ModEntity.RawPath);
+                _allEntries.Remove(ModEntity);
+                _windowedShowingEntries.Remove(ModEntity);
+                if (modItems.Remove(ModEntity.RawPath, out var removedItem))
+                    UnbindCompUpdate(removedItem);
                 _currentShowingItems.RemoveAll(i => i.Entry.Equals(ModEntity));
                 _panListOrderDirty = true;
                 var indexOfUi = PanList.Children.IndexOf(PanList.Children.OfType<MyLocalCompItem>()
@@ -2542,9 +2812,13 @@ public partial class PageInstanceCompResource : IRefreshable
                 HintService.Hint(Lang.Text("Instance.Resource.Delete.Failed"), HintType.Error);
                 ReloadCompFileList(true);
             }
-            else if (modItems.Count == 0)
+            else if (_windowedMode ? _allEntries.Count == 0 : modItems.Count == 0)
             {
                 ReloadCompFileList(true); // 删除了全部项目
+            }
+            else if (_windowedMode)
+            {
+                RefreshUI();
             }
             else if (_currentShowingItems.Count == 0)
             {
@@ -3139,7 +3413,7 @@ public partial class PageInstanceCompResource : IRefreshable
         }
 
         var searchText = SearchBox.Text;
-        var snapshot = modItems.Values.Select(i => i.Entry).ToArray();
+        var snapshot = _windowedMode ? _allEntries.ToArray() : modItems.Values.Select(i => i.Entry).ToArray();
         Dispatcher.BeginInvoke(new Func<Task>(async () =>
         {
             try

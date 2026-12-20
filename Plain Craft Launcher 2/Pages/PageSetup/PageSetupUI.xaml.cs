@@ -389,7 +389,9 @@ public partial class PageSetupUI
                         ModMain.frmMain.ImgBack.Background = null;
                         ModVideoBack.VideoStop();
                         ModBase.Log("[UI] 加载背景内容：" + address);
-                        ModMain.frmMain.ImgBack.Background = new MyBitmap(address);
+                        var dpiX = System.Windows.Media.VisualTreeHelper.GetDpi(ModMain.frmMain).DpiScaleX;
+                        var maxBgWidth = Math.Clamp((int)Math.Ceiling(SystemParameters.PrimaryScreenWidth * (dpiX > 0 ? dpiX : 1.0)), 1920, 3840);
+                        ModMain.frmMain.ImgBack.Background = new MyBitmap(address, maxBgWidth);
                         _ = Config.Preference.Background.WallpaperSuitMode;
                         ModMain.frmMain.ImgBack.Visibility = Visibility.Visible;
                         if (isHint)

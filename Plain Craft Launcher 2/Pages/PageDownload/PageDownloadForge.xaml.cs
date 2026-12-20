@@ -57,8 +57,8 @@ public partial class PageDownloadForge
                     loadingPickaxe.State = loader;
                     loader.Start(stack.Tag);
                     loadingPickaxe.StateChanged += (a, b, c) =>
-                        ModMain.frmDownloadForge.Forge_StateChanged((MyLoading)a, b, c);
-                    loadingPickaxe.Click += (a, b) => ModMain.frmDownloadForge.Forge_Click((MyLoading)a, b);
+                        Forge_StateChanged((MyLoading)a, b, c);
+                    loadingPickaxe.Click += (a, b) => Forge_Click((MyLoading)a, b);
                     stack.Children.Add(loadingPickaxe);
                 };
                 newCard.IsSwapped = true;

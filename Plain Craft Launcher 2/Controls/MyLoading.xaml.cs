@@ -100,9 +100,9 @@ public partial class MyLoading
         {
             if (InnerState == MyLoadingState.Error)
             {
-                if (TextErrorInherit && State.IsLoader)
+                if (TextErrorInherit && _State is { IsLoader: true } errorState)
                 {
-                    var ex = State.Error;
+                    var ex = errorState.Error;
                     if (ex is null)
                     {
                         LabText.Text = Lang.Text("Application.Control.Loading.UnknownError");
@@ -123,9 +123,9 @@ public partial class MyLoading
                     LabText.Text = TextError;
                 }
             }
-            else if (ShowProgress && State.IsLoader)
+            else if (ShowProgress && _State is { IsLoader: true } progressState)
             {
-                LabText.Text = Text + " - " + Lang.Number(State.Progress, "P0");
+                LabText.Text = Text + " - " + Lang.Number(progressState.Progress, "P0");
             }
             else
             {
@@ -147,6 +147,9 @@ public partial class MyLoading
         Error = 2
     }
 
+    private ILoadingTrigger.ProgressChangedEventHandler? _progressChangedHandler;
+    private ILoadingTrigger.LoadingStateChangedEventHandler? _loadingStateChangedHandler;
+
     // 用于外部改变的公开状态
     private ILoadingTrigger _State
     {
@@ -158,15 +161,17 @@ public partial class MyLoading
         {
             if (field is not null)
             {
-                field.ProgressChanged -= (_, _) => RefreshText();
-                field.LoadingStateChanged -= (_, _) => RefreshState();
+                if (_progressChangedHandler is not null) field.ProgressChanged -= _progressChangedHandler;
+                if (_loadingStateChangedHandler is not null) field.LoadingStateChanged -= _loadingStateChangedHandler;
             }
 
             field = value;
             if (field is not null)
             {
-                field.ProgressChanged += (_, _) => RefreshText();
-                field.LoadingStateChanged += (_, _) => RefreshState();
+                _progressChangedHandler ??= (_, _) => RefreshText();
+                _loadingStateChangedHandler ??= (_, _) => RefreshState();
+                field.ProgressChanged += _progressChangedHandler;
+                field.LoadingStateChanged += _loadingStateChangedHandler;
             }
         }
     }
@@ -181,7 +186,12 @@ public partial class MyLoading
         set
         {
             _State = value;
-            RefreshState();
+            if (value is not null) RefreshState();
+            else
+            {
+                _InnerState = MyLoadingState.Stop;
+                isLooping = false;
+            }
         }
     }
 
@@ -197,6 +207,7 @@ public partial class MyLoading
 
     private void RefreshState()
     {
+        if (_State is null) return;
         if (_State.LoadingState == MyLoadingState.Run && !IsLoaded)
             InnerState = MyLoadingState.Stop;
         InnerState = _State.LoadingState;
