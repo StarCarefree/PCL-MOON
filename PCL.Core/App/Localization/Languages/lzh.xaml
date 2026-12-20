@@ -693,7 +693,9 @@
     <sys:String x:Key="Download.Install.Hint.MinecraftBack">点击 Minecraft 项即可返回游戏主版本选择页面！</sys:String>
     <sys:String x:Key="Download.Install.InstanceIsolation.Warning.Cancel">取消下载</sys:String>
     <sys:String x:Key="Download.Install.InstanceIsolation.Warning.Continue">继续</sys:String>
-    <sys:String x:Key="Download.Install.InstanceIsolation.Warning.Message">你尚未开启实例隔离，多个 MC 实例会共用同一个模组文件夹。因此，游戏可能会因为读取到与当前实例不符的模组而崩溃。推荐先在 设置 → 启动选项 → 默认实例隔离 中开启实例隔离！</sys:String>
+    <sys:String x:Key="Download.Install.InstanceIsolation.Warning.Message">你尚未开启实例隔离，多个 MC 实例会共用同一个模组文件夹。
+因此，游戏可能会因为读取到与当前实例不符的模组而崩溃。
+推荐先在 设置 → 启动选项 → 默认实例隔离 中开启实例隔离！</sys:String>
     <sys:String x:Key="Download.Install.InstanceIsolation.Warning.Title">实例隔离提示</sys:String>
     <sys:String x:Key="Download.Install.StartDownload">开始下载</sys:String>
 
@@ -2206,7 +2208,8 @@ PCL-MOON 的问题请向 PCL-MOON 反馈，不要提交到原版 PCL 或上游 P
     <!-- Minecraft.Download.Modpack -->
 
     <sys:String x:Key="Minecraft.Download.Modpack.BundledLauncher.DoNotUse">不换用</sys:String>
-    <sys:String x:Key="Minecraft.Download.Modpack.BundledLauncher.Message">整合包里似乎自带了启动器，是否换用它继续安装？
+    <sys:String x:Key="Minecraft.Download.Modpack.BundledLauncher.Message">整合包里似乎自带了启动器，是否换用它继续安装？
+
 即将打开：{0}</sys:String>
     <sys:String x:Key="Minecraft.Download.Modpack.BundledLauncher.Title">换用整合包启动器？</sys:String>
     <sys:String x:Key="Minecraft.Download.Modpack.BundledLauncher.UseBundled">换用</sys:String>
@@ -2226,7 +2229,8 @@ PCL-MOON 的问题请向 PCL-MOON 反馈，不要提交到原版 PCL 或上游 P
     <sys:String x:Key="Minecraft.Download.Modpack.OptionalFile.Message">是否要下载整合包中的可选文件 {0}？</sys:String>
     <sys:String x:Key="Minecraft.Download.Modpack.OptionalFile.Skip">跳过</sys:String>
     <sys:String x:Key="Minecraft.Download.Modpack.OptionalFile.Title">下载可选文件</sys:String>
-    <sys:String x:Key="Minecraft.Download.Modpack.PathOutsideInstance.Message">整合包的文件路径超出了实例文件夹，请向整合包作者反馈此问题！
+    <sys:String x:Key="Minecraft.Download.Modpack.PathOutsideInstance.Message">整合包的文件路径超出了实例文件夹，请向整合包作者反馈此问题！
+
 错误的文件：{0}</sys:String>
     <sys:String x:Key="Minecraft.Download.Modpack.PathOutsideInstance.Title">文件路径校验失败</sys:String>
     <sys:String x:Key="Minecraft.Download.Modpack.QuiltUnsupported">无法安装整合包：当前启动器已不再支持 Quilt 加载器。</sys:String>
@@ -2776,9 +2780,13 @@ PCL-MOON 的问题请向 PCL-MOON 反馈，不要提交到原版 PCL 或上游 P
     <sys:String x:Key="Setup.About.SourceCode">查看源代码</sys:String>
     <sys:String x:Key="Setup.About.SponsorOriginalAuthor">赞助原作者</sys:String>
     <sys:String x:Key="Setup.About.Title">关于</sys:String>
-    <sys:String x:Key="Setup.About.UpstreamLegal.CopyrightText">Copyright © 龙腾猫跃 2016. All Rights Reserved.计算机软件著作权登记号：2020SR0875133违法违规行为举报投诉邮箱：hexdragon@vip.qq.com非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。</sys:String>
+    <sys:String x:Key="Setup.About.UpstreamLegal.CopyrightText">Copyright © 龙腾猫跃 2016. All Rights Reserved.
+计算机软件著作权登记号：2020SR0875133
+违法违规行为举报投诉邮箱：hexdragon@vip.qq.com
+非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。</sys:String>
     <sys:String x:Key="Setup.About.UpstreamLegal.OpenSource">开源代码</sys:String>
-    <sys:String x:Key="Setup.About.UpstreamLegal.PrivacyText">本软件的 User Agent 中包含启动器的版本号，以统计各版本的用户数量。除此之外，本软件不会向开发者上传任何其他信息。</sys:String>
+    <sys:String x:Key="Setup.About.UpstreamLegal.PrivacyText">本软件的 User Agent 中包含启动器的版本号，以统计各版本的用户数量。
+除此之外，本软件不会向开发者上传任何其他信息。</sys:String>
     <sys:String x:Key="Setup.About.UpstreamLegal.TermsAndDisclaimer">用户协议与免责声明</sys:String>
     <sys:String x:Key="Setup.About.UpstreamLegal.Title">上游版权与法律信息</sys:String>
     <sys:String x:Key="Setup.About.Version.Info">当前版本: %VERSION% (%BRANCH%, %VERSIONCODE%, %COMMIT_HASH%)</sys:String>
@@ -2818,7 +2826,9 @@ PCL-MOON 的问题请向 PCL-MOON 反馈，不要提交到原版 PCL 或上游 P
     <sys:String x:Key="Setup.About.Legal.CopyrightText">Copyright © 2026 StarCarefree &amp; PCL Community &amp; 龙腾猫跃.&#xD;非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。</sys:String>
     <sys:String x:Key="Setup.About.Legal.OtherInfo">其他信息</sys:String>
     <sys:String x:Key="Setup.About.Legal.PrivacyNotice">隐私说明</sys:String>
-    <sys:String x:Key="Setup.About.Legal.PrivacyText">本软件的 User Agent 中包含启动器的版本号，以统计各版本的用户数量。除此之外，本软件不会向开发者上传任何其他信息。* 联机与软硬件调查相关功能遵循其自身的隐私政策，与上述说明不通用。</sys:String>
+    <sys:String x:Key="Setup.About.Legal.PrivacyText">本软件的 User Agent 中包含启动器的版本号，以统计各版本的用户数量。
+除此之外，本软件不会向开发者上传任何其他信息。
+* 联机与软硬件调查相关功能遵循其自身的隐私政策，与上述说明不通用。</sys:String>
     <sys:String x:Key="Setup.About.Legal.Title">版权声明与法律信息</sys:String>
 
     <!-- Setup.About.SpecialThanks -->
@@ -2979,10 +2989,14 @@ PCL-MOON 可尝试升级这些版本的 Authlib 支持库以解决问题。
     <sys:String x:Key="Setup.Java.Enable">启用此 Java</sys:String>
     <sys:String x:Key="Setup.Java.EnableBeforeSelect">请先启用此 Java 后再选择其作为默认 Java</sys:String>
     <sys:String x:Key="Setup.Java.EnableFailed">调整 Java 启用状态失败</sys:String>
-    <sys:String x:Key="Setup.Java.Info.Format">类型: {0}
-版本: {1}
-架构: {2} ({3})
-发行商: {4}
+    <sys:String x:Key="Setup.Java.Info.Format">类型: {0}
+
+版本: {1}
+
+架构: {2} ({3})
+
+发行商: {4}
+
 位置: {5}</sys:String>
     <sys:String x:Key="Setup.Java.Info.Title">Java 信息</sys:String>
     <sys:String x:Key="Setup.Java.Loading">正在加载 Java 列表</sys:String>
@@ -3026,6 +3040,10 @@ PCL-MOON 可尝试升级这些版本的 Authlib 支持库以解决问题。
     <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">只删除本机整合包下载缓存，不删除夸克网盘 PCL-MOON 里的文件，也不删除已安装的游戏。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.ChangeTitle">选择本地下载缓存目录</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Changed">下载缓存目录已切换。旧目录里的文件没有移动，也没有删除。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">既載且入則自動除網盤所轉之檔（去勾則存之）</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">既載且入則自動除本機緩存之包（去勾則存之）</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">網盤 {0} 複用舊檔不重轉存（開放平台暫不許代除雲端之檔）。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">啟網盤以清之</sys:String>
 
     <!-- Setup.Launch.Advanced -->
 
@@ -3362,7 +3380,8 @@ IPv6 优先：-Djava.net.preferIPv6Stack=true</sys:String>
     <!-- Setup.Ui.Background -->
 
     <sys:String x:Key="Setup.Ui.Background.Blur">背景模糊</sys:String>
-    <sys:String x:Key="Setup.Ui.Background.Blur.ToolTip">较强的模糊会导致启动器严重掉帧，请谨慎使用。不建议在制作整合包时开启模糊，以确保 PCL-MOON 在低性能电脑上可以流畅运行。</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.Blur.ToolTip">较强的模糊会导致启动器严重掉帧，请谨慎使用。
+不建议在制作整合包时开启模糊，以确保 PCL-MOON 在低性能电脑上可以流畅运行。</sys:String>
     <sys:String x:Key="Setup.Ui.Background.Clear">清空背景内容</sys:String>
     <sys:String x:Key="Setup.Ui.Background.Clear.Confirm.Message">即将删除背景内容文件夹中的所有文件。
 此操作不可撤销，是否确定？</sys:String>

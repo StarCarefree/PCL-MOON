@@ -30,4 +30,8 @@
     <sys:String x:Key="Main.LightThemePrompt.Message">Tu sistema usa actualmente el modo claro. PCL-MOON ya incluye el tema claro «Frost Moon», ¿quieres probarlo ahora?&#xA;&#xA;Puedes volver a cambiarlo en cualquier momento desde Ajustes → Personalización.</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.TryNow">Probar ahora</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.KeepDark">Mantener oscuro</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">Eliminar automáticamente el archivo guardado en Quark Drive tras descargar e importar</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">Eliminar el archivo en caché local tras descargar e importar correctamente</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">La carpeta de Quark Drive {0} reutiliza archivos existentes sin duplicados (la plataforma abierta no admite eliminación en la nube).</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">Abrir Quark Drive</sys:String>
 </ResourceDictionary>

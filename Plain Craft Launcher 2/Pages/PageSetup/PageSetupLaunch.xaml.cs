@@ -236,8 +236,27 @@ public partial class PageSetupLaunch
         {
             LabDownloadCache.Text = Lang.Text("Setup.Launch.DownloadCache.Unavailable");
         }
-        LabQuarkDrive.Text = Lang.Text("Setup.Launch.DownloadCache.Quark", LauncherLibrary.QuarkDriveFolder);
+        var cloudDelete = LauncherLibrary.QuarkCloudDeleteSupported;
+        LabQuarkDrive.Text = cloudDelete
+            ? Lang.Text("Setup.Launch.DownloadCache.Quark", LauncherLibrary.QuarkDriveFolder)
+            : Lang.Text("Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint", LauncherLibrary.QuarkDriveFolder);
+        CheckQuarkAutoDelete.Text = cloudDelete
+            ? Lang.Text("Setup.Launch.DownloadCache.QuarkAutoDeleteCloud")
+            : Lang.Text("Setup.Launch.DownloadCache.QuarkAutoDeleteLocal");
+        BtnOpenQuarkDrive.Visibility = cloudDelete ? Visibility.Collapsed : Visibility.Visible;
+        ModAnimation.AniControlEnabled += 1;
+        CheckQuarkAutoDelete.Checked = LauncherLibrary.DeleteQuarkSavedAfterDownload;
+        ModAnimation.AniControlEnabled -= 1;
     }
+
+    private void CheckQuarkAutoDelete_Change(object senderRaw, bool user)
+    {
+        if (ModAnimation.AniControlEnabled == 0 && senderRaw is MyCheckBox cb)
+            LauncherLibrary.DeleteQuarkSavedAfterDownload = cb.Checked == true;
+    }
+
+    private void BtnOpenQuarkDrive_Click(object sender, MouseButtonEventArgs e)
+        => ModBase.OpenWebsite("https://pan.quark.cn/list#/list/all");
 
     private void BtnOpenDownloadCache_Click(object sender, MouseButtonEventArgs e)
     {

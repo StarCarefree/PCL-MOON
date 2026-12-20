@@ -3055,6 +3055,10 @@ Location: {5}</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">This deletes only local modpack download cache. It does not delete files in the Quark PCL-MOON folder or installed games.</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.ChangeTitle">Choose the local download cache folder</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Changed">The download cache folder has changed. Files in the previous folder were not moved or deleted.</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">Automatically delete the saved Quark Drive file after download and import succeed (uncheck to keep)</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">Delete the local cached archive after download and import succeed (uncheck to keep)</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">Quark Drive folder {0} reuses existing files without duplicate saves (open platform does not support cloud deletion).</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">Open Quark Drive</sys:String>
 
     <!-- Setup.Launch.Advanced -->
 

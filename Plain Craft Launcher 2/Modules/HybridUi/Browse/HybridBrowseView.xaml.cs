@@ -53,6 +53,8 @@ public partial class HybridBrowseView : UserControl
     private bool _isComposing;
     private string _resourceType = "modpack";
     private string _query = "";
+    private string _lastLoadedFilterKey = "";
+    private string _lastMcmodPageKey = "";
     private int _requestVersion;
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _assocCts;
@@ -118,11 +120,13 @@ public partial class HybridBrowseView : UserControl
         _suppressEvents = true;
         PopulateFilterStaticItems();
         UpdateFilterVisibility();
+        SyncQuarkCleanupUi();
         _suppressEvents = false;
 
         _bannerMoreMenu.Style = (Style)FindResource("Browse.ContextMenu");
         TextCompositionManager.AddPreviewTextInputStartHandler(SearchBox, SearchBox_CompositionStart);
-        TextCompositionManager.AddTextInputHandler(SearchBox, SearchBox_CompositionEnd);
+        TextCompositionManager.AddPreviewTextInputHandler(SearchBox, SearchBox_CompositionEnd);
+        SearchBox.LostKeyboardFocus += SearchBox_LostKeyboardFocus;
 
         _searchDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _searchDebounceTimer.Tick += (_, _) =>
@@ -312,6 +316,8 @@ public partial class HybridBrowseView : UserControl
             _mcmodDetailChecked.Clear();
             _mcmodDetailCache.Clear();
             _platformCats.Clear();
+            _lastLoadedFilterKey = "";
+            _lastMcmodPageKey = "";
             _lastHostTaskFp = "";
             _lastHostDataFp = "";
             _initialLoaded = false;
@@ -326,19 +332,23 @@ public partial class HybridBrowseView : UserControl
         CancelActiveLoad();
         CancelAssociationLookup();
         CancelBatchTranslate();
+        CancelQuarkAuth();
         _searchDebounceTimer.Stop();
         _mainScroller?.Dispose();
         _recScroller?.Dispose();
         if (_library is not null) _library.CatalogChanged -= OnLibraryCatalogChanged;
         TextCompositionManager.RemovePreviewTextInputStartHandler(SearchBox, SearchBox_CompositionStart);
-        TextCompositionManager.RemoveTextInputHandler(SearchBox, SearchBox_CompositionEnd);
+        TextCompositionManager.RemovePreviewTextInputHandler(SearchBox, SearchBox_CompositionEnd);
+        SearchBox.LostKeyboardFocus -= SearchBox_LostKeyboardFocus;
         TrimVisualTrees(clearDataSnapshot: true);
     }
 
     internal bool TryHandleEscape()
     {
         if (VersionWaitOverlay.Visibility == Visibility.Visible) return true;
-        if (QuarkChoiceOverlay.Visibility == Visibility.Visible) { CloseQuarkChoice(); return true; }
+        if (QuarkAuthOverlay.Visibility == Visibility.Visible) { CancelQuarkAuth(); return true; }
+        if (QuarkFallbackOverlay.Visibility == Visibility.Visible) { CloseQuarkFallback(); return true; }
+        if (QuarkRenameOverlay.Visibility == Visibility.Visible) { CloseQuarkRename(); return true; }
         if (QuarkOverlay.Visibility == Visibility.Visible) { CloseQuark(); return true; }
         if (ServerJoinOverlay.Visibility == Visibility.Visible) { CloseServerJoin(); return true; }
         if (ServicesOverlay.Visibility == Visibility.Visible) { ServicesOverlay.Visibility = Visibility.Collapsed; return true; }
@@ -356,18 +366,23 @@ public partial class HybridBrowseView : UserControl
         DetailOverlay.Visibility == Visibility.Visible ||
         ServerJoinOverlay.Visibility == Visibility.Visible ||
         VersionWaitOverlay.Visibility == Visibility.Visible ||
-        QuarkChoiceOverlay.Visibility == Visibility.Visible ||
         QuarkOverlay.Visibility == Visibility.Visible ||
+        QuarkRenameOverlay.Visibility == Visibility.Visible ||
+        QuarkAuthOverlay.Visibility == Visibility.Visible ||
+        QuarkFallbackOverlay.Visibility == Visibility.Visible ||
         ServicesOverlay.Visibility == Visibility.Visible ||
         AddServerOverlay.Visibility == Visibility.Visible;
 
     private void CloseAllOverlays()
     {
+        CancelQuarkAuth();
         DetailOverlay.Visibility = Visibility.Collapsed;
         ServerJoinOverlay.Visibility = Visibility.Collapsed;
         VersionWaitOverlay.Visibility = Visibility.Collapsed;
-        QuarkChoiceOverlay.Visibility = Visibility.Collapsed;
         QuarkOverlay.Visibility = Visibility.Collapsed;
+        QuarkRenameOverlay.Visibility = Visibility.Collapsed;
+        QuarkAuthOverlay.Visibility = Visibility.Collapsed;
+        QuarkFallbackOverlay.Visibility = Visibility.Collapsed;
         ServicesOverlay.Visibility = Visibility.Collapsed;
         AddServerOverlay.Visibility = Visibility.Collapsed;
     }
@@ -701,8 +716,11 @@ public partial class HybridBrowseView : UserControl
     private void SearchBox_CompositionEnd(object sender, TextCompositionEventArgs e)
     {
         _isComposing = false;
-        _searchDebounceTimer.Stop();
-        _searchDebounceTimer.Start();
+    }
+
+    private void SearchBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        _isComposing = false;
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -715,18 +733,29 @@ public partial class HybridBrowseView : UserControl
         _searchDebounceTimer.Start();
     }
 
-    private void SearchBox_KeyDown(object sender, KeyEventArgs e)
+    private void SearchBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
-            _searchDebounceTimer.Stop();
-            CommitSearchFromBox();
+            e.Handled = true;
+            TriggerSearchNow();
         }
         else if (e.Key == Key.Escape && SearchBox.Text.Length > 0)
         {
             e.Handled = true;
             ClearSearchAndReload();
         }
+    }
+
+    private void TriggerSearchNow()
+    {
+        _searchDebounceTimer.Stop();
+        _isComposing = false;
+        var next = SearchBox.Text.Trim();
+        var sameQuery = string.Equals(next, _query, StringComparison.Ordinal);
+        _query = next;
+        if (_resourceType == "server") RenderServers();
+        else _ = LoadCurrentAsync(resetPage: true, forceRefresh: sameQuery);
     }
 
     private void CommitSearchFromBox()
@@ -741,6 +770,7 @@ public partial class HybridBrowseView : UserControl
     private void ClearSearchAndReload()
     {
         _searchDebounceTimer.Stop();
+        _isComposing = false;
         _suppressEvents = true;
         SearchBox.Text = "";
         _suppressEvents = false;
@@ -751,13 +781,7 @@ public partial class HybridBrowseView : UserControl
 
     private void BtnClearSearch_Click(object sender, RoutedEventArgs e) => ClearSearchAndReload();
 
-    private void BtnSearch_Click(object sender, RoutedEventArgs e)
-    {
-        _searchDebounceTimer.Stop();
-        _query = SearchBox.Text.Trim();
-        if (_resourceType == "server") RenderServers();
-        else _ = LoadCurrentAsync(resetPage: true);
-    }
+    private void BtnSearch_Click(object sender, RoutedEventArgs e) => TriggerSearchNow();
 
     private async void BtnRefresh_Click(object sender, RoutedEventArgs e)
     {
@@ -815,6 +839,7 @@ public partial class HybridBrowseView : UserControl
     {
         _suppressEvents = true;
         _searchDebounceTimer.Stop();
+        _isComposing = false;
         SearchBox.Text = "";
         _query = "";
         ComboMcVersion.SelectedIndex = 0;
@@ -847,6 +872,8 @@ public partial class HybridBrowseView : UserControl
         img = new Image
         {
             Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(size >= 60 ? 4 : 3),
             Visibility = Visibility.Collapsed
         };

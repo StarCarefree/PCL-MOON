@@ -54,12 +54,14 @@ public sealed class QuarkAuthorizeStart
     public string PageUrl { get; }
     internal string PageCode { get; }
     public string DeviceId { get; }
+    public string ClientDeviceId { get; }
 
-    public QuarkAuthorizeStart(string pageUrl, string pageCode, string deviceId)
+    public QuarkAuthorizeStart(string pageUrl, string pageCode, string deviceId, string clientDeviceId = "")
     {
         PageUrl = pageUrl;
         PageCode = pageCode;
         DeviceId = deviceId ?? "";
+        ClientDeviceId = clientDeviceId ?? "";
     }
 
     public override string ToString() => "QuarkAuthorizeStart";
@@ -72,27 +74,69 @@ public sealed class QuarkOwnedDownload
     public bool SavedToDrive { get; }
     /// <summary>Exact archive size from the selected share file; zero when not supplied.</summary>
     public long ExpectedSize { get; }
+    public string OwnedFid { get; }
+    public bool ReusedExisting { get; }
 
-    public QuarkOwnedDownload(QuarkDownload download, QuarkOpenSession session, bool savedToDrive = true, long expectedSize = 0)
+    public QuarkOwnedDownload(
+        QuarkDownload download,
+        QuarkOpenSession session,
+        bool savedToDrive = true,
+        long expectedSize = 0,
+        string ownedFid = "",
+        bool reusedExisting = false)
     {
         Download = download;
         Session = session;
         SavedToDrive = savedToDrive;
         ExpectedSize = expectedSize;
+        OwnedFid = ownedFid ?? "";
+        ReusedExisting = reusedExisting;
     }
 
     public override string ToString() => Download.FileName;
+}
+
+public sealed class QuarkAccountInfo
+{
+    public string UserId { get; set; } = "";
+    public string Nickname { get; set; } = "";
+    public string AvatarUrl { get; set; } = "";
+    public string VipType { get; set; } = "";
+    public long VipExpiresIn { get; set; }
+    public long UsedBytes { get; set; }
+    public long CapacityBytes { get; set; }
+    public string SkillVipUrl { get; set; } = "";
+
+    public long RemainingBytes => CapacityBytes > UsedBytes ? CapacityBytes - UsedBytes : 0L;
+    public bool IsVip => !string.IsNullOrWhiteSpace(VipType) && !VipType.Equals("NORMAL", StringComparison.OrdinalIgnoreCase);
+
+    public string DisplayVipType => VipType.ToUpperInvariant() switch
+    {
+        "SUPER_VIP" or "SVIP" => "超级会员",
+        "VIP" => "会员",
+        "SVIP_PLUS" or "SVIP+" => "SVIP+",
+        _ => "普通用户"
+    };
 }
 
 public sealed class QuarkOpenException : InvalidOperationException
 {
     public bool SavedToDrive { get; }
     public int ErrorCode { get; }
+    public string? MemberHint { get; }
+    public string? VipUrl { get; }
 
-    public QuarkOpenException(string message, bool savedToDrive = false, int errorCode = 0) : base(message)
+    public QuarkOpenException(
+        string message,
+        bool savedToDrive = false,
+        int errorCode = 0,
+        string? memberHint = null,
+        string? vipUrl = null) : base(message)
     {
         SavedToDrive = savedToDrive;
         ErrorCode = errorCode;
+        MemberHint = memberHint;
+        VipUrl = vipUrl;
     }
 }
 
@@ -104,16 +148,25 @@ public sealed class QuarkOpenClient
 {
     public const string Gateway = "https://open-api-drive.quark.cn";
     public const string ClientId = "third_party_agent";
+    public const string OAuthScope = "clouddrive.base clouddrive.netdisk";
+    public const string AgentId = "mooncl";
+    public const string DeviceName = "PCL-MOON";
     public const long MaxSaveBytes = 512L * 1024 * 1024;
+    public const bool SupportsCloudDelete = true;
+
     private const string SignKey = "cf134812e2de4032bd1cb7c3727e84b3";
     private const string FolderName = "PCL-MOON";
-    private const int MaxJsonBytes = 1024 * 1024;
+    private const int MaxJsonBytes = 4 * 1024 * 1024;
+    private const string SingleDownloadPath = "/open/v1/file/get_download_url";
     private const string BatchDownloadPath = "/open/v1/file/multi_get_download_url";
+    private const string DeleteFilePath = "/open/v1/file/delete";
     private const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
     private readonly HttpClient _http;
     private readonly QuarkPackClient _packs;
     private QuarkOpenSession? _session;
+    private string? _cachedFolderFid;
+    private string? _cachedFolderDeviceId;
 
     /// <summary>Persist rotated credentials immediately, even if a later save/download fails.</summary>
     public event Action<QuarkOpenSession>? SessionRefreshed;
@@ -129,18 +182,47 @@ public sealed class QuarkOpenClient
     public static string Sign(string method, string path, string timestamp) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(method + "&" + path + "&" + timestamp + "&" + SignKey))).ToLowerInvariant();
 
-    public async Task<QuarkAuthorizeStart> BeginAuthorizeAsync(CancellationToken token)
+    public static bool IsDownloadUrlExpiringSoon(string? url, TimeSpan? leadTime = null)
     {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return true;
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var leadSeconds = (long)(leadTime ?? TimeSpan.FromMinutes(5)).TotalSeconds;
+        var query = ParseQuery(uri.Query);
+        if (query.TryGetValue("auth_key", out var authKey) && !string.IsNullOrEmpty(authKey))
+        {
+            var sep = authKey.IndexOf('-');
+            var tsPart = sep > 0 ? authKey[..sep] : authKey;
+            if (long.TryParse(tsPart, out var authExpiry) && authExpiry > 0)
+                return now + leadSeconds >= authExpiry;
+        }
+        if ((query.TryGetValue("Expires", out var expires) || query.TryGetValue("expires", out expires))
+            && long.TryParse(expires, out var expUnix) && expUnix > 0)
+        {
+            return now + leadSeconds >= expUnix;
+        }
+        return false;
+    }
+
+    public Task<QuarkAuthorizeStart> BeginAuthorizeAsync(CancellationToken token) =>
+        BeginAuthorizeAsync("pcl-moon-" + Guid.NewGuid().ToString("N"), token);
+
+    public async Task<QuarkAuthorizeStart> BeginAuthorizeAsync(string clientDeviceId, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(clientDeviceId))
+            clientDeviceId = "pcl-moon-" + Guid.NewGuid().ToString("N");
         try
         {
             using var document = await CallAsync(HttpMethod.Post, "/agent/v1/get_authorize_page_url", null,
                 new
                 {
-                    client_device_id = "pcl-moon-" + Guid.NewGuid().ToString("N"),
-                    device_name = "PCL-MOON",
-                    agent_id = "mooncl",
+                    client_device_id = clientDeviceId,
+                    device_name = DeviceName,
+                    agent_id = AgentId,
                     client_id = ClientId,
-                    work_dir = FolderName
+                    work_dir = FolderName,
+                    is_cloud_agent = "false",
+                    is_unsure_agent = "false"
                 }, token, null, false).ConfigureAwait(false);
             var data = Data(document);
             var page = Text(data, "authorize_page_url");
@@ -148,7 +230,7 @@ public sealed class QuarkOpenClient
                 throw new QuarkOpenException("夸克授权页地址无效。未保存令牌。");
             var code = Text(data, "page_code");
             var device = Text(data, "device_id");
-            return new QuarkAuthorizeStart(page, code, device);
+            return new QuarkAuthorizeStart(page, code, device, clientDeviceId);
         }
         catch (Exception ex) when (ex is not QuarkOpenException and not OperationCanceledException and not TimeoutException)
         {
@@ -164,12 +246,12 @@ public sealed class QuarkOpenClient
             using var polled = await CallAsync(HttpMethod.Get, "/agent/v1/oauth/get_aac_by_pagecode", null, null, token,
                 new Dictionary<string, string> { ["page_code"] = start.PageCode }, false).ConfigureAwait(false);
             var data = Data(polled);
-            if (!data.TryGetProperty("agent_auth_code", out var codeNode)) return null;
+            // 优先认 agent_auth_code，避免因服务端 status 字段取值变化丢弃已下发的授权码。
+            if (!data.TryGetProperty("agent_auth_code", out var codeNode) || codeNode.ValueKind != JsonValueKind.String)
+                return null;
             var code = codeNode.GetString();
             if (string.IsNullOrEmpty(code)) return null;
-            using var exchanged = await CallAsync(HttpMethod.Get, "/agent/v1/oauth/agent_auth_code", null, null, token,
-                new Dictionary<string, string> { ["agent_auth_code"] = code }, false).ConfigureAwait(false);
-            return SessionFrom(Data(exchanged), start.DeviceId);
+            return await ExchangeAuthCodeAsync(code, start.ClientDeviceId, start.DeviceId, token).ConfigureAwait(false);
         }
         catch (QuarkOpenException) { throw; }
         catch (OperationCanceledException) { throw; }
@@ -177,17 +259,246 @@ public sealed class QuarkOpenClient
         catch { throw new QuarkOpenException("夸克授权结果无效。未保存令牌。"); }
     }
 
+    public async Task<QuarkOpenSession> ExchangeAuthCodeAsync(string agentAuthCode, string clientDeviceId, string deviceId, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(agentAuthCode))
+            throw new QuarkOpenException("授权码不能为空。");
+        try
+        {
+            var query = new Dictionary<string, string>
+            {
+                ["agent_auth_code"] = agentAuthCode.Trim(),
+                ["client_device_id"] = clientDeviceId ?? "",
+                ["device_name"] = DeviceName,
+                ["agent_id"] = AgentId,
+                ["work_dir"] = FolderName
+            };
+            using var exchanged = await CallAsync(HttpMethod.Get, "/agent/v1/oauth/agent_auth_code", null, null, token, query, false).ConfigureAwait(false);
+            return SessionFrom(Data(exchanged), deviceId);
+        }
+        catch (QuarkOpenException) { throw; }
+        catch (OperationCanceledException) { throw; }
+        catch (TimeoutException) { throw; }
+        catch { throw new QuarkOpenException("授权码换取令牌失败，请检查授权码是否有效或已过期。"); }
+    }
+
+    public async Task<QuarkAccountInfo> GetAccountInfoAsync(QuarkOpenSession session, CancellationToken token)
+    {
+        if (session is null || !session.HasRefreshableToken)
+            throw new QuarkOpenException("尚未授权夸克网盘。");
+        _session = await EnsureFreshAsync(session, token).ConfigureAwait(false);
+        using var userDoc = await CallAsync(HttpMethod.Get, "/open/v1/user/info", _session, null, token, null, true).ConfigureAwait(false);
+        var userData = Data(userDoc);
+        var info = new QuarkAccountInfo
+        {
+            UserId = OptionalText(userData, "user_id"),
+            Nickname = OptionalText(userData, "nickname"),
+            AvatarUrl = SafeHttpsUrl(OptionalText(userData, "avatar_url")) ?? "",
+            SkillVipUrl = SafeQuarkVipUrl(OptionalText(userData, "skill_vip_url")) ?? ""
+        };
+        try
+        {
+            using var vipDoc = await CallAsync(HttpMethod.Get, "/open/v1/user/get_vip_info", _session, null, token, null, true).ConfigureAwait(false);
+            var vipData = Data(vipDoc);
+            info.VipType = OptionalText(vipData, "vip_type");
+            if (vipData.TryGetProperty("expires_in", out var exp) && exp.TryGetInt64(out var expVal)) info.VipExpiresIn = expVal;
+            if (vipData.TryGetProperty("used", out var used) && used.TryGetInt64(out var usedVal)) info.UsedBytes = usedVal;
+            if (vipData.TryGetProperty("capacity", out var cap) && cap.TryGetInt64(out var capVal)) info.CapacityBytes = capVal;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (TimeoutException) { throw; }
+        catch (QuarkOpenException) { }
+        return info;
+    }
+
+    public async Task RevokeAsync(QuarkOpenSession session, CancellationToken token)
+    {
+        if (session is null || !session.HasRefreshableToken) return;
+        try
+        {
+            using var _ = await CallAsync(HttpMethod.Post, "/api/v3/oauth_access_token/revoke_auth", session, new { }, token, null, false).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (TimeoutException) { throw; }
+        catch (QuarkOpenException) { }
+        finally
+        {
+            _cachedFolderFid = null;
+            _cachedFolderDeviceId = null;
+        }
+    }
+
+    public async Task<bool> DeleteOwnedFileAsync(QuarkOpenSession session, string ownedFid, CancellationToken token)
+    {
+        if (session is null || !session.HasRefreshableToken)
+            throw new QuarkOpenException("尚未授权夸克网盘。");
+        if (string.IsNullOrWhiteSpace(ownedFid))
+            throw new QuarkOpenException("网盘文件身份无效，已取消删除。");
+        _session = await EnsureFreshAsync(session, token).ConfigureAwait(false);
+        try
+        {
+            using var document = await CallAsync(HttpMethod.Post, DeleteFilePath, _session,
+                new { fid_list = new[] { ownedFid } }, token, null, true).ConfigureAwait(false);
+            var code = BusinessCode(document.RootElement);
+            return code is 0 or 21001;
+        }
+        catch (QuarkOpenException ex) when (ex.ErrorCode == 21001)
+        {
+            return true;
+        }
+    }
+
+    public async Task<QuarkShareListing> ListShareAsync(QuarkOpenSession session, string shareUrl, string? directoryPath, CancellationToken token)
+    {
+        if (session is null || !session.HasRefreshableToken)
+            throw new QuarkOpenException("尚未授权夸克网盘。");
+        if (!QuarkPackClient.TryParseShareUrl(shareUrl, out var pwdId, out var passcode))
+            throw new QuarkOpenException("夸克分享地址无效。");
+        var parts = QuarkPackClient.ValidateDirectory(directoryPath);
+        _session = await EnsureFreshAsync(session, token).ConfigureAwait(false);
+
+        using var detailDoc = await CallAsync(HttpMethod.Post, "/open/v1/share/detail", _session,
+            new { pwd_id = pwdId, passcode, page = 1, size = 100, force = 0 },
+            token,
+            new Dictionary<string, string> { ["pr"] = "ucpro", ["fr"] = "third" },
+            true).ConfigureAwait(false);
+        var detailData = Data(detailDoc);
+        var stoken = detailData.TryGetProperty("token_info", out var tokenInfo) && tokenInfo.ValueKind == JsonValueKind.Object
+            ? OptionalText(tokenInfo, "stoken")
+            : "";
+        if (string.IsNullOrEmpty(stoken))
+            throw new QuarkOpenException("分享详情中缺少 stoken，请稍后重试。");
+
+        var parent = "0";
+        for (var depth = 0; depth < parts.Length; depth++)
+        {
+            var match = await FindShareNamedAsync(pwdId, stoken, parent, parts[depth], token).ConfigureAwait(false);
+            if (!match.TryGetProperty("dir", out var dirNode) || dirNode.ValueKind != JsonValueKind.True)
+                throw new QuarkOpenException("分享路径不是目录。");
+            parent = Text(match, "fid");
+        }
+
+        var entries = new List<QuarkShareEntry>();
+        var truncated = false;
+        var scanned = 0;
+        for (var page = 1; ; page++)
+        {
+            var query = new Dictionary<string, string>
+            {
+                ["pwd_id"] = pwdId,
+                ["stoken"] = stoken,
+                ["pdir_fid"] = parent,
+                ["_page"] = page.ToString(),
+                ["_size"] = "100",
+                ["_fetch_total"] = "1",
+                ["_fetch_share"] = "1",
+                ["pr"] = "ucpro",
+                ["fr"] = "third"
+            };
+            using var pageDoc = await CallAsync(HttpMethod.Get, "/open/v1/share/page_detail", _session, null, token, query, true).ConfigureAwait(false);
+            var list = Data(pageDoc).GetProperty("list");
+            var count = list.GetArrayLength();
+            scanned += count;
+            if (count > 100 || scanned > 10000) throw new QuarkOpenException("分享文件列表过大或无效。");
+            foreach (var item in list.EnumerateArray())
+            {
+                if (entries.Count >= QuarkShareListing.MaxEntries) { truncated = true; break; }
+                var name = OptionalText(item, "file_name");
+                if (name.Length == 0 || !QuarkPackClient.IsSafeName(name)) continue;
+                if (!item.TryGetProperty("dir", out var childDir) || childDir.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) continue;
+                var directory = childDir.GetBoolean();
+                long size = 0;
+                if (!directory && item.TryGetProperty("size", out var sizeNode) && sizeNode.TryGetInt64(out var parsed) && parsed > 0) size = parsed;
+                var relative = parts.Length == 0 ? name : string.Join("/", parts) + "/" + name;
+                QuarkShareFile? shareFile = null;
+                if (!directory)
+                {
+                    var fid = OptionalText(item, "fid");
+                    var shareFidToken = OptionalText(item, "share_fid_token");
+                    if (fid.Length > 0 && shareFidToken.Length > 0)
+                        shareFile = new QuarkShareFile(pwdId, stoken, fid, shareFidToken, name, size);
+                }
+                entries.Add(new QuarkShareEntry(name, relative, directory, size, shareFile));
+            }
+            if (entries.Count >= QuarkShareListing.MaxEntries)
+            {
+                truncated = truncated || count == 100;
+                break;
+            }
+            if (count < 100) break;
+            if (page >= 100) { truncated = true; break; }
+        }
+        return new QuarkShareListing(parts.Length == 0 ? "" : string.Join("/", parts), truncated, entries);
+    }
+
     public async Task<QuarkOwnedDownload> ResolveOwnedAsync(QuarkOpenSession session, string shareUrl, string sharePath, CancellationToken token)
     {
         if (session is null || !session.HasRefreshableToken) throw new QuarkOpenException("尚未授权夸克网盘，没有转存或下载。");
-        var savedToDrive = false;
         try
         {
             _session = await EnsureFreshAsync(session, token).ConfigureAwait(false);
             var file = await _packs.LocateAsync(shareUrl, sharePath, token).ConfigureAwait(false);
-            if (file.Size <= 0 || file.Size > MaxSaveBytes)
-                throw new QuarkOpenException("无法确认这是单个可转存的整合包，已停止。没有转存整个分享。");
-            var folder = await CreateFolderAsync(token).ConfigureAwait(false);
+            return await ResolveOwnedCoreAsync(file, token).ConfigureAwait(false);
+        }
+        catch (QuarkOpenException) { throw; }
+        catch (OperationCanceledException) { throw; }
+        catch (TimeoutException) { throw; }
+        catch { throw new QuarkOpenException("夸克网盘下载失败。没有转存整个分享。"); }
+    }
+
+    public async Task<QuarkOwnedDownload> ResolveOwnedAsync(QuarkOpenSession session, QuarkShareFile file, CancellationToken token)
+    {
+        if (session is null || !session.HasRefreshableToken) throw new QuarkOpenException("尚未授权夸克网盘，没有转存或下载。");
+        if (file is null || string.IsNullOrEmpty(file.Fid) || string.IsNullOrEmpty(file.ShareFidToken))
+            throw new QuarkOpenException("分享文件身份无效，已停止转存。");
+        try
+        {
+            _session = await EnsureFreshAsync(session, token).ConfigureAwait(false);
+            return await ResolveOwnedCoreAsync(file, token).ConfigureAwait(false);
+        }
+        catch (QuarkOpenException) { throw; }
+        catch (OperationCanceledException) { throw; }
+        catch (TimeoutException) { throw; }
+        catch { throw new QuarkOpenException("夸克网盘下载失败。没有转存整个分享。"); }
+    }
+
+    public async Task<QuarkOwnedDownload> RefreshDownloadAsync(QuarkOpenSession session, string ownedFid, string fileName, long expectedSize, CancellationToken token)
+    {
+        if (session is null || !session.HasRefreshableToken)
+            throw new QuarkOpenException("尚未授权夸克网盘，无法刷新下载链接。");
+        if (string.IsNullOrWhiteSpace(ownedFid))
+            throw new QuarkOpenException("网盘文件身份无效，无法刷新下载链接。");
+        _session = await EnsureFreshAsync(session, token).ConfigureAwait(false);
+        var synthetic = new QuarkShareFile("", "", ownedFid, "", fileName, expectedSize);
+        var refreshed = await DownloadForAsync(ownedFid, synthetic, token, savedToDrive: false, allowAutoRenamedName: true).ConfigureAwait(false);
+        return new QuarkOwnedDownload(refreshed, _session, savedToDrive: false, expectedSize: expectedSize, ownedFid: ownedFid, reusedExisting: true);
+    }
+
+    private async Task<QuarkOwnedDownload> ResolveOwnedCoreAsync(QuarkShareFile file, CancellationToken token)
+    {
+        if (file.Size <= 0)
+            throw new QuarkOpenException("无法确认这是单个可转存的整合包，已停止。没有转存整个分享。");
+
+        var savedToDrive = false;
+        try
+        {
+            var folder = await GetOrCreateFolderAsync(token).ConfigureAwait(false);
+
+            // 转存前查重，避免重复转存占用网盘空间。
+            var existingFid = await TryFindExistingBeforeSaveAsync(file, folder, token).ConfigureAwait(false);
+            if (!string.IsNullOrEmpty(existingFid))
+            {
+                try
+                {
+                    var reused = await DownloadForAsync(existingFid, file, token, savedToDrive: false).ConfigureAwait(false);
+                    return new QuarkOwnedDownload(reused, _session!, savedToDrive: false, expectedSize: file.Size, ownedFid: existingFid, reusedExisting: true);
+                }
+                catch (QuarkOpenException ex) when (ex.ErrorCode is not (23018 or 11001 or 31001))
+                {
+                    // 已存在文件若失效或不可下载，回退到正常转存流程。
+                }
+            }
+
             JsonElement saved;
             try
             {
@@ -197,21 +508,83 @@ public sealed class QuarkOpenClient
             {
                 // Quark rejects copying your own share; its selected FID is already owned.
                 var original = await DownloadForAsync(file.Fid, file, token, savedToDrive: false).ConfigureAwait(false);
-                return new QuarkOwnedDownload(original, _session, savedToDrive: false, expectedSize: file.Size);
+                return new QuarkOwnedDownload(original, _session!, savedToDrive: false, expectedSize: file.Size, ownedFid: file.Fid, reusedExisting: false);
             }
             var ownedFid = await OwnedFidAsync(saved, file, folder, token).ConfigureAwait(false);
             savedToDrive = true;
-            var download = await DownloadForAsync(ownedFid, file, token).ConfigureAwait(false);
-            return new QuarkOwnedDownload(download, _session, expectedSize: file.Size);
+            var download = await DownloadForAsync(ownedFid, file, token, savedToDrive: true, allowAutoRenamedName: true).ConfigureAwait(false);
+            return new QuarkOwnedDownload(download, _session!, savedToDrive: true, expectedSize: file.Size, ownedFid: ownedFid, reusedExisting: false);
         }
         catch (QuarkOpenException ex) when (savedToDrive && !ex.SavedToDrive)
         {
-            throw new QuarkOpenException(ex.Message, savedToDrive: true, errorCode: ex.ErrorCode);
+            throw new QuarkOpenException(ex.Message, savedToDrive: true, errorCode: ex.ErrorCode, memberHint: ex.MemberHint, vipUrl: ex.VipUrl);
         }
-        catch (QuarkOpenException) { throw; }
+    }
+
+    private async Task<JsonElement> FindShareNamedAsync(string pwdId, string stoken, string parent, string name, CancellationToken token)
+    {
+        JsonElement? match = null;
+        var entries = 0;
+        for (var page = 1; ; page++)
+        {
+            var query = new Dictionary<string, string>
+            {
+                ["pwd_id"] = pwdId,
+                ["stoken"] = stoken,
+                ["pdir_fid"] = parent,
+                ["_page"] = page.ToString(),
+                ["_size"] = "100",
+                ["_fetch_total"] = "1",
+                ["_fetch_share"] = "1",
+                ["pr"] = "ucpro",
+                ["fr"] = "third"
+            };
+            using var listing = await CallAsync(HttpMethod.Get, "/open/v1/share/page_detail", _session, null, token, query, true).ConfigureAwait(false);
+            var list = Data(listing).GetProperty("list");
+            var count = list.GetArrayLength();
+            entries += count;
+            if (count > 100 || entries > 10000) throw new QuarkOpenException("分享文件列表过大或无效。");
+            foreach (var item in list.EnumerateArray())
+            {
+                if (!string.Equals(OptionalText(item, "file_name"), name, StringComparison.Ordinal)) continue;
+                if (match.HasValue) throw new QuarkOpenException("分享路径存在重名目录。");
+                match = item.Clone();
+            }
+            if (count < 100) break;
+            if (page >= 100 || entries >= 10000) throw new QuarkOpenException("分享文件列表过大或无效。");
+        }
+        return match ?? throw new QuarkOpenException("未找到指定的分享目录。");
+    }
+
+    private async Task<string?> TryFindExistingBeforeSaveAsync(QuarkShareFile file, string folderFid, CancellationToken token)
+    {
+        try
+        {
+            var found = await MatchSavedFolderAsync(file, folderFid, allowAutoRenamed: false, token).ConfigureAwait(false);
+            if (!string.IsNullOrEmpty(found)) return found;
+        }
         catch (OperationCanceledException) { throw; }
         catch (TimeoutException) { throw; }
-        catch { throw new QuarkOpenException("夸克网盘下载失败。没有转存整个分享。"); }
+        catch (QuarkOpenException) { }
+
+        if (!string.IsNullOrEmpty(file.PwdId) && !string.IsNullOrEmpty(file.Stoken))
+        {
+            try
+            {
+                using var saveDirDoc = await CallAsync(HttpMethod.Post, "/open/v1/share/save_as_dir", _session,
+                    new { pwd_id = file.PwdId, stoken = file.Stoken }, token, null, true).ConfigureAwait(false);
+                var pdirFid = OptionalText(Data(saveDirDoc), "pdir_fid");
+                if (!string.IsNullOrEmpty(pdirFid) && !string.Equals(pdirFid, folderFid, StringComparison.Ordinal))
+                {
+                    var found = await MatchSavedFolderAsync(file, pdirFid, allowAutoRenamed: false, token).ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(found)) return found;
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (TimeoutException) { throw; }
+            catch (QuarkOpenException) { }
+        }
+        return null;
     }
 
     private async Task<QuarkOpenSession> EnsureFreshAsync(QuarkOpenSession session, CancellationToken token)
@@ -233,11 +606,17 @@ public sealed class QuarkOpenClient
         return refreshed;
     }
 
-    private async Task<string> CreateFolderAsync(CancellationToken token)
+    private async Task<string> GetOrCreateFolderAsync(CancellationToken token)
     {
+        var deviceId = _session?.DeviceId ?? "";
+        if (!string.IsNullOrEmpty(_cachedFolderFid) && string.Equals(_cachedFolderDeviceId, deviceId, StringComparison.Ordinal))
+            return _cachedFolderFid;
         using var document = await CallAsync(HttpMethod.Post, "/open/v1/dir", _session,
             new { dir_path = FolderName, pdir_fid = "0" }, token, null, true).ConfigureAwait(false);
-        return Text(Data(document), "fid");
+        var fid = Text(Data(document), "fid");
+        _cachedFolderFid = fid;
+        _cachedFolderDeviceId = deviceId;
+        return fid;
     }
 
     private async Task<JsonElement> SaveOneAsync(QuarkShareFile file, string folderFid, CancellationToken token)
@@ -259,10 +638,7 @@ public sealed class QuarkOpenClient
     private async Task<string> OwnedFidAsync(JsonElement saved, QuarkShareFile file, string folderFid, CancellationToken token)
     {
         var current = saved;
-        // The service reports the actual destination; it need not be the requested folder.
-        // Keep it across task responses that contain only status/task_id.
         folderFid = SavedFolder(current, folderFid);
-        // saveas may return only { task_id, task_sync }, not a completed task result.
         var hasTask = current.TryGetProperty("task_id", out var taskNode)
             && taskNode.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(taskNode.GetString());
         var status = Int(current, "status", hasTask ? 0 : 2);
@@ -302,16 +678,16 @@ public sealed class QuarkOpenClient
         {
             if (attempt > 0)
                 await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
-            var found = await MatchSavedFolderAsync(file, folderFid, token).ConfigureAwait(false);
+            var found = await MatchSavedFolderAsync(file, folderFid, allowAutoRenamed: true, token).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(found)) return found;
         }
         throw new QuarkOpenException("已转存，但没有找到目标文件，已停止下载。", savedToDrive: true);
     }
 
-    private async Task<string?> MatchSavedFolderAsync(QuarkShareFile file, string folderFid, CancellationToken token)
+    private async Task<string?> MatchSavedFolderAsync(QuarkShareFile file, string folderFid, bool allowAutoRenamed, CancellationToken token)
     {
         JsonElement? cursor = null;
-        string? match = null;
+        string? renamedMatch = null;
         for (var page = 0; page < 5; page++)
         {
             object body = cursor is null
@@ -323,32 +699,44 @@ public sealed class QuarkOpenClient
             {
                 foreach (var item in list.EnumerateArray())
                 {
-                    if (!SameSavedFile(item, file, folderFid)) continue;
+                    if (IsDirectory(item)) continue;
+                    var name = SavedItemName(item);
+                    if (string.IsNullOrEmpty(name)) continue;
+                    if (item.TryGetProperty("size", out var sizeNode) && sizeNode.TryGetInt64(out var size) && size != file.Size) continue;
+                    if (ParentMismatch(item, "parent_fid", folderFid) || ParentMismatch(item, "pdir_fid", folderFid)) continue;
                     var fid = item.TryGetProperty("fid", out var fidNode) && fidNode.ValueKind == JsonValueKind.String ? fidNode.GetString() : null;
-                    if (string.IsNullOrEmpty(fid) || (match is not null && !string.Equals(match, fid, StringComparison.Ordinal)))
-                        throw new QuarkOpenException("转存结果不唯一，已停止下载。", savedToDrive: true);
-                    match = fid;
+                    if (string.IsNullOrEmpty(fid)) continue;
+                    // 列表已按 updated_at:desc 排序，精确同名优先取最新一条。
+                    if (string.Equals(name, file.FileName, StringComparison.Ordinal))
+                        return fid;
+                    if (allowAutoRenamed && renamedMatch is null && IsAutoRenamedMatch(name, file.FileName))
+                        renamedMatch = fid;
                 }
             }
             if (!data.TryGetProperty("last_page", out var last) || last.ValueKind != JsonValueKind.False
                 || !data.TryGetProperty("next_query_cursor", out var next) || next.ValueKind != JsonValueKind.Object)
-                return match;
+                return renamedMatch;
             cursor = next.Clone();
         }
-        return match;
+        return renamedMatch;
     }
 
-    private static bool SameSavedFile(JsonElement item, QuarkShareFile file, string folderFid)
-    {
-        if (IsDirectory(item)) return false;
-        var name = item.TryGetProperty("filename", out var filename) && filename.ValueKind == JsonValueKind.String
+    private static string? SavedItemName(JsonElement item) =>
+        item.TryGetProperty("filename", out var filename) && filename.ValueKind == JsonValueKind.String
             ? filename.GetString()
             : item.TryGetProperty("file_name", out var fileName) && fileName.ValueKind == JsonValueKind.String
                 ? fileName.GetString()
                 : null;
-        if (!string.Equals(name, file.FileName, StringComparison.Ordinal)) return false;
-        if (item.TryGetProperty("size", out var sizeNode) && sizeNode.TryGetInt64(out var size) && size != file.Size) return false;
-        return !ParentMismatch(item, "parent_fid", folderFid) && !ParentMismatch(item, "pdir_fid", folderFid);
+
+    internal static bool IsAutoRenamedMatch(string actualName, string expectedName)
+    {
+        if (string.Equals(actualName, expectedName, StringComparison.Ordinal)) return true;
+        var ext = Path.GetExtension(expectedName);
+        var stem = expectedName[..^ext.Length];
+        if (!actualName.EndsWith(ext, StringComparison.Ordinal) || !actualName.StartsWith(stem, StringComparison.Ordinal))
+            return false;
+        var middle = actualName[stem.Length..^ext.Length];
+        return Regex.IsMatch(middle, @"\A ?\([1-9][0-9]{0,3}\)\z", RegexOptions.CultureInvariant);
     }
 
     private static bool ParentMismatch(JsonElement item, string key, string folderFid)
@@ -356,7 +744,6 @@ public sealed class QuarkOpenClient
         if (!item.TryGetProperty(key, out var parent) || parent.ValueKind != JsonValueKind.String) return false;
         var value = parent.GetString();
         // List responses can contain randomized opaque IDs (~...|...), unlike /dir's raw FID.
-        // The list request already scopes the results to folderFid; encoded strings are not comparable.
         return !string.IsNullOrEmpty(value) && !IsOpaqueFid(value) && !IsOpaqueFid(folderFid)
             && !string.Equals(value, folderFid, StringComparison.Ordinal);
     }
@@ -371,30 +758,59 @@ public sealed class QuarkOpenClient
         return type.ValueKind == JsonValueKind.String && type.GetString() == "0";
     }
 
-    private async Task<QuarkDownload> DownloadForAsync(string fid, QuarkShareFile file, CancellationToken token, bool savedToDrive = true)
+    private async Task<QuarkDownload> DownloadForAsync(string fid, QuarkShareFile file, CancellationToken token, bool savedToDrive = true, bool allowAutoRenamedName = false)
     {
         if (string.IsNullOrWhiteSpace(fid))
             throw new QuarkOpenException("网盘文件身份无效，已停止下载。", savedToDrive);
-        using var document = await CallAsync(HttpMethod.Post, BatchDownloadPath, _session,
-            new { fids = new[] { fid } }, token, null, true).ConfigureAwait(false);
-        var results = Data(document);
-        if (results.ValueKind != JsonValueKind.Array || results.GetArrayLength() != 1
-            || results[0].ValueKind != JsonValueKind.Object)
+
+        // 批量接口无单文件 50 MiB 限制（get_download_url 对 >50 MiB 会报 23018），优先走批量接口。
+        try
+        {
+            using var document = await CallAsync(HttpMethod.Post, BatchDownloadPath, _session,
+                new { fids = new[] { fid } }, token, null, true).ConfigureAwait(false);
+            var results = Data(document);
+            if (results.ValueKind != JsonValueKind.Array || results.GetArrayLength() != 1
+                || results[0].ValueKind != JsonValueKind.Object)
+                throw new QuarkOpenException("夸克下载结果不唯一或无效，已停止下载。", savedToDrive);
+            return BuildDownloadFromItem(results[0], fid, file, savedToDrive, allowAutoRenamedName);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (TimeoutException) { throw; }
+        catch (QuarkOpenException ex) when (ex.ErrorCode is 23018 or 11001 or 31001 or 32003 or 32004)
+        {
+            throw new QuarkOpenException(ex.Message, savedToDrive, ex.ErrorCode, ex.MemberHint, ex.VipUrl);
+        }
+        catch (QuarkOpenException)
+        {
+            // 回退到 get_download_url
+        }
+
+        using var singleDoc = await CallAsync(HttpMethod.Post, SingleDownloadPath, _session,
+            new { fid }, token, null, true).ConfigureAwait(false);
+        var singleData = Data(singleDoc);
+        if (singleData.ValueKind != JsonValueKind.Object)
             throw new QuarkOpenException("夸克下载结果不唯一或无效，已停止下载。", savedToDrive);
-        var data = results[0];
+        return BuildDownloadFromItem(singleData, fid, file, savedToDrive, allowAutoRenamedName);
+    }
+
+    private QuarkDownload BuildDownloadFromItem(JsonElement data, string fid, QuarkShareFile file, bool savedToDrive, bool allowAutoRenamedName)
+    {
         if (IsDirectory(data) || !data.TryGetProperty("fid", out var fidNode) || fidNode.ValueKind != JsonValueKind.String
             || string.IsNullOrWhiteSpace(fidNode.GetString()))
             throw new QuarkOpenException("网盘文件身份无效，已停止下载。", savedToDrive);
         var returnedFid = fidNode.GetString()!;
-        // Opaque FIDs may be re-encoded on each response; the one-FID request and
-        // exact name/size checks bind that result. Compare only ordinary FIDs.
         if (!IsOpaqueFid(fid) && !IsOpaqueFid(returnedFid) && !string.Equals(fid, returnedFid, StringComparison.Ordinal))
             throw new QuarkOpenException("网盘文件身份与请求不一致，已停止下载。", savedToDrive);
         if (!data.TryGetProperty("size", out var sizeNode) || sizeNode.ValueKind != JsonValueKind.Number
             || !sizeNode.TryGetInt64(out var size) || size != file.Size)
             throw new QuarkOpenException("网盘文件大小与分享文件不一致，已停止下载。", savedToDrive);
-        if (!data.TryGetProperty("file_name", out var nameNode) || nameNode.ValueKind != JsonValueKind.String
-            || !string.Equals(nameNode.GetString(), file.FileName, StringComparison.Ordinal))
+        if (!data.TryGetProperty("file_name", out var nameNode) || nameNode.ValueKind != JsonValueKind.String)
+            throw new QuarkOpenException("网盘文件名与分享文件不一致，已停止下载。", savedToDrive);
+        var returnedName = nameNode.GetString() ?? "";
+        var nameMatches = allowAutoRenamedName
+            ? IsAutoRenamedMatch(returnedName, file.FileName)
+            : string.Equals(returnedName, file.FileName, StringComparison.Ordinal);
+        if (!nameMatches)
             throw new QuarkOpenException("网盘文件名与分享文件不一致，已停止下载。", savedToDrive);
         if (!data.TryGetProperty("download_url", out var urlNode) || urlNode.ValueKind != JsonValueKind.String
             || !Uri.TryCreate(urlNode.GetString(), UriKind.Absolute, out var uri)
@@ -407,9 +823,42 @@ public sealed class QuarkOpenClient
         {
             ["User-Agent"] = UserAgent,
             ["Referer"] = "https://pan.quark.cn/",
-            ["Cookie"] = "x_pan_client_id=" + ClientId + "; x_pan_access_token=" + session.AccessToken
+            ["Cookie"] = "x_pan_client_id=" + ClientId + ";x_pan_access_token=" + session.AccessToken
         };
         return new QuarkDownload(uri.AbsoluteUri, file.FileName, headers);
+    }
+
+    private static string BuildAuthorizePageUrl(string baseUrl, string serverDeviceId, string clientDeviceId)
+    {
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri)) return baseUrl;
+        var query = ParseQuery(uri.Query);
+        query["client_id"] = ClientId;
+        query["scope"] = OAuthScope;
+        if (!query.ContainsKey("device_id") && !string.IsNullOrEmpty(serverDeviceId))
+            query["device_id"] = serverDeviceId;
+        query["client_device_id"] = clientDeviceId;
+        query["device_name"] = DeviceName;
+        query["agent_id"] = AgentId;
+        var builder = new UriBuilder(uri)
+        {
+            Query = string.Join("&", query.Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)))
+        };
+        return builder.Uri.AbsoluteUri;
+    }
+
+    private static Dictionary<string, string> ParseQuery(string query)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(query)) return result;
+        var trimmed = query.StartsWith('?') ? query[1..] : query;
+        foreach (var part in trimmed.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var idx = part.IndexOf('=');
+            var key = idx < 0 ? Uri.UnescapeDataString(part) : Uri.UnescapeDataString(part[..idx]);
+            var val = idx < 0 ? "" : Uri.UnescapeDataString(part[(idx + 1)..]);
+            result[key] = val;
+        }
+        return result;
     }
 
     private async Task<JsonDocument> CallAsync(HttpMethod method, string path, QuarkOpenSession? session, object? body,
@@ -425,7 +874,7 @@ public sealed class QuarkOpenClient
             if (session is not null)
             {
                 query.Add("access_token=" + Uri.EscapeDataString(session.AccessToken));
-                if (session.DeviceId.Length > 0 && path != BatchDownloadPath)
+                if (session.DeviceId.Length > 0 && path != BatchDownloadPath && path != SingleDownloadPath)
                     query.Add("device_id=" + Uri.EscapeDataString(session.DeviceId));
             }
             if (extraQuery is not null)
@@ -508,7 +957,54 @@ public sealed class QuarkOpenClient
                 message = "夸克开放平台限制单文件下载大小为 " + size + "，此文件超出限制。请在夸克客户端手动下载后导入。";
             }
         }
-        return new QuarkOpenException(message, errorCode: code);
+        var memberHint = ExtractSafeMemberHint(root);
+        var vipUrl = ExtractSafeVipUrl(root);
+        return new QuarkOpenException(message, errorCode: code, memberHint: memberHint, vipUrl: vipUrl);
+    }
+
+    private static string? ExtractSafeMemberHint(JsonElement root)
+    {
+        if (!root.TryGetProperty("member_hint", out var node) || node.ValueKind != JsonValueKind.String)
+            return null;
+        var value = node.GetString()?.Trim();
+        if (string.IsNullOrEmpty(value) || value.Length > 200) return null;
+        if (value.Contains("token", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("http://", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("https://", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return value;
+    }
+
+    private static string? ExtractSafeVipUrl(JsonElement root)
+    {
+        if (root.TryGetProperty("metadata", out var meta) && meta.ValueKind == JsonValueKind.Object)
+        {
+            var url = SafeQuarkVipUrl(OptionalText(meta, "skill_vip_url"));
+            if (url is not null) return url;
+        }
+        if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
+        {
+            var url = SafeQuarkVipUrl(OptionalText(data, "skill_vip_url"));
+            if (url is not null) return url;
+        }
+        return null;
+    }
+
+    private static string? SafeHttpsUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || url.Length > 2048 || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return null;
+        if (!uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0)
+            return null;
+        return uri.AbsoluteUri;
+    }
+
+    private static string? SafeQuarkVipUrl(string? url)
+    {
+        var safe = SafeHttpsUrl(url);
+        if (safe is null || !Uri.TryCreate(safe, UriKind.Absolute, out var uri)) return null;
+        if (!uri.Host.EndsWith("quark.cn", StringComparison.OrdinalIgnoreCase)) return null;
+        return safe;
     }
 
     private static JsonElement Data(JsonDocument document)
@@ -525,12 +1021,25 @@ public sealed class QuarkOpenClient
     {
         10001 => "夸克开放平台拒绝了请求签名。",
         11001 or 31001 => "夸克授权已失效，请重新授权。",
+        14019 => "该私密分享链接存在访问限制，请前往夸克客户端查看。",
         23018 => "夸克开放平台限制了此文件的下载大小。请在夸克客户端手动下载后导入。",
-        32003 or 32004 => "夸克网盘空间不足，未下载文件。",
+        32003 => "夸克网盘主盘空间不足，未下载文件。",
+        32004 => "单文件大小超出夸克网盘限制，未下载文件。",
         41004 => "夸克分享文件列表为空。",
-        41007 => "夸克分享不存在或已失效。",
-        41008 => "夸克分享令牌无效，未转存整个分享。",
+        41006 => "夸克分享链接不存在，无法访问。",
+        41007 => "夸克分享提取码有误，无法访问。",
+        41008 => "该夸克分享为加密链接，需要提取码才能访问。",
+        41009 => "分享文件已被删除。",
+        41010 => "该分享链接存在部分违规文件，无法转存。",
+        41011 => "该夸克分享链接已失效。",
+        41012 => "该夸克分享链接已被取消分享。",
+        41014 => "该分享文件数超出系统最大可转存数量限制。",
         41017 => "此分享属于当前账号，无需再次转存。",
+        41019 => "该夸克分享链接已过期。",
+        41031 => "该链接分享者已被封禁，无法访问。",
+        41035 => "该分享文件数超出当前账号最大可转存数量限制。",
+        41038 => "需转存的文件未在该分享链接下找到，可能已失效或被删除。",
+        45058 => "该分享链接已超最大可访问人数限制。",
         _ => "夸克开放平台拒绝了请求（" + code + "）。"
     };
 
@@ -571,6 +1080,9 @@ public sealed class QuarkOpenClient
 
     private static int Int(JsonElement data, string name, int fallback) =>
         data.TryGetProperty(name, out var node) && node.TryGetInt32(out var value) ? value : fallback;
+
+    private static string OptionalText(JsonElement element, string key) =>
+        element.TryGetProperty(key, out var node) && node.ValueKind == JsonValueKind.String ? node.GetString() ?? "" : "";
 
     private static string Text(JsonElement element, string key)
     {

@@ -63,4 +63,20 @@ public sealed class QuarkOpenSessionStoreTest
         QuarkOpenSessionFile.Save(Legacy('a'), Session());
         Assert.IsNull(new QuarkOpenSessionStore(_root, _root).Load());
     }
+
+    [TestMethod]
+    public void ClientDeviceIdPersistsAcrossInstancesAndClear()
+    {
+        var store = new QuarkOpenSessionStore(_root, _root);
+        var id = store.ClientDeviceId;
+        Assert.IsTrue(id.StartsWith("pcl-moon-", StringComparison.Ordinal));
+        store.Save(Session());
+        store.SaveCachedAccountInfo(new QuarkAccountInfo { Nickname = "测试用户", VipType = "SUPER_VIP", UsedBytes = 100, CapacityBytes = 1000 });
+        Assert.AreEqual("测试用户", new QuarkOpenSessionStore(_root, _root).LoadCachedAccountInfo()?.Nickname);
+
+        store.Clear();
+        Assert.IsNull(store.Load());
+        Assert.IsNull(store.LoadCachedAccountInfo());
+        Assert.AreEqual(id, new QuarkOpenSessionStore(_root, _root).ClientDeviceId);
+    }
 }

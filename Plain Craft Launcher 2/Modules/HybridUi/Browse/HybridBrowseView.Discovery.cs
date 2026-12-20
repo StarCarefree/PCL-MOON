@@ -42,10 +42,7 @@ public partial class HybridBrowseView
 
     private void RebuildDiscoveryPool()
     {
-        var source = _mergedItems.Count > 0
-            ? _mergedItems
-            : (_resourceType == "modpack" ? _presetItems : []);
-        _discoveryPool = source.Take(DiscoveryLimit).ToList();
+        _discoveryPool = _mergedItems.Take(DiscoveryLimit).ToList();
         if (_discoveryIndex >= _discoveryPool.Count) _discoveryIndex = 0;
 
         HeroPagerPanel.Visibility = _discoveryPool.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
@@ -63,10 +60,15 @@ public partial class HybridBrowseView
     {
         if (_discoveryPool.Count == 0)
         {
+            var anyLoading = _sourceStates.Values.Any(s => s.Loading);
             BannerSourceText.Text = "来源发现";
             BannerStateBadge.Visibility = Visibility.Collapsed;
-            BannerTitle.Text = "暂无可展示条目";
-            BannerDesc.Text = "调整上方搜索词、资源来源或筛选条件以浏览更多内容。";
+            BannerTitle.Text = anyLoading
+                ? (string.IsNullOrEmpty(_query) ? "正在加载来源发现…" : $"正在搜索「{_query}」…")
+                : "暂无可展示条目";
+            BannerDesc.Text = anyLoading
+                ? "正在从已勾选的资源来源获取匹配结果，请稍候。"
+                : "调整上方搜索词、资源来源或筛选条件以浏览更多内容。";
             BannerMcVer.Text = "未提供";
             BannerPackVer.Text = "未提供";
             BannerInstalledVer.Text = "未提供";
@@ -77,7 +79,7 @@ public partial class HybridBrowseView
             BtnBannerVersions.Visibility = Visibility.Collapsed;
             BtnBannerMore.Visibility = Visibility.Collapsed;
             BannerHintText.Text = "";
-            StageSubtitleText.Text = "当前来源暂无条目";
+            StageSubtitleText.Text = anyLoading ? "正在获取最新结果" : "当前来源暂无条目";
             BrowseImageLoader.Clear(BannerImage);
             BannerImage.Visibility = Visibility.Collapsed;
             BannerCounterText.Text = "0 / 0";
@@ -207,8 +209,8 @@ public partial class HybridBrowseView
         if (isPreset)
         {
             BannerImage.Stretch = Stretch.UniformToFill;
-            BannerImage.HorizontalAlignment = HorizontalAlignment.Stretch;
-            BannerImage.VerticalAlignment = VerticalAlignment.Stretch;
+            BannerImage.HorizontalAlignment = HorizontalAlignment.Center;
+            BannerImage.VerticalAlignment = VerticalAlignment.Center;
             BannerImage.MaxWidth = double.PositiveInfinity;
             BannerImage.MaxHeight = double.PositiveInfinity;
             BannerImage.Margin = new Thickness(0);
@@ -285,7 +287,7 @@ public partial class HybridBrowseView
         {
             var empty = new TextBlock
             {
-                Text = "暂无发现条目",
+                Text = _sourceStates.Values.Any(s => s.Loading) ? "正在加载推荐条目…" : "暂无发现条目",
                 FontSize = 12,
                 Margin = new Thickness(4, 10, 4, 0)
             };
@@ -547,8 +549,12 @@ public partial class HybridBrowseView
         AddMenuItem("通过夸克下载", !_library.IsTaskBusy && !string.IsNullOrEmpty(item.PackDef.ShareUrl), async () =>
         {
             await _library.SelectPackOrInstanceAsync(item.Id, _form);
-            await _library.RunInstallQuarkAsync(_form);
-            RefreshFromHost();
+            var shareUrl = item.PackDef.ShareUrl;
+            var shareId = ExtractQuarkShareId(shareUrl);
+            if (!string.IsNullOrEmpty(shareId))
+                await OpenQuarkDirectoryAsync(shareUrl, shareId, null, "", item.PackDef.Id, item.PackDef.Name);
+            else
+                ModBase.OpenWebsite(shareUrl);
         });
         AddMenuItem("导入整合包", true, () => ModModpack.ModpackInstall());
         AddMenuSeparator();

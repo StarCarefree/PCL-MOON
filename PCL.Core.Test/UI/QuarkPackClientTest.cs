@@ -334,6 +334,10 @@ public sealed class QuarkPackClientTest
         Assert.IsTrue(listing.Entries[0].Directory);
         Assert.AreEqual("pack.mrpack", listing.Entries[1].ToString());
         Assert.AreEqual(123, listing.Entries[1].Size);
+        Assert.IsNotNull(listing.Entries[1].ShareFile);
+        Assert.AreEqual("file", listing.Entries[1].ShareFile!.Fid);
+        Assert.AreEqual("file-token", listing.Entries[1].ShareFile!.ShareFidToken);
+        Assert.IsNull(listing.Entries[0].ShareFile);
         Assert.AreEqual(2, handler.Calls);
     }
 

@@ -48,7 +48,8 @@ public partial class HybridBrowseView
         {
             items = items.Where(s => s.Name.Contains(_query, StringComparison.OrdinalIgnoreCase)
                                      || s.Address.Contains(_query, StringComparison.OrdinalIgnoreCase)
-                                     || s.Description.Contains(_query, StringComparison.OrdinalIgnoreCase)).ToList();
+                                     || s.Description.Contains(_query, StringComparison.OrdinalIgnoreCase)
+                                     || s.Minecraft.Contains(_query, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
         ServersStatusText.Text = $"共 {items.Count} 个服务器 · 点击「一键进入」选择游戏版本或热进服";

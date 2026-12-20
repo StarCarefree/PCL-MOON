@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -55,13 +56,16 @@ public sealed class QuarkShareEntry
     public string Path { get; }
     public bool Directory { get; }
     public long Size { get; }
+    [JsonIgnore]
+    public QuarkShareFile? ShareFile { get; }
 
-    public QuarkShareEntry(string name, string path, bool directory, long size)
+    public QuarkShareEntry(string name, string path, bool directory, long size, QuarkShareFile? shareFile = null)
     {
         Name = name;
         Path = path;
         Directory = directory;
         Size = size;
+        ShareFile = shareFile;
     }
 
     public override string ToString() => Name;
@@ -234,7 +238,10 @@ public class QuarkPackClient(HttpClient http)
                 long size = 0;
                 if (!directory && item.TryGetProperty("size", out var sizeNode) && sizeNode.TryGetInt64(out var parsed) && parsed > 0) size = parsed;
                 var relative = parts.Length == 0 ? name : string.Join("/", parts) + "/" + name;
-                entries.Add(new QuarkShareEntry(name, relative, directory, size));
+                QuarkShareFile? shareFile = null;
+                if (!directory && TryText(item, "fid", out var fid) && TryText(item, "share_fid_token", out var shareFidToken))
+                    shareFile = new QuarkShareFile(pwdId, stoken, fid, shareFidToken, name, size);
+                entries.Add(new QuarkShareEntry(name, relative, directory, size, shareFile));
             }
             if (entries.Count >= QuarkShareListing.MaxEntries)
             {
@@ -273,7 +280,21 @@ public class QuarkPackClient(HttpClient http)
         return match ?? throw new InvalidDataException();
     }
 
-    private static string[] ValidateDirectory(string? path)
+    internal static bool TryParseShareUrl(string? shareUrl, out string pwdId, out string passcode)
+    {
+        var share = Regex.Match(shareUrl ?? "", @"\Ahttps://pan\.quark\.cn/s/([A-Za-z0-9]+)(?:\?pwd=([A-Za-z0-9]+))?\z", RegexOptions.CultureInvariant);
+        if (!share.Success)
+        {
+            pwdId = "";
+            passcode = "";
+            return false;
+        }
+        pwdId = share.Groups[1].Value;
+        passcode = share.Groups[2].Value;
+        return true;
+    }
+
+    internal static string[] ValidateDirectory(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return [];
         if (path.Length > 4096) throw new InvalidDataException();
@@ -281,6 +302,8 @@ public class QuarkPackClient(HttpClient http)
         if (parts.Length > 99 || parts.Any(part => !SafeName(part))) throw new InvalidDataException();
         return parts;
     }
+
+    internal static bool IsSafeName(string name) => SafeName(name);
 
     private static bool TryText(JsonElement element, string key, out string value)
     {

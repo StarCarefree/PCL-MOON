@@ -211,6 +211,20 @@ internal sealed class BrowseDataService : IDisposable
             shareUrl = QuarkClientLaunch.MatchShare(detail.Links.Select(l => l.Url), shareId);
         }
         if (shareUrl is null) throw new InvalidDataException("未找到匹配的夸克分享链接。");
+        var store = new QuarkOpenSessionStore(PCL.Core.App.Basics.ExecutableDirectory);
+        var session = store.Load();
+        if (session?.IsReusable == true)
+        {
+            try
+            {
+                var client = new QuarkOpenClient(_quarkListHttp);
+                client.SessionRefreshed += store.Save;
+                var official = await client.ListShareAsync(session, shareUrl, path, linked.Token);
+                return (shareUrl, official);
+            }
+            catch (OperationCanceledException) when (linked.Token.IsCancellationRequested) { throw; }
+            catch (Exception) { }
+        }
         var quarkListing = await new QuarkPackClient(_quarkListHttp).ListAsync(shareUrl, path, linked.Token);
         return (shareUrl, quarkListing);
     }

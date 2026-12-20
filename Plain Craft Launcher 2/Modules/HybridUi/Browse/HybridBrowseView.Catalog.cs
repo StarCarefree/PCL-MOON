@@ -102,36 +102,64 @@ public partial class HybridBrowseView
         var catSelection = SelectedValue(ComboCategory);
         var (catSource, catId) = ParseCategorySelection(catSelection);
 
-        // 重置本次启用源状态
+        var cacheKey = CurrentFilterKey();
+        var filterChanged = !string.Equals(cacheKey, _lastLoadedFilterKey, StringComparison.Ordinal);
+        _lastLoadedFilterKey = cacheKey;
+
+        var mcCat = catSource == "mcmod" && int.TryParse(catId, out var parsedMcCat) ? parsedMcCat : 0;
+        var mcmodPageKey = $"{_resourceType}|{mc}|{loader}|{mcCat}|{mcmodSort}|{_sourceStates["mcmod"].Page}";
+        var mcmodPageChanged = !string.Equals(mcmodPageKey, _lastMcmodPageKey, StringComparison.Ordinal);
+        var needMcmodFetch = useMcmod && (catSource.Length == 0 || catSource == "mcmod") &&
+                             (forceRefresh || !_sourceStates["mcmod"].HasLoaded || mcmodPageChanged);
+
+        // 重置本次启用源状态；切换筛选/搜索词时清空旧平台条目，防止先到源把旧结果带回屏幕
         foreach (var (src, st) in _sourceStates)
         {
             var enabled = (src == "curseforge" && useCf) || (src == "modrinth" && useMr) || (src == "mcmod" && useMcmod);
             var filteredOut = catSource.Length > 0 && !string.Equals(catSource, src, StringComparison.OrdinalIgnoreCase);
-            st.Loading = enabled && !filteredOut;
-            st.Error = "";
-            if (!enabled || filteredOut || forceRefresh) st.Items.Clear();
+            if (src == "mcmod")
+            {
+                st.Loading = needMcmodFetch;
+                st.Error = "";
+                if (!enabled || filteredOut || needMcmodFetch) st.Items.Clear();
+                if (!enabled || filteredOut || mcmodPageChanged) st.RetainedItems.Clear();
+            }
+            else
+            {
+                st.Loading = enabled && !filteredOut;
+                st.Error = "";
+                st.Items.Clear();
+                if (!enabled || filteredOut || filterChanged) st.RetainedItems.Clear();
+            }
         }
+        if (needMcmodFetch) _lastMcmodPageKey = mcmodPageKey;
 
         // 若启用 MCL 且远端目录尚未拉取，立即触发拉取（不干等 4s 定时器）
         if (useMcl && _library is not null && _form is not null)
             _ = _library.EnsureCatalogRequestedAsync(_form);
 
-        // 0ms 先上屏 MCL 本地预设；若无可用内容且无 retained 缓存则立即展示 6 张骨架屏
+        // 0ms 首屏渲染；无匹配本地结果时清空发现区并显示加载骨架屏
         var mclItems = useMcl ? FilterMclPresets(mc, loader) : [];
-        var cacheKey = CurrentFilterKey();
-        if (mclItems.Count > 0)
+        var mcmodMatched = (useMcmod && (catSource.Length == 0 || catSource == "mcmod") && !_sourceStates["mcmod"].Loading)
+            ? FilterMcmodItems()
+            : [];
+        if (!forceRefresh && _retainedByKey.TryGetValue(cacheKey, out var retained) && retained.Count > 0)
         {
-            RebuildMergedAndRender();
-        }
-        else if (_retainedByKey.TryGetValue(cacheKey, out var retained) && retained.Count > 0)
-        {
+            _mergedItems = retained.ToList();
+            RebuildDiscoveryPool();
             RenderItemCards(retained);
             CatalogCountText.Text = $"{retained.Count} 个条目（更新中）";
         }
-        else if (useCf || useMr || useMcmod)
+        else if (mclItems.Count > 0 || mcmodMatched.Count > 0)
         {
+            RebuildMergedAndRender();
+        }
+        else if (useCf || useMr || needMcmodFetch)
+        {
+            _mergedItems.Clear();
+            RebuildDiscoveryPool();
             RenderSkeletonCards(6);
-            CatalogCountText.Text = "加载中…";
+            CatalogCountText.Text = string.IsNullOrEmpty(_query) ? "加载中…" : $"正在搜索「{_query}」…";
         }
         else
         {
@@ -169,11 +197,10 @@ public partial class HybridBrowseView
                 return pageData.Items.Select(p => BrowseItem.FromPlatformPack(p)).ToList();
             }));
 
-        if (useMcmod && (catSource.Length == 0 || catSource == "mcmod"))
+        if (needMcmodFetch)
             pendingRemote.Add(FetchSourceAsync("mcmod", reqVer, ct, async token =>
             {
                 var st = _sourceStates["mcmod"];
-                var mcCat = catSource == "mcmod" && int.TryParse(catId, out var cid) ? cid : 0;
                 var pageData = await _service.GetMcmodPageAsync(
                     st.Page, mc, loader, mcCat, _resourceType, mcmodSort, token);
                 st.TotalPages = pageData.TotalPages;
@@ -182,7 +209,11 @@ public partial class HybridBrowseView
                 return pageData.Items.Select(p => BrowseItem.FromMcmodPack(p)).ToList();
             }));
 
-        if (pendingRemote.Count == 0) return;
+        if (pendingRemote.Count == 0)
+        {
+            if (useMcmod) QueueAssociationLookup(reqVer);
+            return;
+        }
         try { await Task.WhenAll(pendingRemote); }
         catch { }
 
@@ -290,14 +321,40 @@ public partial class HybridBrowseView
         }
     }
 
+    private static bool MatchesQuery(BrowseItem item, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return true;
+        return item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || item.EnglishName.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || item.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || item.Description.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || item.TranslatedDescription.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || item.Version.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || item.VersionSummary.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || item.InstalledVersion.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || item.UpdateVersion.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || item.MinecraftVersions.Any(v => v.Contains(query, StringComparison.OrdinalIgnoreCase))
+               || item.Loaders.Any(l => l.Contains(query, StringComparison.OrdinalIgnoreCase))
+               || item.Authors.Any(a => a.Contains(query, StringComparison.OrdinalIgnoreCase))
+               || item.Categories.Any(c => c.Contains(query, StringComparison.OrdinalIgnoreCase)
+                                           || CategoryLabelMapper.Format(c).Contains(query, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private List<BrowseItem> FilterMcmodItems()
+    {
+        if (ChkSourceMcmod.IsChecked != true || _resourceType is not ("modpack" or "datapack")) return [];
+        var items = _sourceStates["mcmod"].Items;
+        return string.IsNullOrWhiteSpace(_query)
+            ? items
+            : items.Where(it => MatchesQuery(it, _query)).ToList();
+    }
+
     private List<BrowseItem> FilterMclPresets(string mc, string loader)
     {
         if (_resourceType != "modpack" || ChkSourceMcl.IsChecked != true) return [];
         IEnumerable<BrowseItem> q = _presetItems;
         if (!string.IsNullOrWhiteSpace(_query))
-            q = q.Where(p => p.Name.Contains(_query, StringComparison.OrdinalIgnoreCase)
-                             || p.Description.Contains(_query, StringComparison.OrdinalIgnoreCase)
-                             || p.Authors.Any(a => a.Contains(_query, StringComparison.OrdinalIgnoreCase)));
+            q = q.Where(p => MatchesQuery(p, _query));
         if (!string.IsNullOrWhiteSpace(mc))
             q = q.Where(p => p.MinecraftVersions.Any(v => v.Equals(mc, StringComparison.OrdinalIgnoreCase)));
         if (!string.IsNullOrWhiteSpace(loader))
@@ -310,9 +367,7 @@ public partial class HybridBrowseView
         var mc = SelectedValue(ComboMcVersion);
         var loader = BrowseResourceTypes.UsesModLoader(_resourceType) ? SelectedValue(ComboLoader) : "";
         var mcl = FilterMclPresets(mc, loader);
-        var enc = ChkSourceMcmod.IsChecked == true && _resourceType is "modpack" or "datapack"
-            ? _sourceStates["mcmod"].Items
-            : [];
+        var enc = FilterMcmodItems();
         var plat = new List<BrowseItem>();
         if (ChkSourceCf.IsChecked == true) plat.AddRange(_sourceStates["curseforge"].Items);
         if (ChkSourceMr.IsChecked == true) plat.AddRange(_sourceStates["modrinth"].Items);
@@ -323,14 +378,22 @@ public partial class HybridBrowseView
         if (_mergedItems.Count == 0)
         {
             var anyLoading = _sourceStates.Values.Any(s => s.Loading);
-            if (anyLoading) RenderSkeletonCards(6);
-            else RenderEmptyState();
+            if (anyLoading)
+            {
+                RenderSkeletonCards(6);
+                CatalogCountText.Text = string.IsNullOrEmpty(_query) ? "加载中…" : $"正在搜索「{_query}」…";
+            }
+            else
+            {
+                RenderEmptyState();
+                CatalogCountText.Text = "0 个条目";
+            }
         }
         else
         {
             RenderItemCards(_mergedItems);
+            CatalogCountText.Text = $"{_mergedItems.Count} 个条目";
         }
-        CatalogCountText.Text = $"{_mergedItems.Count} 个条目";
         UpdateTranslatePageButton(_mergedItems);
     }
 
@@ -771,6 +834,10 @@ public partial class HybridBrowseView
                 var capture = src;
                 actions.Add(($"重试 {label}", () => RetrySingleSource(capture)));
             }
+            else if (src == "mcmod" && !string.IsNullOrWhiteSpace(_query))
+            {
+                parts.Add($"{label} {FilterMcmodItems().Count}/{st.Items.Count}（当前页筛选）");
+            }
             else
             {
                 parts.Add($"{label} {st.Items.Count}");
@@ -1002,7 +1069,7 @@ public partial class HybridBrowseView
         CancelAssociationLookup();
 
         var hasPlatform = ChkSourceCf.IsChecked == true || ChkSourceMr.IsChecked == true;
-        var candidates = _sourceStates["mcmod"].Items
+        var candidates = FilterMcmodItems()
             .Where(it => it.Source == "mcmod" && it.WikiId > 0
                          && !_mcmodDetailCache.ContainsKey($"{it.ResourceType}:{it.WikiId}"))
             .ToList();
