@@ -253,7 +253,8 @@ public partial class FormMain
             var instances = prefix is null ? [] : ModInstanceList.mcInstanceList.ToArray().SelectMany(pair => pair.Value.ToArray())
                 .Where(instance => instance.PathInstance.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 .GroupBy(instance => instance.PathInstance, StringComparer.OrdinalIgnoreCase).Select(group => group.First()).ToArray();
-            HybridSidebarView.UpdateVersions(instances, selected, ModLaunch.LaunchingPaths(), Lang.Text("Hybrid.LaunchingPrefix"));
+            HybridSidebarView.UpdateVersions(instances, selected, ModLaunch.LaunchingPaths(),
+                Lang.Text("Hybrid.LaunchingPrefix"), ModDownloadLib.InstallingPaths(), Lang.Text("Hybrid.Installing"));
             if (versionChanged) HybridSidebarView.AnimateSelected(versionPath);
         }
     }

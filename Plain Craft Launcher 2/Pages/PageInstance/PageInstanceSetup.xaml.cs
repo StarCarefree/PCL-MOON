@@ -1043,7 +1043,7 @@ public partial class PageInstanceSetup
 
     private string _packWebsite = "";
 
-    private void ShowPackIdentity()
+    internal void ShowPackIdentity()
     {
         var identity = PackIdentityStore.TryRead(PageInstanceLeft.McInstance.PathInstance);
         _packWebsite = identity?.Website ?? "";

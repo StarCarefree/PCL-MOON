@@ -200,21 +200,20 @@ public static class ModModpack
                 }
             } while (false);
 
-            // 介绍查找失败不阻止安装。
-            PackIdentity? identity = resolvedIdentity;
-            try
+            // 仅同步读取本地轻量线索，在线介绍查找推迟到安装任务启动后后台执行。
+            PackClues? clues = null;
+            if (resolvedIdentity is null && packType is 0 or 1 or 2 or 3 or 4)
             {
-                if (identity is null)
+                try
                 {
                     var source = packType switch { 0 => "curseforge", 4 => "modrinth", _ => "" };
-                    var clues = PackCluesReader.Read(archive, Path.GetFileName(file), resourceId, source);
+                    clues = PackCluesReader.Read(archive, Path.GetFileName(file), resourceId, source, archiveBaseFolder);
                     if (int.TryParse(mcmodId, out var wikiId) && wikiId > 0) clues = clues with { McmodId = wikiId.ToString() };
-                    identity = PackIdentityLookup.Resolve(clues);
                 }
-            }
-            catch (Exception ex)
-            {
-                ModBase.Log(ex, "[ModPack] 查找整合包介绍失败", ModBase.LogLevel.Debug);
+                catch (Exception ex)
+                {
+                    ModBase.Log(ex, "[ModPack] 读取整合包信息线索失败", ModBase.LogLevel.Debug);
+                }
             }
             LoaderCombo<string> loader = packType switch
             {
@@ -226,7 +225,11 @@ public static class ModModpack
                 9 => InstallPackLauncherPack(file, archive, archiveBaseFolder),
                 _ => InstallPackCompress(file, archive)
             };
-            if (loader is not null && identity is not null) PackIdentityInstall.Attach(loader, identity);
+            if (loader is not null && packType is 0 or 1 or 2 or 3 or 4)
+            {
+                if (resolvedIdentity is not null) PackIdentityInstall.Attach(loader, resolvedIdentity);
+                else if (clues is not null) PackIdentityInstall.AttachDeferred(loader, clues);
+            }
             return loader;
         }
         finally

@@ -181,18 +181,31 @@ public partial class HybridSidebar : UserControl
             HybridNavigation.SetIsActive(button, Equals(button.Tag, route));
     }
 
-    public void UpdateVersions(McInstance[] instances, McInstance? selected, string[]? launchingPaths = null, string? launchingPrefix = null)
+    private static string NormalizePath(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? "" : path.Trim().Replace('/', '\\').TrimEnd('\\');
+
+    public void UpdateVersions(McInstance[] instances, McInstance? selected, string[]? launchingPaths = null,
+        string? launchingPrefix = null, string[]? installingPaths = null, string? installingText = null)
     {
         var priority = InstanceActivity.PriorityPaths(launchingPaths);
         var rank = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < priority.Length; i++) rank[priority[i]] = i;
+        var installingSet = new HashSet<string>(
+            (installingPaths ?? []).Select(NormalizePath).Where(path => path.Length > 0),
+            StringComparer.OrdinalIgnoreCase);
+        var installingLabel = string.IsNullOrWhiteSpace(installingText) ? "安装中..." : installingText;
         var prefix = string.IsNullOrWhiteSpace(launchingPrefix) ? "启动中" : launchingPrefix;
         var ordered = InstanceListPin.Pin(instances, instance => instance.PathInstance, priority).ToArray();
         var newlyLaunching = rank.Keys.Any(path => !_seenLaunching.Contains(path));
         _seenLaunching.Clear();
         foreach (var path in rank.Keys) _seenLaunching.Add(path);
         var signature = string.Join("\n", ordered.Select(instance =>
-             instance.PathInstance + "|" + instance.Name + "|" + instance.Desc + "|" + VersionIconPath(instance) + "|" + PackIdentityStore.TryRead(instance.PathInstance)?.SidebarLine + "|" + PackReleaseWatcher.NoticeText(instance.PathInstance) + "|" + rank.ContainsKey(instance.PathInstance ?? "")));
+        {
+            var isInstalling = installingSet.Contains(NormalizePath(instance.PathInstance));
+            return instance.PathInstance + "|" + instance.Name + "|" + instance.Desc + "|" + VersionIconPath(instance) + "|" +
+                   PackIdentityStore.TryRead(instance.PathInstance)?.SidebarLine + "|" + PackReleaseWatcher.NoticeText(instance.PathInstance) + "|" +
+                   rank.ContainsKey(instance.PathInstance ?? "") + "|" + isInstalling + "|" + (isInstalling ? installingLabel : "");
+        }));
         _synchronising = true;
         try
         {
@@ -202,8 +215,9 @@ public partial class HybridSidebar : UserControl
                 Versions.ItemsSource = ordered.Select(instance =>
                 {
                     var starting = rank.ContainsKey(instance.PathInstance ?? "");
+                    var isInstalling = installingSet.Contains(NormalizePath(instance.PathInstance));
                     return new VersionEntry(instance.Name, starting ? prefix + " " + instance.Name : instance.Name,
-                        VersionLine(instance), IconFor(instance), starting, instance);
+                        isInstalling ? installingLabel : VersionLine(instance), IconFor(instance), starting, instance);
                 }).ToArray();
             }
             var targetSelected = Versions.Items.OfType<VersionEntry>().FirstOrDefault(entry =>
@@ -269,7 +283,9 @@ public partial class HybridSidebar : UserControl
     }
     internal static string VersionLine(McInstance instance)
     {
-         var release = PackReleaseWatcher.NoticeText(instance.PathInstance);
+        if (ModDownloadLib.IsInstanceInstalling(instance.PathInstance))
+            return PCL.Core.App.Localization.Lang.Text("Hybrid.Installing");
+        var release = PackReleaseWatcher.NoticeText(instance.PathInstance);
          var intro = PackIdentityStore.TryRead(instance.PathInstance)?.SidebarLine;
          if (!string.IsNullOrEmpty(release)) return release;
          if (!string.IsNullOrWhiteSpace(intro)) return intro;

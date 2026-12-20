@@ -3652,6 +3652,72 @@ public static class ModDownloadLib
     /// <summary>
     ///     安装加载器状态改变后进行提示和重载文件夹列表的方法。
     /// </summary>
+    private static readonly object _installingLock = new();
+    private static readonly Dictionary<ModLoader.LoaderBase, string> _installingLoaders = new();
+
+    private static string NormalizeInstallingFolder(string? folder) =>
+        string.IsNullOrWhiteSpace(folder) ? "" : folder.Trim().Replace('/', '\\').TrimEnd('\\');
+
+    private static void PruneInactiveInstallingLocked()
+    {
+        List<ModLoader.LoaderBase>? stale = null;
+        foreach (var pair in _installingLoaders)
+        {
+            if (pair.Key.State == ModBase.LoadState.Loading) continue;
+            stale ??= new List<ModLoader.LoaderBase>();
+            stale.Add(pair.Key);
+        }
+        if (stale is null) return;
+        foreach (var key in stale) _installingLoaders.Remove(key);
+    }
+
+    internal static void TrackInstalling(ModLoader.LoaderBase loader, string? folder)
+    {
+        if (loader.State != ModBase.LoadState.Loading)
+        {
+            UntrackInstalling(loader);
+            return;
+        }
+        var normalized = NormalizeInstallingFolder(folder);
+        if (normalized.Length == 0) return;
+        bool changed;
+        lock (_installingLock)
+        {
+            changed = !_installingLoaders.TryGetValue(loader, out var existing) ||
+                      !string.Equals(existing, normalized, StringComparison.OrdinalIgnoreCase);
+            _installingLoaders[loader] = normalized;
+        }
+        if (changed) ModBase.RunInUi(() => ModMain.frmMain?.RefreshHybridVersions());
+    }
+
+    internal static void UntrackInstalling(ModLoader.LoaderBase loader)
+    {
+        bool removed;
+        lock (_installingLock) removed = _installingLoaders.Remove(loader);
+        if (removed) ModBase.RunInUi(() => ModMain.frmMain?.RefreshHybridVersions());
+    }
+
+    public static string[] InstallingPaths()
+    {
+        lock (_installingLock)
+        {
+            PruneInactiveInstallingLocked();
+            return _installingLoaders.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+    }
+
+    public static bool IsInstanceInstalling(string? folder)
+    {
+        var normalized = NormalizeInstallingFolder(folder);
+        if (normalized.Length == 0) return false;
+        lock (_installingLock)
+        {
+            PruneInactiveInstallingLocked();
+            return _installingLoaders.Values.Any(path =>
+                string.Equals(path, normalized, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     public static void McInstallState(object loaderObj)
     {
         var loader = (ModLoader.LoaderBase)loaderObj;
@@ -3688,9 +3754,11 @@ public static class ModDownloadLib
             }
             case ModBase.LoadState.Loading:
             {
+                TrackInstalling(loader, combo.input as string);
                 return; // 不重新加载实例列表
             }
         }
+        UntrackInstalling(loader);
 
         if (loader.State != ModBase.LoadState.Finished &&
                 Directory.Exists(

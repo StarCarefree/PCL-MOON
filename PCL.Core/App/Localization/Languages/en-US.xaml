@@ -3966,6 +3966,7 @@ Please add the PCL-MOON folder to the exclusion list, or manually replace the cu
     <sys:String x:Key="Hybrid.LocalVersions">Local versions</sys:String>
     <sys:String x:Key="Hybrid.LaunchingPrefix">Starting</sys:String>
     <sys:String x:Key="Hybrid.Updating">Updating</sys:String>
+    <sys:String x:Key="Hybrid.Installing">Installing...</sys:String>
     <sys:String x:Key="Hybrid.NoVersions">No local versions yet</sys:String>
     <sys:String x:Key="Hybrid.VersionList">Version list</sys:String>
     <sys:String x:Key="Hybrid.VersionSettings">Version settings</sys:String>

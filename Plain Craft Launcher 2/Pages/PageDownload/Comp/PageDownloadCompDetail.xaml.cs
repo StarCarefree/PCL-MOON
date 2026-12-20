@@ -119,9 +119,11 @@ public partial class PageDownloadCompDetail
                         }
                         case ModBase.LoadState.Loading:
                         {
+                            ModDownloadLib.TrackInstalling(myLoader, ((ModLoader.LoaderCombo)myLoader).input as string);
                             return; // 不重新加载版本列表
                         }
                     }
+                    ModDownloadLib.UntrackInstalling(myLoader);
 
                     ModDownloadLib.McInstallFailedClearFolder(myLoader);
                 }

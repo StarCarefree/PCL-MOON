@@ -7,6 +7,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace PCL.Core.Minecraft.Launcher;
 
@@ -108,13 +110,10 @@ public static class PackCluesReader
         return Read(archive, Path.GetFileName(archivePath), projectId, projectSource);
     }
 
-    public static PackClues Read(ZipArchive archive, string fileName, string? projectId = null, string? projectSource = null)
+    public static PackClues Read(ZipArchive archive, string fileName, string? projectId = null, string? projectSource = null, string? baseFolder = null)
     {
         var clues = new PackClues { FileName = fileName ?? "" };
-        var manifest = Find(archive, "manifest.json");
-        var modrinth = Find(archive, "modrinth.index.json");
-        var mcbbs = Find(archive, "mcbbs.packmeta");
-        var hmcl = Find(archive, "modpack.json");
+        var (manifest, modrinth, mcbbs, hmcl) = FindMetadataEntries(archive, baseFolder);
         JsonObject? json = null;
         var kind = "";
         if (modrinth is not null) { json = Parse(modrinth); kind = "modrinth"; }
@@ -144,12 +143,69 @@ public static class PackCluesReader
         return int.TryParse(id, out _) ? clues with { CurseForgeId = id } : clues with { ModrinthId = id };
     }
 
-    private static ZipArchiveEntry? Find(ZipArchive archive, string name) =>
-        archive.GetEntry(name) ?? archive.Entries.FirstOrDefault(entry =>
+    private static (ZipArchiveEntry? Manifest, ZipArchiveEntry? Modrinth, ZipArchiveEntry? Mcbbs, ZipArchiveEntry? Hmcl) FindMetadataEntries(ZipArchive archive, string? baseFolder)
+    {
+        var prefix = NormalizeBaseFolder(baseFolder);
+        ZipArchiveEntry? manifest = null, modrinth = null, mcbbs = null, hmcl = null;
+        int manifestRank = int.MaxValue, modrinthRank = int.MaxValue, mcbbsRank = int.MaxValue, hmclRank = int.MaxValue;
+
+        void Consider(ZipArchiveEntry entry, string fileName, int rank)
         {
-            var parts = entry.FullName.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-            return parts.Length == 2 && parts[1].Equals(name, StringComparison.OrdinalIgnoreCase);
-        });
+            if (fileName.Equals("modrinth.index.json", StringComparison.OrdinalIgnoreCase))
+            {
+                if (rank < modrinthRank) { modrinth = entry; modrinthRank = rank; }
+            }
+            else if (fileName.Equals("manifest.json", StringComparison.OrdinalIgnoreCase))
+            {
+                if (rank < manifestRank) { manifest = entry; manifestRank = rank; }
+            }
+            else if (fileName.Equals("mcbbs.packmeta", StringComparison.OrdinalIgnoreCase))
+            {
+                if (rank < mcbbsRank) { mcbbs = entry; mcbbsRank = rank; }
+            }
+            else if (fileName.Equals("modpack.json", StringComparison.OrdinalIgnoreCase))
+            {
+                if (rank < hmclRank) { hmcl = entry; hmclRank = rank; }
+            }
+        }
+
+        // 单次遍历先比目录层级“指定前缀(0) > 根目录(1) > 其他一级目录(2)”，同层级再按格式优先级选取。
+        var bestRank = int.MaxValue;
+        foreach (var entry in archive.Entries)
+        {
+            var fullName = entry.FullName.Replace('\\', '/').TrimStart('/');
+            if (fullName.Length == 0 || fullName.EndsWith('/')) continue;
+
+            if (prefix.Length > 0 && fullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var relative = fullName[prefix.Length..];
+                if (relative.IndexOf('/') < 0)
+                {
+                    Consider(entry, relative, 0);
+                    continue;
+                }
+            }
+
+            var firstSlash = fullName.IndexOf('/');
+            if (firstSlash < 0)
+                Consider(entry, fullName, 1);
+            else if (fullName.IndexOf('/', firstSlash + 1) < 0)
+                Consider(entry, fullName[(firstSlash + 1)..], 2);
+        }
+        bestRank = Math.Min(Math.Min(modrinthRank, manifestRank), Math.Min(mcbbsRank, hmclRank));
+        return (
+            manifestRank == bestRank ? manifest : null,
+            modrinthRank == bestRank ? modrinth : null,
+            mcbbsRank == bestRank ? mcbbs : null,
+            hmclRank == bestRank ? hmcl : null);
+    }
+
+    private static string NormalizeBaseFolder(string? baseFolder)
+    {
+        if (string.IsNullOrWhiteSpace(baseFolder)) return "";
+        var normalized = baseFolder.Replace('\\', '/').TrimStart('/');
+        return normalized.Length == 0 || normalized.EndsWith('/') ? normalized : normalized + "/";
+    }
 
     private static JsonObject? Parse(ZipArchiveEntry entry)
     {
@@ -329,5 +385,163 @@ public static class PackIdentityStore
             if (Cache.Count > 256) Cache.Clear();
         }
         return value;
+    }
+}
+
+public sealed class PackIdentityDeferredSave
+{
+    private readonly Func<CancellationToken, Task<PackIdentity>> _resolveAsync;
+    private readonly Action<string, PackIdentity, bool> _save;
+    private readonly PackIdentity? _fallback;
+    private readonly Action<Exception>? _onError;
+    private readonly object _stateLock = new();
+    private readonly object _saveLock = new();
+    private readonly CancellationTokenSource _cts = new();
+    private bool _started;
+    private bool _finished;
+    private bool _terminated;
+    private string _folder = "";
+    private PackIdentity? _resolved;
+    private bool _savedResolved;
+    private bool _savedFallback;
+    private PackIdentity? _lastSaved;
+    private Task _resolveTask = Task.CompletedTask;
+    private Task _finishSaveTask = Task.CompletedTask;
+
+    public PackIdentityDeferredSave(
+        Func<CancellationToken, Task<PackIdentity>> resolveAsync,
+        Action<string, PackIdentity, bool> save,
+        PackIdentity? fallback = null,
+        Action<Exception>? onError = null)
+    {
+        _resolveAsync = resolveAsync;
+        _save = save;
+        _fallback = fallback;
+        _onError = onError;
+    }
+
+    internal Task Completion
+    {
+        get
+        {
+            Task resolveTask;
+            Task finishSaveTask;
+            lock (_stateLock)
+            {
+                resolveTask = _resolveTask;
+                finishSaveTask = _finishSaveTask;
+            }
+            return Task.WhenAll(resolveTask, finishSaveTask);
+        }
+    }
+
+    public void Start()
+    {
+        lock (_stateLock)
+        {
+            if (_started || _terminated) return;
+            _started = true;
+            _resolveTask = Task.Run(ResolveWorkerAsync);
+        }
+    }
+
+    public void NotifyFinished(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) return;
+        PackIdentity? toSave = null;
+        var isResolved = false;
+        lock (_stateLock)
+        {
+            if (_terminated || _finished) return;
+            _finished = true;
+            _folder = folder;
+            if (_resolved is not null)
+            {
+                toSave = _resolved;
+                isResolved = true;
+            }
+            else if (_fallback is not null)
+            {
+                toSave = _fallback;
+                isResolved = false;
+            }
+            if (toSave is not null)
+            {
+                var capturedFolder = _folder;
+                var capturedIdentity = toSave;
+                var capturedResolved = isResolved;
+                _finishSaveTask = Task.Run(() => TrySave(capturedFolder, capturedIdentity, capturedResolved));
+            }
+        }
+    }
+
+    public void NotifyFailedOrAborted()
+    {
+        lock (_stateLock)
+        {
+            if (_terminated || _finished) return;
+            _terminated = true;
+            try { _cts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private async Task ResolveWorkerAsync()
+    {
+        try
+        {
+            var identity = await _resolveAsync(_cts.Token).ConfigureAwait(false);
+            string folder;
+            bool shouldSave;
+            lock (_stateLock)
+            {
+                _resolved = identity;
+                shouldSave = _finished && !_terminated;
+                folder = _folder;
+            }
+            if (shouldSave) TrySave(folder, identity, isResolved: true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            try { _onError?.Invoke(ex); }
+            catch { }
+            string folder;
+            bool shouldSaveFallback;
+            lock (_stateLock)
+            {
+                shouldSaveFallback = _finished && !_terminated && _fallback is not null;
+                folder = _folder;
+            }
+            if (shouldSaveFallback && _fallback is not null)
+                TrySave(folder, _fallback, isResolved: false);
+        }
+    }
+
+    private void TrySave(string folder, PackIdentity identity, bool isResolved)
+    {
+        // 串行写盘，避免 fallback 与在线结果并发竞争固定 .tmp 文件，也防止旧兜底覆盖或重复写入相同内容。
+        lock (_saveLock)
+        {
+            lock (_stateLock)
+            {
+                if (_terminated) return;
+                if (!isResolved && (_savedResolved || _savedFallback)) return;
+                if (isResolved && _savedFallback && Equals(_lastSaved, identity))
+                {
+                    _savedResolved = true;
+                    return;
+                }
+            }
+            _save(folder, identity, isResolved);
+            lock (_stateLock)
+            {
+                _lastSaved = identity;
+                if (isResolved) _savedResolved = true;
+                else _savedFallback = true;
+            }
+        }
     }
 }

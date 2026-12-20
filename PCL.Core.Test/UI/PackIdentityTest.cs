@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PCL.Core.Minecraft.Launcher;
@@ -95,10 +96,208 @@ public sealed class PackIdentityTest
             writer.Write("""{"name":"Star Rail","versionId":"4.4.0","summary":"列车介绍","dependencies":{"minecraft":"1.20.1"}}""");
         }
         var clues = PackCluesReader.Read(path);
+        PackClues cluesWithBase;
+        using (var archive = ZipFile.OpenRead(path))
+            cluesWithBase = PackCluesReader.Read(archive, "pack.mrpack", baseFolder: "pack/");
         Directory.Delete(root, true);
         Assert.AreEqual("Star Rail", clues.Name);
         Assert.AreEqual("4.4.0", clues.Version);
         Assert.AreEqual("列车介绍", clues.Summary);
+        Assert.AreEqual(clues, cluesWithBase);
+    }
+
+    [TestMethod]
+    public async Task DeferredSave_SavesOnlyResolvedWhenResolveFinishesFirst()
+    {
+        var saves = new System.Collections.Concurrent.ConcurrentQueue<(string Folder, string Source, bool IsResolved)>();
+        var resolved = new PackIdentity { Source = "mcmod", Name = "ATM9" };
+        var fallback = new PackIdentity { Source = "local", Name = "ATM9" };
+        var resolveReady = new TaskCompletionSource<PackIdentity>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var coordinator = new PackIdentityDeferredSave(
+            _ => resolveReady.Task,
+            (folder, identity, isResolved) => saves.Enqueue((folder, identity.Source, isResolved)),
+            fallback);
+
+        coordinator.Start();
+        resolveReady.SetResult(resolved);
+        await Task.Delay(30);
+        Assert.AreEqual(0, saves.Count);
+
+        coordinator.NotifyFinished(@"C:\mc\versions\ATM9");
+        await coordinator.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+
+        var items = saves.ToArray();
+        Assert.AreEqual(1, items.Length);
+        Assert.AreEqual((@"C:\mc\versions\ATM9", "mcmod", true), items[0]);
+    }
+
+    [TestMethod]
+    public async Task DeferredSave_SavesFallbackFirstThenOverwritesWithResolved()
+    {
+        var saves = new System.Collections.Concurrent.ConcurrentQueue<(string Folder, string Source, bool IsResolved)>();
+        var resolved = new PackIdentity { Source = "curseforge", Name = "ATM9" };
+        var fallback = new PackIdentity { Source = "local", Name = "ATM9" };
+        var resolveGate = new TaskCompletionSource<PackIdentity>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var coordinator = new PackIdentityDeferredSave(
+            _ => resolveGate.Task,
+            (folder, identity, isResolved) => saves.Enqueue((folder, identity.Source, isResolved)),
+            fallback);
+
+        coordinator.Start();
+        coordinator.NotifyFinished(@"C:\mc\versions\ATM9");
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (saves.IsEmpty && sw.ElapsedMilliseconds < 2000)
+            await Task.Delay(10);
+        Assert.AreEqual(1, saves.Count);
+
+        resolveGate.SetResult(resolved);
+        await coordinator.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+
+        var items = saves.ToArray();
+        Assert.AreEqual(2, items.Length);
+        Assert.AreEqual((@"C:\mc\versions\ATM9", "local", false), items[0]);
+        Assert.AreEqual((@"C:\mc\versions\ATM9", "curseforge", true), items[1]);
+    }
+
+    [TestMethod]
+    public async Task DeferredSave_CancelsAndSkipsSaveOnFailureOrAbort()
+    {
+        var saves = 0;
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new PackIdentityDeferredSave(
+            async ct =>
+            {
+                ct.Register(() => cancelled.TrySetResult());
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return new PackIdentity { Source = "mcmod" };
+            },
+            (_, _, _) => Interlocked.Increment(ref saves),
+            new PackIdentity { Source = "local" });
+
+        coordinator.Start();
+        coordinator.NotifyFailedOrAborted();
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        coordinator.NotifyFinished(@"C:\mc\versions\ATM9");
+        await coordinator.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.AreEqual(0, saves);
+    }
+
+    [TestMethod]
+    public async Task DeferredSave_SavesFallbackWhenResolveThrows()
+    {
+        var saves = new System.Collections.Concurrent.ConcurrentQueue<(string Source, bool IsResolved)>();
+        var errorSeen = 0;
+        var coordinator = new PackIdentityDeferredSave(
+            async _ =>
+            {
+                await Task.Delay(30);
+                throw new InvalidOperationException("offline");
+            },
+            (_, identity, isResolved) => saves.Enqueue((identity.Source, isResolved)),
+            new PackIdentity { Source = "local", Name = "OfflinePack" },
+            _ => Interlocked.Increment(ref errorSeen));
+
+        coordinator.Start();
+        coordinator.NotifyFinished(@"C:\mc\versions\OfflinePack");
+        await coordinator.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.AreEqual(1, errorSeen);
+        Assert.IsTrue(saves.Any(s => s.Source == "local" && !s.IsResolved));
+        Assert.IsFalse(saves.Any(s => s.IsResolved));
+    }
+
+    [TestMethod]
+    public async Task DeferredSave_NotifyFinishedIsIdempotent()
+    {
+        var saves = 0;
+        var coordinator = new PackIdentityDeferredSave(
+            _ => Task.FromResult(new PackIdentity { Source = "modrinth", Name = "Idem" }),
+            (_, _, _) => Interlocked.Increment(ref saves),
+            new PackIdentity { Source = "local", Name = "Idem" });
+
+        coordinator.Start();
+        await Task.Delay(30);
+        coordinator.NotifyFinished(@"C:\mc\versions\Idem");
+        coordinator.NotifyFinished(@"C:\mc\versions\Idem");
+        coordinator.NotifyFinished(@"C:\mc\versions\Other");
+        await coordinator.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.AreEqual(1, saves);
+    }
+
+    [TestMethod]
+    public void FindMetadataEntries_HandlesCaseBackslashAndPriority()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pcl-id-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "priority.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(zip.CreateEntry("other/modrinth.index.json").Open()))
+                w.Write("""{"name":"NestedOther","versionId":"1.0"}""");
+            using (var w = new StreamWriter(zip.CreateEntry("Manifest.json").Open()))
+                w.Write("""{"name":"RootUpper","version":"2.0","minecraft":{"version":"1.20.1"}}""");
+            using (var w = new StreamWriter(zip.CreateEntry(@"pack\Modrinth.index.json").Open()))
+                w.Write("""{"name":"BaseBackslash","versionId":"3.0","dependencies":{"minecraft":"1.21"}}""");
+            using (var w = new StreamWriter(zip.CreateEntry("pack/mcbbs.packmeta").Open()))
+                w.Write("""{"name":"BaseLowPriority","version":"4.0"}""");
+        }
+
+        PackClues rootClues;
+        PackClues baseClues;
+        using (var archive = ZipFile.OpenRead(path))
+        {
+            rootClues = PackCluesReader.Read(archive, "priority.zip");
+            baseClues = PackCluesReader.Read(archive, "priority.zip", baseFolder: "pack/");
+        }
+        Directory.Delete(root, true);
+
+        Assert.AreEqual("RootUpper", rootClues.Name);
+        Assert.AreEqual("BaseBackslash", baseClues.Name);
+    }
+
+    [TestMethod]
+    public async Task DeferredSave_SkipsDuplicateFallbackAndIdenticalResolvedSave()
+    {
+        var saves = new System.Collections.Concurrent.ConcurrentQueue<(string Source, bool IsResolved)>();
+        var fallback = new PackIdentity { Source = "local", Name = "SamePack" };
+        var resolveGate = new TaskCompletionSource<PackIdentity>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var coordinator = new PackIdentityDeferredSave(
+            _ => resolveGate.Task,
+            (_, identity, isResolved) => saves.Enqueue((identity.Source, isResolved)),
+            fallback);
+
+        coordinator.Start();
+        coordinator.NotifyFinished(@"C:\mc\versions\SamePack");
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (saves.IsEmpty && sw.ElapsedMilliseconds < 2000)
+            await Task.Delay(10);
+        Assert.AreEqual(1, saves.Count);
+
+        resolveGate.SetResult(fallback with { });
+        await coordinator.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.AreEqual(1, saves.Count);
+
+        var errSaves = 0;
+        var errGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var errCoordinator = new PackIdentityDeferredSave(
+            async _ => { await errGate.Task; throw new InvalidOperationException("net fail"); },
+            (_, _, _) => Interlocked.Increment(ref errSaves),
+            fallback);
+        errCoordinator.Start();
+        errCoordinator.NotifyFinished(@"C:\mc\versions\SamePack");
+        sw.Restart();
+        while (errSaves == 0 && sw.ElapsedMilliseconds < 2000)
+            await Task.Delay(10);
+        errGate.SetResult();
+        await errCoordinator.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.AreEqual(1, errSaves);
     }
 }
 
