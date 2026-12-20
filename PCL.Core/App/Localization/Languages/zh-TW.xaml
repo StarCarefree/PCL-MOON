@@ -3055,6 +3055,10 @@ PCL-MOON 可嘗試升級這些版本的 Authlib 支援庫以解決問題。
     <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">只刪除本機整合包下載快取，不刪除夸克網盤 PCL-MOON 裡的檔案，也不刪除已安裝的遊戲。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.ChangeTitle">選擇本機下載快取目錄</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Changed">下載快取目錄已切換。舊目錄裡的檔案沒有移動，也沒有刪除。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">下载并导入成功后自动删除网盘转存文件（取消勾选则保留）</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">下载并导入成功后删除本地缓存包（取消勾选则保留）</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">网盘 {0} 会复用已有文件、不重复转存（开放平台暂不支持代删云端文件）。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">打开网盘清理</sys:String>
 
     <!-- Setup.Launch.Advanced -->
 
