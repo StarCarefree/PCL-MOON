@@ -487,13 +487,9 @@ public partial class PageToolsTest
     {
         ModMain.MyMsgBox(Lang.Text("Tools.Test.LaunchCount.Message", States.System.LaunchCount), Lang.Text("Tools.Test.LaunchCount.Title"));
     }
-    private void BtnWebUi_Click(object sender, MouseButtonEventArgs e)
+    private void BtnOfficialWebsite_Click(object sender, MouseButtonEventArgs e)
     {
-        _ = ModMain.frmMain.ShowWebUiAsync();
-    }
-    private void BtnMcNav_Click(object sender, MouseButtonEventArgs e)
-    {
-        ModBase.OpenWebsite("https://www.mcnav.net/");
+        ModBase.OpenWebsite("https://moon.scarefree.cn/");
     }
 
 
