@@ -1,6 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -21,6 +24,11 @@ public partial class FormMain
     private string? _hybridVersionPath;
     private string? _hybridVersionsFolder;
     private bool _hybridShellStale;
+    private long _hybridVersionsPollTick;
+    private int _hybridVersionsChecking;
+    private string _hybridVersionsCheckFolder = "";
+    private DateTime _hybridVersionsLastWriteUtc;
+    private long _lastSlowTickLogTick;
 
     private void InitializeHybridShell()
     {
@@ -97,7 +105,18 @@ public partial class FormMain
         {
             InstanceActivity.Tick();
             if (dormant) _hybridShellStale = true;
-            else UpdateHybridShell();
+            else
+            {
+                var start = Stopwatch.GetTimestamp();
+                UpdateHybridShell();
+                var elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                var now = Environment.TickCount64;
+                if (elapsedMs > 50 && now - _lastSlowTickLogTick >= 30000)
+                {
+                    _lastSlowTickLogTick = now;
+                    ModBase.Log($"[Hybrid] UpdateHybridShell 耗时 {elapsedMs:F1}ms (SoftwareRender={WpfRenderGuard.IsSoftwareRenderActive})", ModBase.LogLevel.Debug);
+                }
+            }
         }
         catch (Exception ex) { ModBase.Log(ex, "更新原生侧栏失败", ModBase.LogLevel.Debug); }
         if (dormant || _packCheckRunning || PanMsgBackground.Visibility == Visibility.Visible || ModLaunch.isLaunching) return;
@@ -178,7 +197,8 @@ public partial class FormMain
             _ => "games"
         };
         HybridSidebarView.SetActive(route);
-        HybridSidebarView.Nav.IsEnabled = PanMsgBackground.Visibility != Visibility.Visible;
+        var navEnabled = PanMsgBackground.Visibility != Visibility.Visible;
+        if (HybridSidebarView.Nav.IsEnabled != navEnabled) HybridSidebarView.Nav.IsEnabled = navEnabled;
         var nextSection = route switch
         {
             "browse" => Lang.Text("Hybrid.Browse"),
@@ -201,7 +221,8 @@ public partial class FormMain
         }
         // Swap before the page-change animation so the native launch button never flashes on the left.
         ApplyHybridGameLayout(page == PageType.Launch);
-        PanLeft.Visibility = browse || multiplayer || page == PageType.Launch ? Visibility.Collapsed : Visibility.Visible;
+        var panLeftVis = browse || multiplayer || page == PageType.Launch ? Visibility.Collapsed : Visibility.Visible;
+        if (PanLeft.Visibility != panLeftVis) PanLeft.Visibility = panLeftVis;
         var account = ProfileService.Current;
         var skin = account is null ? null : ModMain.frmLoginProfileSkin?.Skin;
         HybridSidebarView.UpdateAccount(account?.UserName ?? Lang.Text("Hybrid.NotLoggedIn"),
@@ -214,15 +235,14 @@ public partial class FormMain
         {
             home.ShowSelectedVersion(selected);
             ModMain.frmLaunchLeft?.ApplyVersionUpdateChrome();
-            home.LabNativeGameStatus.Text = selected is not null && ModLaunch.IsInstanceLaunching(selected)
+            var nextStatus = selected is not null && ModLaunch.IsInstanceLaunching(selected)
                 ? Lang.Text("Launch.Status.Title.Launching")
                 : selected is null ? Lang.Text("Hybrid.NoVersions") : Lang.Text("Hybrid.Ready");
+            if (home.LabNativeGameStatus.Text != nextStatus) home.LabNativeGameStatus.Text = nextStatus;
             if (versionChanged) home.PlayVersionSwitch();
         }
         var folder = ModFolder.mcFolderSelected;
-        if (!string.IsNullOrEmpty(folder) && ModInstanceList.mcInstanceListLoader.State != ModBase.LoadState.Loading)
-            ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, folder,
-                ModLoader.LoaderFolderRunType.RunOnUpdated, 1, @"versions\");
+        if (!string.IsNullOrEmpty(folder)) ScheduleVersionsFolderCheck(folder);
         var versionsLoaded = ModInstanceList.mcInstanceListLoader.State == ModBase.LoadState.Finished;
         if (versionsLoaded) _hybridVersionsFolder = folder;
         // 同一文件夹后台重载（如下载写入 versions）时保留上次列表，只在首次加载或切换文件夹时隐藏
@@ -237,11 +257,68 @@ public partial class FormMain
             if (versionChanged) HybridSidebarView.AnimateSelected(versionPath);
         }
     }
+
+    private void ScheduleVersionsFolderCheck(string folder)
+    {
+        if (!string.Equals(_hybridVersionsCheckFolder, folder, StringComparison.OrdinalIgnoreCase))
+        {
+            _hybridVersionsCheckFolder = folder;
+            _hybridVersionsLastWriteUtc = default;
+            _hybridVersionsPollTick = 0;
+        }
+        var now = Environment.TickCount64;
+        if (_hybridVersionsPollTick != 0 && now - _hybridVersionsPollTick < 4000) return;
+        if (ModInstanceList.mcInstanceListLoader.State == ModBase.LoadState.Loading) return;
+        if (Interlocked.Exchange(ref _hybridVersionsChecking, 1) != 0) return;
+        _hybridVersionsPollTick = now;
+        var expectedWrite = _hybridVersionsLastWriteUtc;
+        var needInitialLoad = ModInstanceList.mcInstanceListLoader.State != ModBase.LoadState.Finished;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var latest = GetVersionsLatestWriteUtc(folder);
+                if (!needInitialLoad && latest == expectedWrite) return;
+                if (Dispatcher.HasShutdownStarted) return;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (!string.Equals(_hybridVersionsCheckFolder, folder, StringComparison.OrdinalIgnoreCase)) return;
+                    if (!string.Equals(ModFolder.mcFolderSelected, folder, StringComparison.OrdinalIgnoreCase)) return;
+                    if (ModInstanceList.mcInstanceListLoader.State == ModBase.LoadState.Loading) return;
+                    _hybridVersionsLastWriteUtc = latest;
+                    ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, folder,
+                        ModLoader.LoaderFolderRunType.RunOnUpdated, 1, @"versions\");
+                });
+            }
+            catch (Exception ex)
+            {
+                ModBase.Log(ex, "后台检查 versions 目录变更失败", ModBase.LogLevel.Debug);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _hybridVersionsChecking, 0);
+            }
+        });
+    }
+
+    private static DateTime GetVersionsLatestWriteUtc(string folder)
+    {
+        var versionsDir = Path.Combine(folder, "versions");
+        if (!Directory.Exists(versionsDir)) return default;
+        var latest = Directory.GetLastWriteTimeUtc(versionsDir);
+        foreach (var dir in Directory.EnumerateDirectories(versionsDir))
+        {
+            var write = Directory.GetLastWriteTimeUtc(dir);
+            if (write > latest) latest = write;
+        }
+        return latest;
+    }
+
     internal void ApplyHybridGameLayout(bool gameLayout)
     {
-        if (gameLayout) PanForm.SetResourceReference(Panel.BackgroundProperty, "Hybrid.Background");
         if (_hybridGameLayout == gameLayout) return;
         _hybridGameLayout = gameLayout;
+        if (gameLayout) PanForm.SetResourceReference(Panel.BackgroundProperty, "Hybrid.Background");
         // A dedicated bottom row keeps the primary action visible without covering cards.
         Grid.SetColumn(PanLaunchLayer, 0);
         Grid.SetColumnSpan(PanLaunchLayer, gameLayout ? 2 : 1);

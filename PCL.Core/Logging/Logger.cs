@@ -76,11 +76,17 @@ public sealed class Logger : IAsyncDisposable
                 Configuration.StoreFolder,
                 "*.log",
                 SearchOption.TopDirectoryOnly);
+            var deleteCount = logFiles.Length - Configuration.MaxKeepOldFile;
+            if (deleteCount <= 0)
+                return;
             var needToDelete = logFiles.Select(x => new FileInfo(x))
                 .OrderBy(x => x.CreationTime)
-                .Take(logFiles.Length - Configuration.MaxKeepOldFile);
+                .Take(deleteCount);
             foreach (var logFile in needToDelete)
-                logFile.Delete();
+            {
+                try { logFile.Delete(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
         });
     }
 

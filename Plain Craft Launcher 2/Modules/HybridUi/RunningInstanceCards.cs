@@ -10,7 +10,22 @@ public static class RunningInstanceCards
     {
         var path = selected?.PathInstance;
         var live = Live(path);
-        foreach (var child in host.Children.OfType<RunningInstanceCard>().ToArray())
+        var existing = host.Children.OfType<RunningInstanceCard>().ToArray();
+        if (existing.Length == live.Count && live.Count == 0)
+        {
+            if (host.Visibility != Visibility.Collapsed) host.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var changed = existing.Length != live.Count;
+        if (!changed)
+        {
+            for (var i = 0; i < existing.Length; i++)
+            {
+                if (existing[i].ProcessId != live[i].id) { changed = true; break; }
+            }
+        }
+        if (!changed) return;
+        foreach (var child in existing)
             if (live.All(item => item.id != child.ProcessId)) host.Children.Remove(child);
         foreach (var (id, window, lines, name) in live)
         {

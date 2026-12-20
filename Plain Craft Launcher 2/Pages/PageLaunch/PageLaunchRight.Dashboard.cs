@@ -67,6 +67,7 @@ public partial class PageLaunchRight
     internal void RefreshDashboardTheme()
     {
         if (_dashboard is null) return;
+        _dashboardWidgetSignature = "";
         RenderDashboard();
     }
 

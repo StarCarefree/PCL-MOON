@@ -10,7 +10,7 @@ namespace PCL.Core.IO.Storage.Cache;
 
 public class SqliteCacheStorage(string dbPath) : IDisposable
 {
-    private readonly string _connectionString = $"Data Source={dbPath};Pooling=True";
+    private readonly string _connectionString = $"Data Source={dbPath};Pooling=True;Default Timeout=3";
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private bool _disposed;
 
@@ -22,11 +22,10 @@ public class SqliteCacheStorage(string dbPath) : IDisposable
         }
 
         var conn = new SqliteConnection(_connectionString);
-
-        // NOTE: WAL mode is managed in SchemaManager, so we don't set it here.
-        // but new connection may need re-enable some session-level pragmas
-        // but we don't have any for now, so we just return the connection.
         await conn.OpenAsync().ConfigureAwait(false);
+        await using var pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA busy_timeout = 3000";
+        await pragma.ExecuteNonQueryAsync().ConfigureAwait(false);
 
         return conn;
     }

@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using PCL.Core.App;
 using PCL.Core.IO.Storage.Cache.Model;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -27,6 +28,8 @@ public class CacheService : ICacheService, IAsyncDisposable
     private readonly FileCacheStorage _files;
     private readonly CacheEvictionService _eviction;
 
+    private const long TouchThrottleMs = 30000;
+    private readonly ConcurrentDictionary<string, long> _lastTouchTicks = new(StringComparer.Ordinal);
     private long _hits;
     private long _misses;
 
@@ -48,7 +51,7 @@ public class CacheService : ICacheService, IAsyncDisposable
             FileCacheRoot = Path.Combine(Paths.Temp, "Cache", "files")
         };
 
-        _schemaManager = new SchemaManager($"Data Source={_options.DatabasePath}");
+        _schemaManager = new SchemaManager($"Data Source={_options.DatabasePath};Default Timeout=3");
         _db = new SqliteCacheStorage(_options.DatabasePath);
         _files = new FileCacheStorage(_options.FileCacheRoot, _options.EnableCompression);
         _eviction = new CacheEvictionService(_db, _files, _options);
@@ -61,7 +64,7 @@ public class CacheService : ICacheService, IAsyncDisposable
     public CacheService(CacheOptions options)
     {
         _options = options;
-        _schemaManager = new SchemaManager($"Data Source={_options.DatabasePath}");
+        _schemaManager = new SchemaManager($"Data Source={_options.DatabasePath};Default Timeout=3");
         _db = new SqliteCacheStorage(_options.DatabasePath);
         _files = new FileCacheStorage(_options.FileCacheRoot, _options.EnableCompression);
         _eviction = new CacheEvictionService(_db, _files, _options);
@@ -183,8 +186,22 @@ public class CacheService : ICacheService, IAsyncDisposable
         // 反序列化
         var value = _Deserialize<T>(data);
 
-        // 更新访问时间
-        await _db.TouchAsync(key, ct).ConfigureAwait(false);
+        // 节流高频重复命中的访问时间写入，避免读操作争用 SQLite 写锁。
+        var now = Environment.TickCount64;
+        var shouldTouch = !_lastTouchTicks.TryGetValue(key, out var lastTick) || now - lastTick >= TouchThrottleMs;
+        if (shouldTouch)
+        {
+            if (_lastTouchTicks.Count > 2048) _lastTouchTicks.Clear();
+            _lastTouchTicks[key] = now;
+            try
+            {
+                await _db.TouchAsync(key, ct).ConfigureAwait(false);
+            }
+            catch (SqliteException)
+            {
+                // 访问时间更新失败不应影响缓存读取成功返回。
+            }
+        }
 
         return CacheResult<T>.Hit(value, entry.CachedAt);
     }

@@ -168,8 +168,15 @@ public partial class HybridSidebar : UserControl
         return false;
     }
 
+    private string? _activeRoute;
+    private string? _accountName;
+    private ImageSource? _avatarFace;
+    private ImageSource? _avatarHat;
+
     public void SetActive(string route)
     {
+        if (string.Equals(_activeRoute, route, StringComparison.Ordinal)) return;
+        _activeRoute = route;
         foreach (var button in Nav.Children.OfType<Button>())
             HybridNavigation.SetIsActive(button, Equals(button.Tag, route));
     }
@@ -199,9 +206,12 @@ public partial class HybridSidebar : UserControl
                         VersionLine(instance), IconFor(instance), starting, instance);
                 }).ToArray();
             }
-            Versions.SelectedItem = Versions.Items.OfType<VersionEntry>().FirstOrDefault(entry =>
+            var targetSelected = Versions.Items.OfType<VersionEntry>().FirstOrDefault(entry =>
                 string.Equals(entry.Instance.PathInstance, selected?.PathInstance, StringComparison.OrdinalIgnoreCase));
-            Empty.Visibility = instances.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (!ReferenceEquals(Versions.SelectedItem, targetSelected))
+                Versions.SelectedItem = targetSelected;
+            var emptyVis = instances.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (Empty.Visibility != emptyVis) Empty.Visibility = emptyVis;
         }
         finally { _synchronising = false; }
         SetVersionsLoaded(true);
@@ -240,8 +250,10 @@ public partial class HybridSidebar : UserControl
             entry.SetActivity(count, count == 0 ? "" : InstanceActivity.RunningText(count), InstanceActivity.PlayText(entry.Instance.PathInstance));
         }
         var total = InstanceActivity.DistinctCount();
-        VersionListRunning.Visibility = total == 0 ? Visibility.Collapsed : Visibility.Visible;
-        VersionListRunningText.Text = total == 0 ? "" : _versionListHover ? InstanceActivity.RunningText(total) : total.ToString();
+        var runningVis = total == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (VersionListRunning.Visibility != runningVis) VersionListRunning.Visibility = runningVis;
+        var runningText = total == 0 ? "" : _versionListHover ? InstanceActivity.RunningText(total) : total.ToString();
+        if (VersionListRunningText.Text != runningText) VersionListRunningText.Text = runningText;
     }
 
     private void VersionList_MouseEnter(object sender, MouseEventArgs e)
@@ -279,12 +291,22 @@ public partial class HybridSidebar : UserControl
 
     public void UpdateAccount(string name, ImageSource? face, ImageSource? hat)
     {
-        Account.Text = name;
-        Avatar.Source = face;
-        AvatarFore.Source = hat;
-        AvatarFore.Visibility = hat is null ? Visibility.Collapsed : Visibility.Visible;
-        AvatarLetter.Text = string.IsNullOrEmpty(name) ? "?" : name[..1];
-        AvatarLetter.Visibility = face is null && hat is null ? Visibility.Visible : Visibility.Collapsed;
+        if (string.Equals(_accountName, name, StringComparison.Ordinal)
+            && ReferenceEquals(_avatarFace, face)
+            && ReferenceEquals(_avatarHat, hat))
+            return;
+        _accountName = name;
+        _avatarFace = face;
+        _avatarHat = hat;
+        if (Account.Text != name) Account.Text = name;
+        if (!ReferenceEquals(Avatar.Source, face)) Avatar.Source = face;
+        if (!ReferenceEquals(AvatarFore.Source, hat)) AvatarFore.Source = hat;
+        var foreVis = hat is null ? Visibility.Collapsed : Visibility.Visible;
+        if (AvatarFore.Visibility != foreVis) AvatarFore.Visibility = foreVis;
+        var letter = string.IsNullOrEmpty(name) ? "?" : name[..1];
+        if (AvatarLetter.Text != letter) AvatarLetter.Text = letter;
+        var letterVis = face is null && hat is null ? Visibility.Visible : Visibility.Collapsed;
+        if (AvatarLetter.Visibility != letterVis) AvatarLetter.Visibility = letterVis;
     }
 
     public void AnimateSelected(string? path)

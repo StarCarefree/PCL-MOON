@@ -129,6 +129,40 @@ public class CacheServiceTest
         Assert.IsFalse(result.Found, "Should return Miss for non-existent key");
     }
 
+    [TestMethod]
+    public async Task SchemaManager_RepeatedEnsureCurrentSchema_ShouldSucceed()
+    {
+        var manager = new SchemaManager($"Data Source={_options.DatabasePath};Default Timeout=3");
+        await manager.EnsureCurrentSchemaAsync();
+        await manager.EnsureCurrentSchemaAsync();
+
+        await _cache.SetAsync("schema_repeat_key", "ok");
+        var result = await _cache.GetAsync<string>("schema_repeat_key");
+        Assert.IsTrue(result.Found);
+        Assert.AreEqual("ok", result.Value);
+    }
+
+    [TestMethod]
+    public async Task ConcurrentReadAndWrite_ShouldSucceed()
+    {
+        await _cache.SetAsync("concurrent_key", "v0");
+        var tasks = new List<Task>();
+        for (var i = 0; i < 8; i++)
+        {
+            var idx = i;
+            tasks.Add(Task.Run(async () =>
+            {
+                await _cache.SetAsync($"concurrent_{idx}", $"val_{idx}");
+                var read = await _cache.GetAsync<string>($"concurrent_{idx}");
+                Assert.IsTrue(read.Found);
+                Assert.AreEqual($"val_{idx}", read.Value);
+                var shared = await _cache.GetAsync<string>("concurrent_key");
+                Assert.IsTrue(shared.Found);
+            }));
+        }
+        await Task.WhenAll(tasks);
+    }
+
     #endregion
 
     #region Expiration Tests

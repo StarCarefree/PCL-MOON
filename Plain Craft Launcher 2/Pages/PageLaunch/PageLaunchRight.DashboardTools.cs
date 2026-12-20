@@ -88,9 +88,10 @@ public partial class PageLaunchRight
                 foreach (var (name, relative) in new[] { ("游戏目录", ""), ("模组", "mods"), ("存档", "saves"), ("截图", "screenshots"), ("日志", "logs"), ("资源包", "resourcepacks") })
                 {
                     var path = root.Length == 0 ? "" : Path.Combine(root, relative);
+                    var exists = path.Length > 0 && Directory.Exists(path);
                     var button = DashboardToolButton(name + " ↗", () => DashboardOpenFolder(path));
-                    button.IsEnabled = !_dashboardEditing && path.Length > 0 && Directory.Exists(path);
-                    button.ToolTip = path.Length == 0 ? "先选择版本" : Directory.Exists(path) ? path : "目录尚未创建；进入游戏使用该功能后会出现";
+                    button.IsEnabled = !_dashboardEditing && exists;
+                    button.ToolTip = path.Length == 0 ? "先选择版本" : exists ? path : "目录尚未创建；进入游戏使用该功能后会出现";
                     button.Margin = new Thickness(0, 0, 6, 6);
                     folders.Children.Add(button);
                 }

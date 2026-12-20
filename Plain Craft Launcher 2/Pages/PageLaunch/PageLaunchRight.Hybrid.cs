@@ -42,15 +42,22 @@ public partial class PageLaunchRight
 
     public void ShowSelectedVersion(McInstance? instance)
     {
-        LabNativeGameName.Text = instance?.Name ?? Lang.Text("Hybrid.EmptyGameTitle");
-        NativeVersionSettings.IsEnabled = instance is not null && !ModLaunch.IsInstanceLaunching(instance);
-        NativeVersionFolder.IsEnabled = instance is not null;
-        LabNativeGameDetail.Text = instance is null ? Lang.Text("Hybrid.EmptyGameDetail") : DescribeVersion(instance);
+        var name = instance?.Name ?? Lang.Text("Hybrid.EmptyGameTitle");
+        if (LabNativeGameName.Text != name) LabNativeGameName.Text = name;
+        var settingsEnabled = instance is not null && !ModLaunch.IsInstanceLaunching(instance);
+        if (NativeVersionSettings.IsEnabled != settingsEnabled) NativeVersionSettings.IsEnabled = settingsEnabled;
+        var folderEnabled = instance is not null;
+        if (NativeVersionFolder.IsEnabled != folderEnabled) NativeVersionFolder.IsEnabled = folderEnabled;
+        var detail = instance is null ? Lang.Text("Hybrid.EmptyGameDetail") : DescribeVersion(instance);
+        if (LabNativeGameDetail.Text != detail) LabNativeGameDetail.Text = detail;
         var icon = instance is null ? null : HybridSidebar.IconFor(instance);
-        HeroIcon.Source = icon;
-        HeroIcon.Visibility = icon is null ? Visibility.Collapsed : Visibility.Visible;
-        HeroIconLetter.Visibility = icon is null ? Visibility.Visible : Visibility.Collapsed;
-        HeroIconLetter.Text = string.IsNullOrEmpty(instance?.Name) ? "M" : instance.Name[..1];
+        if (!ReferenceEquals(HeroIcon.Source, icon)) HeroIcon.Source = icon;
+        var iconVis = icon is null ? Visibility.Collapsed : Visibility.Visible;
+        if (HeroIcon.Visibility != iconVis) HeroIcon.Visibility = iconVis;
+        var letterVis = icon is null ? Visibility.Visible : Visibility.Collapsed;
+        if (HeroIconLetter.Visibility != letterVis) HeroIconLetter.Visibility = letterVis;
+        var letter = string.IsNullOrEmpty(instance?.Name) ? "M" : instance.Name[..1];
+        if (HeroIconLetter.Text != letter) HeroIconLetter.Text = letter;
         RunningInstanceCards.Refresh(PanRunning, instance);
         RefreshDashboardData(instance);
     }

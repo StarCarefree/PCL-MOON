@@ -276,9 +276,14 @@ public static class PackIdentityResolver
 
 public static class PackIdentityStore
 {
+    private const long CacheTtlMs = 5000;
     private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
-    private static readonly Dictionary<string, (DateTime Write, PackIdentity? Value)> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (long CheckedTick, bool Exists, DateTime Write, PackIdentity? Value)> Cache = new(StringComparer.OrdinalIgnoreCase);
     public static string IdentityPath(string versionFolder) => Path.Combine(versionFolder.TrimEnd('\\', '/'), "PCL", "pack-identity.json");
+    internal static void ClearCache()
+    {
+        lock (Cache) Cache.Clear();
+    }
     public static void Save(string versionFolder, PackIdentity identity)
     {
         var path = IdentityPath(versionFolder);
@@ -291,17 +296,36 @@ public static class PackIdentityStore
     public static PackIdentity? TryRead(string versionFolder)
     {
         var path = IdentityPath(versionFolder);
-        if (!File.Exists(path)) return null;
-        var write = File.GetLastWriteTimeUtc(path);
+        var now = Environment.TickCount64;
+        (long CheckedTick, bool Exists, DateTime Write, PackIdentity? Value) cached = default;
+        var hasCached = false;
         lock (Cache)
-            if (Cache.TryGetValue(path, out var cached) && cached.Write == write) return cached.Value;
+        {
+            hasCached = Cache.TryGetValue(path, out cached);
+            if (hasCached && now - cached.CheckedTick < CacheTtlMs) return cached.Value;
+        }
+        if (!File.Exists(path))
+        {
+            lock (Cache)
+            {
+                Cache[path] = (now, false, default, null);
+                if (Cache.Count > 256) Cache.Clear();
+            }
+            return null;
+        }
+        var write = File.GetLastWriteTimeUtc(path);
+        if (hasCached && cached.Exists && cached.Write == write)
+        {
+            lock (Cache) Cache[path] = (now, true, write, cached.Value);
+            return cached.Value;
+        }
         PackIdentity? value = null;
         try { value = JsonSerializer.Deserialize<PackIdentity>(File.ReadAllText(path), Options); }
         catch (JsonException) { value = null; }
         if (value is not null && value.Source is not ("mcmod" or "curseforge" or "modrinth" or "local")) value = value with { Source = "local" };
         lock (Cache)
         {
-            Cache[path] = (write, value);
+            Cache[path] = (now, true, write, value);
             if (Cache.Count > 256) Cache.Clear();
         }
         return value;

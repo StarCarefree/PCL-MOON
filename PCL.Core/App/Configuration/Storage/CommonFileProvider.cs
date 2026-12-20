@@ -1,4 +1,6 @@
+using System;
 using System.IO;
+using System.Threading;
 using PCL.Core.Utils;
 
 namespace PCL.Core.App.Configuration.Storage;
@@ -14,18 +16,40 @@ public abstract class CommonFileProvider(string path) : IKeyValueFileProvider
 
     protected abstract void WriteToStream(Stream stream);
 
+    private static readonly int[] _SyncRetryDelaysMs = [30, 60, 120, 200];
+
     public void Sync()
     {
         if (!File.Exists(FilePath)) Directory.CreateDirectory(Basics.GetParentPath(FilePath)!);
         var tmpFile = $"{FilePath}.tmp{RandomUtils.NextInt(1, 99999):00000}";
         var bakFile = $"{FilePath}.bak";
-        using (var stream = new FileStream(tmpFile, FileMode.Create, FileAccess.Write, FileShare.Read))
+        try
         {
-            WriteToStream(stream);
-            stream.Flush(true);
-        }
+            using (var stream = new FileStream(tmpFile, FileMode.Create, FileAccess.Write, FileShare.Read))
+            {
+                WriteToStream(stream);
+                stream.Flush(true);
+            }
 
-        if (File.Exists(FilePath)) File.Replace(tmpFile, FilePath, bakFile);
-        else File.Move(tmpFile, FilePath);
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(FilePath)) File.Replace(tmpFile, FilePath, bakFile);
+                    else File.Move(tmpFile, FilePath);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < _SyncRetryDelaysMs.Length)
+                {
+                    Thread.Sleep(_SyncRetryDelaysMs[attempt]);
+                }
+            }
+        }
+        catch
+        {
+            try { if (File.Exists(tmpFile)) File.Delete(tmpFile); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 }

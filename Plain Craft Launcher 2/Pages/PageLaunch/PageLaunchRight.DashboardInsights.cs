@@ -20,6 +20,24 @@ public partial class PageLaunchRight
         public string? InstancePath;
     }
 
+    private static readonly SolidColorBrush DarkLevel3 = FreezeBrush(Color.FromRgb(120, 82, 31));
+    private static readonly SolidColorBrush DarkLevel2 = FreezeBrush(Color.FromRgb(83, 64, 35));
+    private static readonly SolidColorBrush DarkLevel1 = FreezeBrush(Color.FromRgb(53, 49, 36));
+    private static readonly SolidColorBrush DarkLevel0 = FreezeBrush(Color.FromRgb(32, 34, 38));
+    private static readonly SolidColorBrush LightLevel3 = FreezeBrush(Color.FromRgb(232, 184, 106));
+    private static readonly SolidColorBrush LightLevel2 = FreezeBrush(Color.FromRgb(242, 211, 156));
+    private static readonly SolidColorBrush LightLevel1 = FreezeBrush(Color.FromRgb(251, 240, 217));
+    private static readonly SolidColorBrush LightLevel0 = FreezeBrush(Color.FromRgb(235, 238, 244));
+    private static readonly SolidColorBrush DarkTodayBorder = FreezeBrush(Color.FromRgb(140, 112, 64));
+    private static readonly SolidColorBrush LightTodayBorder = FreezeBrush(Color.FromRgb(201, 139, 46));
+
+    private static SolidColorBrush FreezeBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
     private readonly Dictionary<string, DashboardInsightState> _dashboardInsights = new();
     private Func<IReadOnlyList<GamePlayDay>> _dashboardHistoryProvider = InstanceActivity.HistorySnapshot;
     private GameCalendarNotes? _dashboardCalendarNotes;
@@ -133,10 +151,10 @@ public partial class PageLaunchRight
                 button.Margin = new Thickness(2);
                 button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 var dark = PCL.Core.UI.Theme.UnifiedDesktopPalette.CurrentIsDarkMode;
-                button.Background = new SolidColorBrush(dark
-                    ? (day.Seconds >= 7200 ? Color.FromRgb(120, 82, 31) : day.Seconds >= 1800 ? Color.FromRgb(83, 64, 35) : day.Seconds > 0 || day.Sessions > 0 ? Color.FromRgb(53, 49, 36) : Color.FromRgb(32, 34, 38))
-                    : (day.Seconds >= 7200 ? Color.FromRgb(232, 184, 106) : day.Seconds >= 1800 ? Color.FromRgb(242, 211, 156) : day.Seconds > 0 || day.Sessions > 0 ? Color.FromRgb(251, 240, 217) : Color.FromRgb(235, 238, 244)));
-                button.BorderBrush = date == state.Selected ? DashboardBrush("Hybrid.Accent") : isToday ? new SolidColorBrush(dark ? Color.FromRgb(140, 112, 64) : Color.FromRgb(201, 139, 46)) : Brushes.Transparent;
+                button.Background = dark
+                    ? (day.Seconds >= 7200 ? DarkLevel3 : day.Seconds >= 1800 ? DarkLevel2 : day.Seconds > 0 || day.Sessions > 0 ? DarkLevel1 : DarkLevel0)
+                    : (day.Seconds >= 7200 ? LightLevel3 : day.Seconds >= 1800 ? LightLevel2 : day.Seconds > 0 || day.Sessions > 0 ? LightLevel1 : LightLevel0);
+                button.BorderBrush = date == state.Selected ? DashboardBrush("Hybrid.Accent") : isToday ? (dark ? DarkTodayBorder : LightTodayBorder) : Brushes.Transparent;
                 button.ToolTip = $"{date:yyyy-MM-dd} · {DashboardDuration(day.Seconds)} · {day.Sessions} 次会话" + (note.Length > 0 ? "\n" + note : "");
                 var position = offset + date.Day - 1;
                 Grid.SetRow(button, position / 7 + 1);

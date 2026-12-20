@@ -192,6 +192,28 @@ public sealed class InstancePlayerDataTest
         Assert.AreNotEqual("ATM9", InstanceNames.Next("ATM9", "", "", _ => false));
     }
 
+    [TestMethod]
+    public void TryRead_UsesNegativeCacheAndInvalidatesOnSave()
+    {
+        var folder = Path.Combine(_root, "versions", "CacheTest");
+        Directory.CreateDirectory(folder);
+        PackIdentityStore.ClearCache();
+
+        Assert.IsNull(PackIdentityStore.TryRead(folder));
+
+        // 外部直接写入文件时在 TTL 内命中负缓存，Save 后立即失效并读到新值。
+        var identityPath = PackIdentityStore.IdentityPath(folder);
+        Directory.CreateDirectory(Path.GetDirectoryName(identityPath)!);
+        File.WriteAllText(identityPath, """{"source":"local","name":"External"}""");
+        Assert.IsNull(PackIdentityStore.TryRead(folder));
+
+        PackIdentityStore.Save(folder, new PackIdentity { Source = "modrinth", Name = "Saved" });
+        var loaded = PackIdentityStore.TryRead(folder);
+        Assert.IsNotNull(loaded);
+        Assert.AreEqual("modrinth", loaded.Source);
+        Assert.AreEqual("Saved", loaded.Name);
+    }
+
     private static void Write(string root, string relative, string text)
     {
         var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));

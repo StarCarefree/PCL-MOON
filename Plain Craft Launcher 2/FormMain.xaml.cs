@@ -278,8 +278,24 @@ public partial class FormMain
         hwndSource.AddHook(WndProc);
 
         PlayWindowStartupAnimation();
+        ModBase.Log($"[Render] SoftwareRender={WpfRenderGuard.IsSoftwareRenderActive}, Blur={Config.Preference.Blur.IsEnabled}, Exe={Basics.ExecutablePath}");
         if (WpfRenderGuard.IsSoftwareRenderForcedByArgs && !Config.System.DisableHardwareAcceleration)
             HintService.Hint(Lang.Text("Main.Render.SoftwareFallbackHint"));
+        if (_pendingShowCeAnnounce || _pendingShowUpdateLog || _pendingShowHomepageReset)
+        {
+            var showCe = _pendingShowCeAnnounce;
+            var showLog = _pendingShowUpdateLog;
+            var showReset = _pendingShowHomepageReset;
+            _pendingShowCeAnnounce = false;
+            _pendingShowUpdateLog = false;
+            _pendingShowHomepageReset = false;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+            {
+                if (showCe) UpdateManager.ShowCEAnnounce();
+                if (showLog) ShowUpdateLog();
+                if (showReset) ModMain.MyMsgBox(Lang.Text("Main.HomepageReset.Content"), Lang.Text("Main.HomepageReset.Title"));
+            });
+        }
         // Timer 启动
         ModAnimation.AniStart();
         ModMain.TimerMainStart();
@@ -446,6 +462,10 @@ public partial class FormMain
         States.System.StartupCount += 1;
     }
 
+    private bool _pendingShowCeAnnounce;
+    private bool _pendingShowUpdateLog;
+    private bool _pendingShowHomepageReset;
+
     // 升级与降级事件
     private void UpgradeSub(int lastVersionCode)
     {
@@ -472,20 +492,19 @@ public partial class FormMain
         if ((int)Config.Launch.GameWindowMode == 5)
             Config.Launch.GameWindowMode = GameWindowSizeMode.Default;
 
-        // 更新后展示社区版提示
-        UpdateManager.ShowCEAnnounce();
-        // 输出更新日志
-        if (lastVersionCode <= 0)
+        // 仅在真正升级到新的历史最高版本时提示，避免同目录高低版本交替打开反复弹窗。
+        var isNewHighest = lowerVersionCode < ModBase.versionCode;
+        if (isNewHighest)
+            _pendingShowCeAnnounce = true;
+        if (lastVersionCode <= 0 || !isNewHighest)
             return;
-        if (lowerVersionCode >= ModBase.versionCode)
-            return;
-        ShowUpdateLog();
-        
+        _pendingShowUpdateLog = true;
+
         // 重置自定义主页配置
         if (lastVersionCode < 521 && Config.Preference.Homepage.SelectedPreset >= 3)
         {
             Config.Preference.Homepage.SelectedPreset = 0;
-            ModMain.MyMsgBox(Lang.Text("Main.HomepageReset.Content"), Lang.Text("Main.HomepageReset.Title"));
+            _pendingShowHomepageReset = true;
         }
     }
 

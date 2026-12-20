@@ -13,6 +13,10 @@ public class SchemaManager(string connectionString)
     {
         await using var conn = new SqliteConnection(connectionString);
         await conn.OpenAsync().ConfigureAwait(false);
+        await _ExecutePragmaAsync(conn, "busy_timeout", "3000").ConfigureAwait(false);
+
+        if (await _IsSchemaCurrentReadOnlyAsync(conn).ConfigureAwait(false))
+            return;
 
         await _ExecutePragmaAsync(conn, "journal_mode", "WAL").ConfigureAwait(false);
         await _ExecutePragmaAsync(conn, "synchronous", "NORMAL").ConfigureAwait(false);
@@ -47,6 +51,28 @@ public class SchemaManager(string connectionString)
         }
 
         await _EnsureAllTablesExistAsync(conn).ConfigureAwait(false);
+    }
+
+    private static async Task<bool> _IsSchemaCurrentReadOnlyAsync(SqliteConnection conn)
+    {
+        try
+        {
+            await using var verCmd = conn.CreateCommand();
+            verCmd.CommandText = "SELECT value FROM cache_meta WHERE key = 'schema_version'";
+            var result = await verCmd.ExecuteScalarAsync().ConfigureAwait(false);
+            if (result is null || !int.TryParse(result.ToString(), out var currentVersion) || currentVersion < CurrentSchemaVersion)
+                return false;
+
+            // 先做只读检查，已就绪时避免每次启动都争用 WAL 与 DDL 写锁。
+            await using var tblCmd = conn.CreateCommand();
+            tblCmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('cache_meta', 'cache_entries', 'instance_cache', 'component_cache', 'cache_stats')";
+            var count = Convert.ToInt32(await tblCmd.ExecuteScalarAsync().ConfigureAwait(false));
+            return count == 5;
+        }
+        catch (SqliteException)
+        {
+            return false;
+        }
     }
 
     private static async Task<int> _ExecutePragmaAsync(SqliteConnection conn, string pragma, string value)

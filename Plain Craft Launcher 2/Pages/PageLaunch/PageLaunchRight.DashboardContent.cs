@@ -15,6 +15,8 @@ public partial class PageLaunchRight
     private bool _dashboardRecentLoading;
     private DateTime _dashboardRecentChecked;
     private string _dashboardRecentFolder = "";
+    private string _dashboardWidgetSignature = "";
+    private DateTime _dashboardFoldersChecked;
 
     private McInstance[] DashboardInstances()
     {
@@ -39,21 +41,55 @@ public partial class PageLaunchRight
         _dashboardSelected = selected;
         if (_dashboard is null || !IsVisible) return;
         var path = selected?.PathInstance ?? "";
-        if (path == _dashboardVersion && DateTime.UtcNow - _dashboardRefreshed < TimeSpan.FromSeconds(5)) return;
+        var now = DateTime.UtcNow;
+        if (path == _dashboardVersion && now - _dashboardRefreshed < TimeSpan.FromSeconds(5)) return;
+        var versionChanged = !string.Equals(path, _dashboardVersion, StringComparison.OrdinalIgnoreCase);
         _dashboardVersion = path;
-        _dashboardRefreshed = DateTime.UtcNow;
+        _dashboardRefreshed = now;
         RefreshDashboardRecent();
         if (_dashboardEditing) return;
         RefreshDashboardFiles();
+        var signature = BuildDashboardWidgetSignature(selected, path);
+        var signatureChanged = versionChanged || !string.Equals(signature, _dashboardWidgetSignature, StringComparison.Ordinal);
+        var foldersDue = versionChanged || now - _dashboardFoldersChecked >= TimeSpan.FromSeconds(30);
+        if (!signatureChanged && !foldersDue)
+            return;
+        _dashboardWidgetSignature = signature;
         foreach (var widget in _dashboard.Widgets)
         {
-            if (widget.Kind is "hero" or "note" || !_dashboardContents.TryGetValue(widget.Id, out var content)) continue;
+            if (widget.Kind is "hero" or "note" or "recent" or "worlds" or "servers" || !_dashboardContents.TryGetValue(widget.Id, out var content)) continue;
+            if (widget.Kind == "folders")
+            {
+                if (!foldersDue) continue;
+                _dashboardFoldersChecked = now;
+            }
+            else if (!signatureChanged) continue;
             if (content.Content is FrameworkElement { Tag: Action refresh } interactive)
             {
                 if (!interactive.IsKeyboardFocusWithin && !interactive.IsMouseOver) refresh();
             }
             else content.Content = CreateDashboardContent(widget);
         }
+    }
+
+    private string BuildDashboardWidgetSignature(McInstance? selected, string path)
+    {
+        var dark = PCL.Core.UI.Theme.UnifiedDesktopPalette.CurrentIsDarkMode;
+        var history = _dashboardHistoryProvider();
+        var totalSeconds = 0L;
+        var totalSessions = 0;
+        foreach (var day in history)
+        {
+            totalSeconds += day.Seconds;
+            totalSessions += day.Sessions;
+        }
+        var instances = DashboardInstances();
+        var starredCount = 0;
+        foreach (var instance in instances)
+            if (States.Instance.Starred[instance.PathInstance]) starredCount++;
+        var account = ProfileService.Current?.UserName ?? "";
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        return $"{path}|{selected?.Name ?? ""}|{dark}|{account}|{today}|{DateTime.Now.Hour}|{InstanceActivity.DistinctCount()}|{history.Count}|{totalSeconds}|{totalSessions}|{instances.Length}|{starredCount}";
     }
 
     private async void RefreshDashboardRecent()

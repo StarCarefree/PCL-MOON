@@ -17,8 +17,8 @@ internal sealed class LauncherLibrary : IDisposable
 {
     private sealed record Settings(string CatalogUrl = "", string QuarkServiceUrl = "", string[]? CatalogUrls = null);
     private sealed record Installed(string Id, string Version);
-    private readonly string _settingsPath = Path.Combine(AppContext.BaseDirectory, "PCL", "launcher-library.json");
-    private readonly QuarkOpenSessionStore _quarkSessions = new(AppContext.BaseDirectory);
+    private readonly string _settingsPath = Path.Combine(Basics.ExecutableDirectory, "PCL", "launcher-library.json");
+    private readonly QuarkOpenSessionStore _quarkSessions = new(Basics.ExecutableDirectory);
     private readonly HttpClient _http = new(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromMinutes(30) };
     private readonly PackTransfer _transfer;
     private readonly HttpClient _catalogHttp = new(new HttpClientHandler
@@ -88,6 +88,8 @@ internal sealed class LauncherLibrary : IDisposable
     private DateTime _nextRefresh = DateTime.UtcNow.AddSeconds(4);
     private string _avatar = "";
     private string _customAdFingerprint = "";
+    private string? _customAdLastInstanceDir;
+    private DateTime _customAdNextScanUtc;
     private JsonObject? _customAdNode;
     private bool _disposed;
     public bool IsBusy => _work is not null;
@@ -98,7 +100,24 @@ internal sealed class LauncherLibrary : IDisposable
         _catalogClient = new PackCatalogClient(_catalogHttp);
         try
         {
-            if (File.Exists(_settingsPath)) _settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(_settingsPath)) ?? new();
+            var settingsToRead = _settingsPath;
+            if (!File.Exists(settingsToRead)
+                && !string.Equals(AppContext.BaseDirectory.TrimEnd('\\', '/'), Basics.ExecutableDirectory.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+            {
+                var legacySettingsPath = Path.Combine(AppContext.BaseDirectory, "PCL", "launcher-library.json");
+                if (File.Exists(legacySettingsPath))
+                {
+                    settingsToRead = legacySettingsPath;
+                    try
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
+                        File.Copy(legacySettingsPath, _settingsPath, false);
+                        settingsToRead = _settingsPath;
+                    }
+                    catch (Exception) { }
+                }
+            }
+            if (File.Exists(settingsToRead)) _settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(settingsToRead)) ?? new();
             var urls = PackCatalogSources.Normalize(_settings.CatalogUrls, _settings.CatalogUrl);
             _settings = new Settings(urls.FirstOrDefault() ?? "", _settings.QuarkServiceUrl ?? "", urls);
         }
@@ -114,10 +133,17 @@ internal sealed class LauncherLibrary : IDisposable
         if (Config.System.DisableAds)
         {
             _customAdFingerprint = "";
+            _customAdLastInstanceDir = null;
+            _customAdNextScanUtc = default;
             _customAdNode = null;
             return null;
         }
         var instanceDir = ModInstanceList.McMcInstanceSelected?.PathInstance;
+        var now = DateTime.UtcNow;
+        if (string.Equals(instanceDir, _customAdLastInstanceDir, StringComparison.OrdinalIgnoreCase) && now < _customAdNextScanUtc)
+            return _customAdNode?.DeepClone() as JsonObject;
+        _customAdLastInstanceDir = instanceDir;
+        _customAdNextScanUtc = now.AddSeconds(4);
         var launcherDir = ModBase.exePath;
         var fingerprint = CustomAdCatalog.ComputeFingerprint(instanceDir, launcherDir);
         if (!string.Equals(fingerprint, _customAdFingerprint, StringComparison.Ordinal))

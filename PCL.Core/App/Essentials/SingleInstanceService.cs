@@ -5,6 +5,7 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using PCL.Core.App.IoC;
 using PCL.Core.IO;
 using PCL.Core.Utils;
@@ -18,33 +19,109 @@ public sealed partial class SingleInstanceService
     private static FileStream? _lockStream;
     private static readonly string _LockFilePath = Path.Combine(Paths.SharedLocalData, "instance.lock");
 
-    private static void _TryRpc(string processId, string content)
+    internal readonly record struct LockInfo(string Pid, string? Directory, string? ExecutablePath);
+
+    internal static LockInfo? ParseLockInfo(string content)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return null;
+        var lines = content.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var pid = lines[0].Trim();
+        if (pid.Length == 0) return null;
+        var dir = lines.Length > 1 ? lines[1].Trim() : null;
+        if (string.IsNullOrEmpty(dir)) dir = null;
+        var exePath = lines.Length > 2 ? lines[2].Trim() : null;
+        if (string.IsNullOrEmpty(exePath)) exePath = null;
+        return new LockInfo(pid, dir, exePath);
+    }
+
+    internal static bool ShouldSwitchInstance(LockInfo info, string currentDirectory, string currentExecutablePath)
+    {
+        if (string.IsNullOrEmpty(info.Directory)) return false;
+        if (!string.Equals(info.Directory, currentDirectory, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return !string.IsNullOrEmpty(info.ExecutablePath)
+            && !string.Equals(info.ExecutablePath, currentExecutablePath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsRpcSuccessResponse(string? responseHeader)
+    {
+        if (string.IsNullOrWhiteSpace(responseHeader)) return false;
+        var trimmed = responseHeader.TrimStart();
+        return string.Equals(trimmed, "SUCCESS", StringComparison.OrdinalIgnoreCase)
+            || (trimmed.StartsWith("SUCCESS", StringComparison.OrdinalIgnoreCase) && trimmed.Length > 7 && char.IsWhiteSpace(trimmed[7]));
+    }
+
+    private static bool _TryRpc(string processId, string content, int timeoutMs = 1500)
     {
         var pipeName = $"{RpcService.PipePrefix}@{processId}";
-        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut);
-        pipe.Connect(1000);
-        using var sw = new StreamWriter(pipe, PipeComm.PipeEncoding);
-        sw.WriteLine(content);
-        sw.Write(PipeComm.PipeEndingChar);
-        sw.Flush();
+        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        pipe.Connect(timeoutMs);
+        using (var sw = new StreamWriter(pipe, PipeComm.PipeEncoding, 1024, leaveOpen: true))
+        {
+            sw.WriteLine(content);
+            sw.Write(PipeComm.PipeEndingChar);
+            sw.Flush();
+        }
+        // 读取到终止符后退出 using 让 pipe 立即释放，服务端 reader.Read() 才能收到 EOF 断开。
+        using var sr = new StreamReader(pipe, PipeComm.PipeEncoding, false, 1024, leaveOpen: true);
+        using var cts = new CancellationTokenSource(timeoutMs);
+        var readTask = _ReadRpcHeaderAsync(sr, cts.Token);
+        var header = readTask.GetAwaiter().GetResult();
+        return IsRpcSuccessResponse(header);
+    }
+
+    private static async Task<string?> _ReadRpcHeaderAsync(StreamReader reader, CancellationToken ct)
+    {
+        var sb = new StringBuilder(64);
+        var buffer = new char[64];
+        while (true)
+        {
+            var read = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
+            if (read <= 0) break;
+            var hitEnd = false;
+            for (var i = 0; i < read; i++)
+            {
+                var ch = buffer[i];
+                if (ch == PipeComm.PipeEndingChar)
+                {
+                    hitEnd = true;
+                    break;
+                }
+                sb.Append(ch);
+            }
+            if (hitEnd) break;
+        }
+        var text = sb.ToString();
+        if (text.Length == 0) return null;
+        var newline = text.IndexOfAny(['\r', '\n']);
+        return newline >= 0 ? text[..newline] : text;
     }
 
     [LifecycleStart]
     private static void _Start()
     {
-        if (_TryLock()) return;
+        if (_TryLockWithRetry(6, 50)) return;
         try
         {
-            string[] info;
+            string raw;
             using (var stream = File.Open(_LockFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             using (var reader = new StreamReader(stream))
-                info = reader.ReadToEnd().Split('\n', 2);
-            var pid = info[0].Trim();
-            var dir = info.Length > 1 ? info[1].Trim() : null;
-            // 从其他目录打开时关闭已有实例，改在当前目录启动
-            if (!string.IsNullOrEmpty(dir) && !string.Equals(dir, Basics.ExecutableDirectory, StringComparison.OrdinalIgnoreCase)
-                && _CloseOther(pid) && _TryLock())
+                raw = reader.ReadToEnd();
+            var info = ParseLockInfo(raw);
+            if (info is null)
+            {
+                if (_TryLockWithRetry(6, 50)) return;
+                Context.Error("单例锁内容无效，无法确认已有实例");
+                Context.RequestExit(1);
                 return;
+            }
+            var pid = info.Value.Pid;
+            var shouldSwitch = ShouldSwitchInstance(info.Value, Basics.ExecutableDirectory, Basics.ExecutablePath);
+            // 从其他目录或同目录不同版本 exe 打开时尝试关闭已有实例并切换
+            if (shouldSwitch && _CloseOther(pid) && _TryLockWithRetry(10, 50))
+                return;
+            if (shouldSwitch)
+                Context.Warn($"无法切换或关闭已有实例 {pid}（可能为不支持 exit RPC 的旧版本），改为拉起现有窗口");
             Context.Info($"发现重复实例 {pid}，尝试传递参数并拉起主窗口");
             try
             {
@@ -57,6 +134,16 @@ public sealed partial class SingleInstanceService
         Context.RequestExit(1);
     }
 
+    private static bool _TryLockWithRetry(int attempts, int delayMs)
+    {
+        for (var i = 0; i < attempts; i++)
+        {
+            if (_TryLock()) return true;
+            if (i + 1 < attempts) Thread.Sleep(delayMs);
+        }
+        return false;
+    }
+
     private static bool _TryLock()
     {
         try
@@ -64,7 +151,7 @@ public sealed partial class SingleInstanceService
             var stream = File.Open(_LockFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
             Context.Debug("未发现重复实例，正在向单例锁写入信息");
             using var sw = new StreamWriter(stream, Encoding.UTF8, 256, true);
-            sw.Write($"{Basics.CurrentProcessId}\n{Basics.ExecutableDirectory}");
+            sw.Write($"{Basics.CurrentProcessId}\n{Basics.ExecutableDirectory}\n{Basics.ExecutablePath}");
             sw.Flush();
             _lockStream = stream;
             return true;
@@ -74,18 +161,32 @@ public sealed partial class SingleInstanceService
 
     private static bool _CloseOther(string pid)
     {
+        if (!int.TryParse(pid, out var pidNum)) return false;
         try
         {
-            using var process = Process.GetProcessById(int.Parse(pid));
-            Context.Info($"发现其他目录的实例 {pid}，正在关闭");
-            _TryRpc(pid, "REQ exit");
-            if (!process.WaitForExit(15000)) return false;
-            Thread.Sleep(200);
+            using var process = Process.GetProcessById(pidNum);
+            if (process.HasExited) return true;
+            Context.Info($"发现其他版本或目录的实例 {pid}，正在关闭");
+            if (!_TryRpc(pid, "REQ exit", 1500))
+            {
+                Context.Warn($"实例 {pid} 未接受 exit RPC（可能为旧版本或繁忙），放弃等待退出");
+                return false;
+            }
+            if (!process.WaitForExit(5000))
+            {
+                Context.Warn($"等待实例 {pid} 退出超时");
+                return false;
+            }
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            // 目标进程在读取锁文件后已退出，可直接重试拿锁。
             return true;
         }
         catch (Exception ex)
         {
-            Context.Warn("关闭其他目录的实例失败", ex);
+            Context.Warn("关闭其他实例失败", ex);
             return false;
         }
     }
@@ -96,6 +197,8 @@ public sealed partial class SingleInstanceService
         if (_lockStream is null) return;
         Context.Debug("正在删除单例锁");
         _lockStream.Dispose();
-        File.Delete(_LockFilePath);
+        _lockStream = null;
+        try { File.Delete(_LockFilePath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

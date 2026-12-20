@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using PCL.Core.UI.Effects;
 
 // 该部分源码来自或修改于 https://github.com/OrgEleCho/EleCho.WpfSuite
@@ -24,6 +25,7 @@ public class BlurBorder : Border
 
     private readonly Stack<UIElement> _panelStack = new();
     private UIElement? _layoutUpdatedSource;
+    private bool _renderScheduled;
 
     /// <summary>
     /// A geometry to clip the content of this border correctly
@@ -107,6 +109,7 @@ public class BlurBorder : Border
         {
             _layoutUpdatedSource.LayoutUpdated -= ParentLayoutUpdated;
             _layoutUpdatedSource = null;
+            _renderScheduled = false;
         }
 
         if ((Parent as UIElement ?? VisualTreeHelper.GetParent(this) as UIElement) is { } newParent)
@@ -118,13 +121,16 @@ public class BlurBorder : Border
 
     private void ParentLayoutUpdated(object? sender, EventArgs e)
     {
-        if (BlurRadius <= 0 || Opacity <= 0 || !IsVisible) return;
+        if (BlurRadius <= 0 || Opacity <= 0 || !IsVisible || _renderScheduled) return;
 
-        // cannot use 'InvalidateVisual' here, because it will cause infinite loop
-
-        BackgroundPresenter.ForceRender(this);
-
-        // Debug.WriteLine("Parent layout updated, forcing render of BackgroundPresenter.");
+        // 按渲染帧合并同一布局周期内的多次 ForceRender，避免级联重绘拖垮 UI 线程。
+        _renderScheduled = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+        {
+            _renderScheduled = false;
+            if (BlurRadius <= 0 || Opacity <= 0 || !IsVisible || !IsLoaded) return;
+            BackgroundPresenter.ForceRender(this);
+        });
     }
 
     private static Geometry? CalculateContentClip(Border border)

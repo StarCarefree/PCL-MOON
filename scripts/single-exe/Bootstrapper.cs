@@ -274,36 +274,117 @@ internal static class Program
             try { File.Delete(dest); } catch { }
         }
 
-        public void ExtractIfNeeded(IProgressSink sink)
+        private bool IsExtractedReady()
         {
             var stampPath = Path.Combine(_extractDir, ".ready");
             var preferredReady = Path.Combine(_extractDir, "Plain Craft Launcher 2.exe");
-            if (File.Exists(stampPath) && File.Exists(preferredReady))
+            if (!File.Exists(stampPath) || !File.Exists(preferredReady))
+                return false;
+            try
             {
                 var have = File.ReadAllText(stampPath).Trim();
-                if (string.Equals(have, _payloadHash, StringComparison.OrdinalIgnoreCase))
-                    return;
+                return string.Equals(have, _payloadHash, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public void ExtractIfNeeded(IProgressSink sink)
+        {
+            if (IsExtractedReady())
+            {
+                CleanupOldExtractDirs();
+                return;
             }
             if (sink != null) sink.Status("正在准备启动文件…");
             Action extract = delegate
             {
-                using (var stream = OpenApp())
+                Mutex mutex = null;
+                var acquired = false;
+                try
                 {
-                    VerifyHash(stream);
-                    stream.Position = 0;
-                    if (Directory.Exists(_extractDir))
+                    // 用按载荷哈希命名的互斥锁防止同目录多开或双击并发解压互相踩踏。
+                    mutex = new Mutex(false, "Local\\PCL-MOON-Extract-" + _payloadHash);
+                    try
                     {
-                        try { Directory.Delete(_extractDir, true); } catch { }
+                        acquired = mutex.WaitOne(TimeSpan.FromSeconds(60));
                     }
-                    Directory.CreateDirectory(_extractDir);
-                    ExtractZip(stream, _extractDir);
+                    catch (AbandonedMutexException)
+                    {
+                        acquired = true;
+                    }
+                    if (!acquired)
+                        throw new InvalidOperationException("等待另一个启动器完成准备超时，请稍后重试。");
+                    if (IsExtractedReady())
+                        return;
+                    using (var stream = OpenApp())
+                    {
+                        VerifyHash(stream);
+                        stream.Position = 0;
+                        if (Directory.Exists(_extractDir))
+                        {
+                            try { Directory.Delete(_extractDir, true); } catch { }
+                        }
+                        Directory.CreateDirectory(_extractDir);
+                        ExtractZip(stream, _extractDir);
+                    }
+                    if (!File.Exists(LauncherPath()))
+                        throw new InvalidOperationException("包内缺少启动器。");
+                    File.WriteAllText(Path.Combine(_extractDir, ".ready"), _payloadHash);
                 }
-                if (!File.Exists(LauncherPath()))
-                    throw new InvalidOperationException("包内缺少启动器。");
-                File.WriteAllText(Path.Combine(_extractDir, ".ready"), _payloadHash);
+                finally
+                {
+                    if (acquired && mutex != null)
+                    {
+                        try { mutex.ReleaseMutex(); } catch { }
+                    }
+                    if (mutex != null) mutex.Dispose();
+                }
             };
             if (sink != null) extract();
             else PrepareWindow.ShowWhile(extract);
+            CleanupOldExtractDirs();
+        }
+
+        private void CleanupOldExtractDirs()
+        {
+            try
+            {
+                var parent = Path.GetDirectoryName(_extractDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent))
+                    return;
+                var cutoff = DateTime.UtcNow.AddMinutes(-5);
+                foreach (var dir in Directory.GetDirectories(parent))
+                {
+                    var name = Path.GetFileName(dir);
+                    if (name.EndsWith(".deleting", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { Directory.Delete(dir, true); }
+                        catch { }
+                        continue;
+                    }
+                    if (string.Equals(name, _payloadHash, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    DateTime lastWrite;
+                    try { lastWrite = Directory.GetLastWriteTimeUtc(dir); }
+                    catch { continue; }
+                    if (lastWrite > cutoff)
+                        continue;
+                    // Windows 下目录内仍有打开或映射的文件时 Move 会原子失败，避免半删正在运行的旧版目录。
+                    var deletingDir = dir + ".deleting";
+                    try
+                    {
+                        Directory.Move(dir, deletingDir);
+                        Directory.Delete(deletingDir, true);
+                    }
+                    catch { }
+                }
+            }
+            catch
+            {
+            }
         }
 
         private static Stream OpenApp()
