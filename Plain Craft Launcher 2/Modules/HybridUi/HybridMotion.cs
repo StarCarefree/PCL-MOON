@@ -120,7 +120,8 @@ internal static class HybridMotion
             ModAnimation.AaOpacity(backdrop, 1, 160),
             ModAnimation.AaOpacity(card, 1, 180, 30),
             ModAnimation.AaScaleTransform(card, 0.08, 420, 30,
-                new ModAnimation.AniEaseOutBack(ModAnimation.AniEasePower.Weak))
+                new ModAnimation.AniEaseOutBack(ModAnimation.AniEasePower.Weak)),
+            ModAnimation.AaCode(() => card.RenderTransform = Transform.Identity, after: true)
         }, "Hybrid Pop");
     }
 

@@ -214,4 +214,17 @@ public sealed class McmodCatalogTest
         var item = McmodCatalog.ParsePage(html, resourceType: "datapack").Categories.Single();
         Assert.AreEqual("4", item.Id); Assert.AreEqual("农业与饮食", item.Name);
     }
+
+    [TestMethod]
+    public async Task ModpackCategoriesReturnStaticallyWithoutNetwork()
+    {
+        var called = false;
+        using var http = new HttpClient(new Handler(_ => { called = true; return new HttpResponseMessage(HttpStatusCode.InternalServerError); }));
+        var client = new McmodCatalog(http);
+        var cats = await client.GetCategoriesAsync("modpack");
+        Assert.IsFalse(called);
+        Assert.HasCount(15, cats);
+        Assert.AreEqual("科技", cats[0].Name);
+        Assert.AreEqual("国创", cats[^1].Name);
+    }
 }

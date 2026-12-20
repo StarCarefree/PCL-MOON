@@ -164,6 +164,38 @@ public sealed class UnifiedDesktopPaletteTest
     }
 
     [TestMethod]
+    public void HybridSnapshotSwapIsAtomicAndIdempotent()
+    {
+        var appResources = new ResourceDictionary();
+        var registered = new ResourceDictionary();
+        try
+        {
+            UnifiedDesktopPalette.RegisterHybridDictionary(registered);
+            Assert.HasCount(1, registered.MergedDictionaries);
+
+            UnifiedDesktopPalette.ApplyAll(appResources, isDark: false);
+            UnifiedDesktopPalette.ApplyAll(appResources, isDark: false);
+            Assert.HasCount(1, appResources.MergedDictionaries);
+            Assert.HasCount(1, registered.MergedDictionaries);
+
+            AssertBrushColor(appResources, "Browse.Canvas", "#F3F5F8");
+            AssertBrushColor(registered, "Browse.Gold", "#9A600D");
+            Assert.IsInstanceOfType<DrawingBrush>(appResources["Browse.HeroGridVBrush"]);
+
+            UnifiedDesktopPalette.ApplyAll(appResources, isDark: true);
+            Assert.HasCount(1, appResources.MergedDictionaries);
+            Assert.HasCount(1, registered.MergedDictionaries);
+            AssertBrushColor(appResources, "Browse.Canvas", "#141414");
+            AssertBrushColor(registered, "Browse.Gold", "#E0A24A");
+            Assert.IsInstanceOfType<DrawingBrush>(registered["Browse.HeroGridVBrush"]);
+        }
+        finally
+        {
+            UnifiedDesktopPalette.ApplyAll(new ResourceDictionary(), isDark: true);
+        }
+    }
+
+    [TestMethod]
     public void PaletteKeysDoNotCollideWithNonBrushXamlResources()
     {
         var dark = new ResourceDictionary();
@@ -172,8 +204,8 @@ public sealed class UnifiedDesktopPaletteTest
         {
             UnifiedDesktopPalette.ApplyAll(dark, isDark: true);
             UnifiedDesktopPalette.ApplyAll(light, isDark: false);
-            var darkKeys = dark.Keys.Cast<string>().OrderBy(k => k, StringComparer.Ordinal).ToArray();
-            var lightKeys = light.Keys.Cast<string>().OrderBy(k => k, StringComparer.Ordinal).ToArray();
+            var darkKeys = CollectAllKeys(dark);
+            var lightKeys = CollectAllKeys(light);
             CollectionAssert.AreEqual(darkKeys, lightKeys);
 
             var paletteKeys = darkKeys.ToHashSet(StringComparer.Ordinal);
@@ -206,6 +238,21 @@ public sealed class UnifiedDesktopPaletteTest
         {
             UnifiedDesktopPalette.ApplyAll(new ResourceDictionary(), isDark: true);
         }
+    }
+
+    private static string[] CollectAllKeys(ResourceDictionary dict)
+    {
+        var keys = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        void Visit(ResourceDictionary current)
+        {
+            foreach (var key in current.Keys)
+            {
+                if (key is string name) keys.Add(name);
+            }
+            foreach (var merged in current.MergedDictionaries) Visit(merged);
+        }
+        Visit(dict);
+        return keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
     }
 
     private static void AssertBrushColor(ResourceDictionary dict, string key, string expectedHex)

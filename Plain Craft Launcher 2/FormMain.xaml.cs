@@ -71,8 +71,8 @@ public partial class FormMain
     // 窗口加载
     private bool isWindowLoadFinished;
     private readonly DragHelper _helper = new();
-    private readonly WebUiController _webUi = new();
-    internal WebUiController WebUi => _webUi;
+    private readonly NativeBrowseController _webUi = new();
+    internal NativeBrowseController WebUi => _webUi;
     private CancellationTokenSource? _backgroundTrimCts;
     private long _lastBackgroundCompactTick;
     private MyPageLeft? _emptySubPageLeft;
@@ -887,8 +887,12 @@ public partial class FormMain
         }
         if (_webUi.IsPresented)
         {
-            if (e.Key == Key.Escape) _webUi.Hide();
-            return; // HTML text entry must never trigger the native game's Enter-to-launch shortcut.
+            if (e.Key == Key.Escape)
+            {
+                if (!_webUi.TryHandleEscape()) _webUi.Hide();
+                e.Handled = true;
+            }
+            return; // 浏览页输入框不触发启动器 Enter 快速启动游戏快捷键。
         }
 
         // 按 ESC 返回上一级
@@ -1542,6 +1546,7 @@ public partial class FormMain
             TryReleasePage(ref ModMain.frmInstanceSavesInfo);
             TryReleasePage(ref ModMain.frmInstanceSavesDatapack);
         }
+        _webUi.TrimMemory();
     }
 
     // 最小化或隐藏后台状态同步与温和内存整理

@@ -1,0 +1,1078 @@
+<UserControl x:Class="PCL.HybridBrowseView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PCL"
+             xmlns:md="clr-namespace:Markdig.Wpf;assembly=Markdig.Wpf"
+             Background="{DynamicResource Browse.Canvas}"
+             Foreground="{DynamicResource Browse.Ink}"
+             Focusable="True"
+             FocusVisualStyle="{x:Null}"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             TextOptions.TextFormattingMode="Display"
+             TextOptions.TextHintingMode="Fixed"
+             TextOptions.TextRenderingMode="ClearType"
+             RenderOptions.ClearTypeHint="Enabled"
+             PreviewKeyDown="Root_PreviewKeyDown">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../HybridTheme.xaml" />
+                <ResourceDictionary Source="BrowseTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- 主滚动内容 -->
+        <ScrollViewer x:Name="MainScroll"
+                      Background="{DynamicResource Browse.Canvas}"
+                      Focusable="False"
+                      FocusVisualStyle="{x:Null}"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Margin="0,0,2,0"
+                      Padding="0"
+                      PreviewMouseWheel="MainScroll_PreviewMouseWheel">
+            <StackPanel MaxWidth="1360" Margin="24,18,22,26" HorizontalAlignment="Stretch">
+
+                <!-- 1. 顶栏 Header -->
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="172" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 左标题与状态灯 -->
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock Text="PCL-MOON · DISCOVER" FontSize="10" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Browse.Gold}" Margin="0,0,0,2" />
+                        <TextBlock Text="资源目录" FontSize="22" FontWeight="Bold"
+                                   Foreground="{DynamicResource Browse.Ink}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,5,0,0" VerticalAlignment="Center">
+                            <Border x:Name="StatusDot" Width="8" Height="8" CornerRadius="2"
+                                    Background="{DynamicResource Browse.StatusDotLive}"
+                                    VerticalAlignment="Center" Margin="0,0,7,0" />
+                            <TextBlock x:Name="ConnectionText" Text="已连接本地启动器" FontSize="11.5"
+                                       Foreground="{DynamicResource Browse.Muted}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- 中推广横幅（含左金条、径向微光、新月图标、竖分割线、折扣徽章、胶囊指示点） -->
+                    <Grid x:Name="SponsorPanel" Grid.Column="1" HorizontalAlignment="Right"
+                          VerticalAlignment="Center" Margin="0,0,12,0" MaxWidth="520"
+                          MouseEnter="Sponsor_MouseEnter" MouseLeave="Sponsor_MouseLeave">
+                        <Border x:Name="SponsorCard" Style="{StaticResource Browse.SponsorCard}"
+                                MouseLeftButtonUp="Sponsor_Click">
+                            <Grid>
+                                <Grid local:RoundedClip.Radius="7" IsHitTestVisible="False">
+                                    <!-- 径向微光底纹 -->
+                                    <Border x:Name="SponsorGlowLayer" CornerRadius="0" IsHitTestVisible="False"
+                                            Background="{DynamicResource Browse.SponsorGlow}" />
+                                    <!-- 左侧 2px 金色装饰条 -->
+                                    <Border x:Name="SponsorAccentBar" Width="2" CornerRadius="0"
+                                            HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0.75"
+                                            Background="{DynamicResource Browse.Gold}" />
+                                    <!-- 自定义图片广告容器 -->
+                                    <Image x:Name="SponsorImage" Stretch="UniformToFill" Visibility="Collapsed" />
+                                </Grid>
+                                <!-- 文字广告内容 -->
+                                <Grid x:Name="SponsorTextLayout" Margin="14,0,12,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <!-- 34x34 新月+四芒星 SVG 徽标 -->
+                                    <Viewbox x:Name="SponsorLogoBox" Width="34" Height="34"
+                                             VerticalAlignment="Center" Margin="0,0,11,0">
+                                        <Canvas Width="40" Height="40">
+                                            <Path Data="{StaticResource Browse.Icon.Moon}"
+                                                  Fill="{DynamicResource Browse.Gold}" />
+                                            <Path Data="{StaticResource Browse.Icon.Spark}"
+                                                  Fill="{DynamicResource Browse.Gold}" />
+                                        </Canvas>
+                                    </Viewbox>
+                                    <!-- 品牌区 + 右竖分割线 -->
+                                    <Border x:Name="SponsorBrandBox" Grid.Column="1" VerticalAlignment="Center"
+                                            BorderBrush="{DynamicResource Browse.LineStrong}"
+                                            BorderThickness="0,0,1,0" Padding="0,2,11,2" Margin="0,0,11,0">
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock x:Name="SponsorBrandText" Text="星遥游戏" FontSize="16"
+                                                       FontWeight="Bold" Foreground="{DynamicResource Browse.Ink}" />
+                                            <TextBlock x:Name="SponsorBrandSubText" Text="StarCarefree Game" FontSize="9.5"
+                                                       Foreground="{DynamicResource Browse.Faint}" Margin="0,1,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <!-- 中间三层文案 -->
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <TextBlock x:Name="SponsorEyebrowText" Text="自营 · MINECRAFT 联机" FontSize="9.5"
+                                                   FontWeight="SemiBold" Foreground="{DynamicResource Browse.Gold}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="SponsorTitleText" Text="我的世界联机服务器推荐" FontSize="12.5"
+                                                   FontWeight="SemiBold" Foreground="{DynamicResource Browse.Ink}"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,1,0,1" />
+                                        <TextBlock x:Name="SponsorPointsText" Text="超快售后 · 专业技术支持 · 无需基础 · 顷刻开服"
+                                                   FontSize="10.5" Foreground="{DynamicResource Browse.Muted}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <!-- 右侧双行折扣徽章 -->
+                                    <Border x:Name="SponsorOfferBadge" Grid.Column="3" VerticalAlignment="Center"
+                                            MinWidth="64" CornerRadius="6" Padding="10,5"
+                                            Background="{DynamicResource Browse.SponsorOfferBg}"
+                                            BorderBrush="{DynamicResource Browse.SponsorOfferBorder}"
+                                            BorderThickness="1">
+                                        <StackPanel HorizontalAlignment="Center">
+                                            <TextBlock x:Name="SponsorOfferMainText" Text="12%+" FontSize="16"
+                                                       FontWeight="Bold" HorizontalAlignment="Center"
+                                                       Foreground="{DynamicResource Browse.SponsorOfferMain}" />
+                                            <TextBlock x:Name="SponsorOfferSubText" Text="开服折扣" FontSize="10"
+                                                       HorizontalAlignment="Center"
+                                                       Foreground="{DynamicResource Browse.SponsorOfferSub}" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                                <!-- 指示点胶囊底板 -->
+                                <Border x:Name="SponsorDotsPlate" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                        Margin="0,0,6,4" Padding="5,3" CornerRadius="99"
+                                        Background="{DynamicResource Browse.SponsorDotsPlate}"
+                                        BorderBrush="{DynamicResource Browse.SponsorDotsBorder}"
+                                        BorderThickness="1" Visibility="Collapsed">
+                                    <StackPanel x:Name="SponsorDots" Orientation="Horizontal" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- 右侧两个 36x36 纯矢量图标按钮 -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnRefresh" Style="{StaticResource Browse.IconBtn}" Margin="0,0,8,0"
+                                ToolTip="刷新资源" Click="BtnRefresh_Click">
+                            <Viewbox Width="16" Height="16">
+                                <Canvas Width="16" Height="16">
+                                    <Path Data="{StaticResource Browse.Icon.RefreshArc}"
+                                          Stroke="{DynamicResource Browse.Ink}" StrokeThickness="1.4"
+                                          StrokeStartLineCap="Square" StrokeEndLineCap="Square" />
+                                    <Path Data="{StaticResource Browse.Icon.RefreshHead}"
+                                          Stroke="{DynamicResource Browse.Ink}" StrokeThickness="1.4"
+                                          StrokeStartLineCap="Square" StrokeEndLineCap="Square" />
+                                </Canvas>
+                            </Viewbox>
+                        </Button>
+                        <Button x:Name="BtnServices" Style="{StaticResource Browse.IconBtn}"
+                                ToolTip="服务配置" Click="BtnServices_Click">
+                            <Viewbox Width="16" Height="16">
+                                <Canvas Width="16" Height="16">
+                                    <Ellipse Canvas.Left="5.8" Canvas.Top="5.8" Width="4.4" Height="4.4"
+                                             Stroke="{DynamicResource Browse.Ink}" StrokeThickness="1.4" />
+                                    <Path Data="{StaticResource Browse.Icon.GearRays}"
+                                          Stroke="{DynamicResource Browse.Ink}" StrokeThickness="1.25"
+                                          StrokeStartLineCap="Square" StrokeEndLineCap="Square" />
+                                </Canvas>
+                            </Viewbox>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 全局 Notice 与 Error 通知横幅 -->
+                <Border x:Name="NoticeBanner" Visibility="Collapsed" Margin="0,0,0,10"
+                        CornerRadius="6" Padding="14,10"
+                        Background="{DynamicResource Browse.Raised}"
+                        BorderBrush="{DynamicResource Browse.Gold}" BorderThickness="3,0,0,0">
+                    <DockPanel>
+                        <Button x:Name="BtnNoticeConfig" DockPanel.Dock="Right" Content="配置目录地址"
+                                Style="{StaticResource Browse.Btn}" Height="28" Padding="10,0"
+                                Margin="12,0,0,0" Visibility="Collapsed" Click="BtnNoticeConfig_Click" />
+                        <TextBlock x:Name="NoticeBannerText" FontSize="12.5" TextWrapping="Wrap"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource Browse.NoticeText}" />
+                    </DockPanel>
+                </Border>
+                <Border x:Name="ErrorBanner" Visibility="Collapsed" Margin="0,0,0,10"
+                        CornerRadius="6" Padding="14,10"
+                        Background="{DynamicResource Browse.CancelBg}"
+                        BorderBrush="{DynamicResource Browse.Danger}" BorderThickness="3,0,0,0">
+                    <TextBlock x:Name="ErrorBannerText" FontSize="12.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Browse.Danger}" />
+                </Border>
+
+                <!-- 2. 资源探索控制条 -->
+                <Border Background="{DynamicResource Browse.Raised}"
+                        BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1"
+                        CornerRadius="10" Padding="20,18" Margin="0,0,0,16">
+                    <StackPanel>
+                        <!-- 标题 + 44px 弹性搜索框 -->
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="1.15*" MaxWidth="560" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="EXPLORE YOUR NEXT WORLD" FontSize="10" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Browse.Gold}" />
+                                <TextBlock Text="发现你的下一个世界" FontSize="19" FontWeight="Bold"
+                                           Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Grid Grid.Column="2" VerticalAlignment="Center" MinWidth="260">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid>
+                                    <TextBox x:Name="SearchBox" Style="{StaticResource Browse.Input}"
+                                             Height="44" FontSize="13.5" Padding="13,0,34,0"
+                                             TextChanged="SearchBox_TextChanged"
+                                             KeyDown="SearchBox_KeyDown" />
+                                    <TextBlock x:Name="SearchPlaceholder" Text="名称、作者、版本或关键词"
+                                               IsHitTestVisible="False" VerticalAlignment="Center"
+                                               Margin="16,0,36,0" FontSize="13.5"
+                                               Foreground="{DynamicResource Browse.Placeholder}" />
+                                    <Button x:Name="BtnClearSearch" Width="26" Height="26"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Margin="0,0,8,0" Visibility="Collapsed"
+                                            FocusVisualStyle="{x:Null}"
+                                            Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                            ToolTip="清空搜索 (Esc)" Click="BtnClearSearch_Click">
+                                        <Path Data="{StaticResource Browse.Icon.Close}" Width="10" Height="10"
+                                              Stretch="Uniform" Stroke="{DynamicResource Browse.Muted}"
+                                              StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    </Button>
+                                </Grid>
+                                <Button Grid.Column="1" Content="搜索" Style="{StaticResource Browse.PrimaryBtn}"
+                                        Height="44" MinWidth="78" Margin="8,0,0,0" FontSize="13.5"
+                                        Click="BtnSearch_Click" />
+                            </Grid>
+                        </Grid>
+
+                        <!-- 7 大资源类型 Tab（底部贯穿 1px 分割线） -->
+                        <Border BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,0,0,1"
+                                Padding="0,0,0,12" Margin="0,0,0,12">
+                            <WrapPanel x:Name="ResourceTypeTabs">
+                                <RadioButton x:Name="TabModpack" Content="整合包" Tag="modpack" IsChecked="True"
+                                             Style="{StaticResource Browse.TabBtn}" Checked="ResourceTab_Checked" />
+                                <RadioButton x:Name="TabDatapack" Content="数据包" Tag="datapack"
+                                             Style="{StaticResource Browse.TabBtn}" Checked="ResourceTab_Checked" />
+                                <RadioButton x:Name="TabWorld" Content="地图" Tag="world"
+                                             Style="{StaticResource Browse.TabBtn}" Checked="ResourceTab_Checked" />
+                                <RadioButton x:Name="TabShader" Content="光影包" Tag="shader"
+                                             Style="{StaticResource Browse.TabBtn}" Checked="ResourceTab_Checked" />
+                                <RadioButton x:Name="TabResourcepack" Content="材质包" Tag="resourcepack"
+                                             Style="{StaticResource Browse.TabBtn}" Checked="ResourceTab_Checked" />
+                                <RadioButton x:Name="TabPlugin" Content="服务器插件" Tag="plugin"
+                                             Style="{StaticResource Browse.TabBtn}" Checked="ResourceTab_Checked" />
+                                <RadioButton x:Name="TabServer" Content="服务器" Tag="server"
+                                             Style="{StaticResource Browse.TabBtn}" Checked="ResourceTab_Checked" />
+                            </WrapPanel>
+                        </Border>
+
+                        <!-- 资源来源多选 -->
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="资源来源" FontSize="12" VerticalAlignment="Center" Margin="0,0,14,0"
+                                       Foreground="{DynamicResource Browse.Muted}" />
+                            <WrapPanel x:Name="SourceChipsPanel" Grid.Column="1" VerticalAlignment="Center">
+                                <CheckBox x:Name="ChkSourceMcl" Content="MCL 整合包" IsChecked="False"
+                                          Style="{StaticResource Browse.SourceChip}"
+                                          ToolTip="MCL 整合包 · 远端 index.json"
+                                          Checked="SourceFilter_Changed" Unchecked="SourceFilter_Changed" />
+                                <CheckBox x:Name="ChkSourceCf" Content="CurseForge" IsChecked="True"
+                                          Style="{StaticResource Browse.SourceChip}"
+                                          Checked="SourceFilter_Changed" Unchecked="SourceFilter_Changed" />
+                                <CheckBox x:Name="ChkSourceMr" Content="Modrinth" IsChecked="False"
+                                          Style="{StaticResource Browse.SourceChip}"
+                                          Checked="SourceFilter_Changed" Unchecked="SourceFilter_Changed" />
+                                <CheckBox x:Name="ChkSourceMcmod" Content="MC百科" IsChecked="True"
+                                          Style="{StaticResource Browse.SourceChip}"
+                                          Checked="SourceFilter_Changed" Unchecked="SourceFilter_Changed" />
+                                <CheckBox x:Name="ChkSourceMclists" Content="MCLists" IsChecked="False"
+                                          Visibility="Collapsed"
+                                          Style="{StaticResource Browse.SourceChip}"
+                                          ToolTip="MCLists 是服务器目录来源"
+                                          Checked="SourceFilter_Changed" Unchecked="SourceFilter_Changed" />
+                            </WrapPanel>
+                        </Grid>
+
+                        <!-- 5 个弹性均分主题化下拉筛选器 -->
+                        <Grid x:Name="FilterRow" Margin="0,2,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="ColFilterMc" Width="*" />
+                                <ColumnDefinition x:Name="ColFilterLoader" Width="*" />
+                                <ColumnDefinition x:Name="ColFilterSort" Width="*" />
+                                <ColumnDefinition x:Name="ColFilterMcmodSort" Width="*" />
+                                <ColumnDefinition x:Name="ColFilterCategory" Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel x:Name="FilterMcWrap" Grid.Column="0" Margin="0,0,12,0">
+                                <TextBlock Text="MC 版本" FontSize="12" Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="ComboMcVersion" Style="{StaticResource Browse.Combo}"
+                                          SelectionChanged="FilterCombo_Changed" />
+                            </StackPanel>
+                            <StackPanel x:Name="FilterLoaderWrap" Grid.Column="1" Margin="0,0,12,0">
+                                <TextBlock Text="加载器" FontSize="12" Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="ComboLoader" Style="{StaticResource Browse.Combo}"
+                                          SelectionChanged="FilterCombo_Changed" />
+                            </StackPanel>
+                            <StackPanel x:Name="FilterSortWrap" Grid.Column="2" Margin="0,0,12,0">
+                                <TextBlock Text="排序" FontSize="12" Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="ComboSort" Style="{StaticResource Browse.Combo}"
+                                          SelectionChanged="FilterCombo_Changed" />
+                            </StackPanel>
+                            <StackPanel x:Name="FilterMcmodSortWrap" Grid.Column="3" Margin="0,0,12,0">
+                                <TextBlock Text="百科排序" FontSize="12" Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="ComboMcmodSort" Style="{StaticResource Browse.Combo}"
+                                          SelectionChanged="FilterCombo_Changed" />
+                            </StackPanel>
+                            <StackPanel x:Name="FilterCategoryWrap" Grid.Column="4" Margin="0,0,12,0">
+                                <TextBlock Text="分类" FontSize="12" Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="ComboCategory" Style="{StaticResource Browse.Combo}"
+                                          SelectionChanged="FilterCombo_Changed" />
+                            </StackPanel>
+                            <Button Grid.Column="5" Content="重置筛选" Style="{StaticResource Browse.Btn}"
+                                    Height="36" VerticalAlignment="Bottom" Click="BtnResetFilters_Click" />
+                        </Grid>
+
+                        <!-- 分类状态提示与独立重试按钮 -->
+                        <StackPanel x:Name="CategoryHelpRow" Orientation="Horizontal" Margin="0,10,0,0">
+                            <TextBlock x:Name="CategoryStatusText" FontSize="11.5" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Browse.Faint}" />
+                            <Button x:Name="BtnRetryCategories" Content="重试分类" Style="{StaticResource Browse.Btn}"
+                                    Height="26" Padding="10,0" Margin="10,0,0,0" FontSize="11.5"
+                                    Visibility="Collapsed" Click="BtnRetryCategories_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 3. 来源发现（全资源类型可用 · 六层纯矢量几何风景 Hero） -->
+                <Grid x:Name="StageSection" Margin="0,0,0,22"
+                      MouseEnter="Stage_MouseEnter" MouseLeave="Stage_MouseLeave">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,10">
+                        <StackPanel x:Name="HeroPagerPanel" DockPanel.Dock="Right" Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+                            <Button x:Name="BtnBannerPrev" Style="{StaticResource Browse.IconBtn}"
+                                    Width="28" Height="28" ToolTip="上一项" Click="BtnBannerPrev_Click">
+                                <Viewbox Width="14" Height="14">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource Browse.Icon.ChevronLeft}"
+                                              Stroke="{DynamicResource Browse.Ink}" StrokeThickness="1.5"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                            <TextBlock x:Name="BannerCounterText" Text="1 / 1" FontSize="12"
+                                       Foreground="{DynamicResource Browse.Muted}" VerticalAlignment="Center" Margin="10,0" />
+                            <Button x:Name="BtnBannerNext" Style="{StaticResource Browse.IconBtn}"
+                                    Width="28" Height="28" ToolTip="下一项" Click="BtnBannerNext_Click">
+                                <Viewbox Width="14" Height="14">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="{StaticResource Browse.Icon.ChevronRight}"
+                                              Stroke="{DynamicResource Browse.Ink}" StrokeThickness="1.5"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="来源发现" FontSize="15.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource Browse.Ink}" />
+                            <TextBlock x:Name="StageSubtitleText" Text="当前来源与筛选中的条目" FontSize="12"
+                                       Foreground="{DynamicResource Browse.Faint}" VerticalAlignment="Bottom" Margin="10,0,0,1" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="296" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 左 Hero 横幅 -->
+                        <Border x:Name="BannerCard" MinHeight="304" CornerRadius="10"
+                                Background="{DynamicResource Browse.HeroBase}"
+                                BorderBrush="{DynamicResource Browse.HeroBorder}" BorderThickness="1"
+                                ClipToBounds="True">
+                            <Grid>
+                                <Grid local:RoundedClip.Radius="9" IsHitTestVisible="False">
+                                    <local:PassiveBackdropHost IsHitTestVisible="False">
+                                        <!-- Z=0 六层纯矢量几何风景层（BitmapCache 一次光栅化，滚动 0 重绘） -->
+                                        <Grid x:Name="HeroDepthCanvas" IsHitTestVisible="False" CacheMode="BitmapCache">
+                                    <!-- 层 1 天幕渐变 -->
+                                    <Border Background="{DynamicResource Browse.HeroSky}" />
+                                    <!-- 层 2 双向 22px 网格 -->
+                                    <Rectangle Fill="{DynamicResource Browse.HeroGridVBrush}" />
+                                    <Rectangle Fill="{DynamicResource Browse.HeroGridHBrush}" />
+                                    <!-- 层 3 暖金太阳 -->
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="79*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="21*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="14*" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="86*" />
+                                        </Grid.RowDefinitions>
+                                        <Border Grid.Column="1" Grid.Row="1" Width="64" Height="64" CornerRadius="8"
+                                                Background="{DynamicResource Browse.HeroSun}" />
+                                    </Grid>
+                                    <!-- 层 4 远/中/近三层多边形山脊 + 透视小径 -->
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="42*" />
+                                            <RowDefinition Height="28*" />
+                                            <RowDefinition Height="30*" />
+                                        </Grid.RowDefinitions>
+                                        <Path Grid.Row="1" Margin="-16,0" Stretch="Fill"
+                                              Fill="{DynamicResource Browse.HeroRidgeFar}"
+                                              Data="M 0,78 L 12,62 24,70 38,40 52,58 68,28 82,48 100,34 100,100 0,100 Z" />
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="52*" />
+                                            <RowDefinition Height="30*" />
+                                            <RowDefinition Height="18*" />
+                                        </Grid.RowDefinitions>
+                                        <Path Grid.Row="1" Margin="-16,0" Stretch="Fill"
+                                              Fill="{DynamicResource Browse.HeroRidgeMid}"
+                                              Data="M 0,70 L 8,48 22,64 36,30 48,52 63,22 78,46 100,26 100,100 0,100 Z" />
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="68*" />
+                                            <RowDefinition Height="32*" />
+                                        </Grid.RowDefinitions>
+                                        <Path Grid.Row="1" Margin="-16,0,-16,-2" Stretch="Fill"
+                                              Fill="{DynamicResource Browse.HeroRidgeNear}"
+                                              Data="M 0,42 L 14,28 27,48 41,16 55,40 70,18 86,36 100,20 100,100 0,100 Z" />
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="66*" />
+                                            <RowDefinition Height="34*" />
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="42*" />
+                                            <ColumnDefinition Width="18*" />
+                                            <ColumnDefinition Width="40*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Path Grid.Row="1" Grid.Column="1" Stretch="Fill"
+                                              Fill="{DynamicResource Browse.HeroPath}"
+                                              Data="M 42,0 L 58,0 100,100 0,100 Z" />
+                                    </Grid>
+                                    <!-- 层 5 像素方块群 -->
+                                    <Canvas Width="76" Height="40" HorizontalAlignment="Right"
+                                            VerticalAlignment="Bottom" Margin="0,0,72,56">
+                                        <Rectangle Width="18" Height="18" RadiusX="1" RadiusY="1" Canvas.Left="0" Canvas.Top="18"
+                                                   Fill="{DynamicResource Browse.HeroBlockMain}" />
+                                        <Rectangle Width="18" Height="18" RadiusX="1" RadiusY="1" Canvas.Left="16" Canvas.Top="12"
+                                                   Fill="{DynamicResource Browse.HeroBlockSub1}" />
+                                        <Rectangle Width="18" Height="18" RadiusX="1" RadiusY="1" Canvas.Left="36" Canvas.Top="20"
+                                                   Fill="{DynamicResource Browse.HeroBlockSub2}" />
+                                        <Rectangle Width="18" Height="18" RadiusX="1" RadiusY="1" Canvas.Left="36" Canvas.Top="0"
+                                                   Fill="{DynamicResource Browse.HeroBlockSub1}" />
+                                        <Rectangle Width="18" Height="18" RadiusX="1" RadiusY="1" Canvas.Left="56" Canvas.Top="8"
+                                                   Fill="{DynamicResource Browse.HeroBlockSub2}" />
+                                    </Canvas>
+                                    <!-- 层 6 底部渐变收口 -->
+                                    <Border Background="{DynamicResource Browse.HeroBottomFade}" />
+                                </Grid>
+
+                                    <!-- Z=1 封面大图 / 远程项目右侧图标 -->
+                                    <Image x:Name="BannerImage" Stretch="UniformToFill" Visibility="Collapsed" />
+
+                                    <!-- Z=2 双主题 Scrim 保护遮罩 -->
+                                    <Border x:Name="HeroScrim" IsHitTestVisible="False"
+                                            Background="{DynamicResource Browse.HeroScrim}" />
+                                    </local:PassiveBackdropHost>
+                                </Grid>
+
+                                <!-- Z=3 前景文案与操作区 -->
+                                <StackPanel x:Name="BannerCopy" VerticalAlignment="Bottom"
+                                            HorizontalAlignment="Left" Margin="24,22" MaxWidth="560">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border x:Name="BannerSourceBadge" CornerRadius="4" Padding="8,3"
+                                                Background="{DynamicResource Browse.BadgeCatalogBg}"
+                                                BorderBrush="{DynamicResource Browse.LineStrong}"
+                                                BorderThickness="1">
+                                            <TextBlock x:Name="BannerSourceText" Text="MCL 预设" FontSize="11"
+                                                       FontWeight="SemiBold" Foreground="{DynamicResource Browse.BadgeCatalogFg}" />
+                                        </Border>
+                                        <Border x:Name="BannerStateBadge" CornerRadius="4" Padding="8,3" Margin="8,0,0,0"
+                                                Background="{DynamicResource Browse.PillBg}"
+                                                BorderBrush="{DynamicResource Browse.Line}"
+                                                BorderThickness="1">
+                                            <TextBlock x:Name="BannerStateText" Text="未安装" FontSize="11"
+                                                       Foreground="{DynamicResource Browse.Muted}" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <TextBlock x:Name="BannerTitle" Text="正在准备来源发现…" FontSize="30"
+                                               FontWeight="Bold" Foreground="{DynamicResource Browse.Ink}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="BannerDesc" Text="" FontSize="13" LineHeight="21"
+                                               Foreground="{DynamicResource Browse.InkSoft}"
+                                               HorizontalAlignment="Left" MaxWidth="500"
+                                               TextWrapping="Wrap" MinHeight="42" MaxHeight="42" Margin="0,6,0,0" />
+
+                                    <StackPanel x:Name="BannerMetaPanel" Orientation="Horizontal" Margin="0,12,0,0">
+                                        <StackPanel MinWidth="88" Margin="0,0,22,0">
+                                            <TextBlock Text="MC 版本" FontSize="10" Foreground="{DynamicResource Browse.Faint}" />
+                                            <TextBlock x:Name="BannerMcVer" Text="未提供" FontSize="12" FontWeight="Normal"
+                                                       Foreground="{DynamicResource Browse.InkMeta}" Margin="0,1,0,0" />
+                                        </StackPanel>
+                                        <StackPanel MinWidth="88" Margin="0,0,22,0">
+                                            <TextBlock x:Name="BannerPackVerLabel" Text="整合包版本" FontSize="10"
+                                                       Foreground="{DynamicResource Browse.Faint}" />
+                                            <TextBlock x:Name="BannerPackVer" Text="未提供" FontSize="12" FontWeight="Normal"
+                                                       Foreground="{DynamicResource Browse.InkMeta}" Margin="0,1,0,0" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="BannerInstalledWrap" MinWidth="88">
+                                            <TextBlock Text="安装版本" FontSize="10" Foreground="{DynamicResource Browse.Faint}" />
+                                            <TextBlock x:Name="BannerInstalledVer" Text="未提供" FontSize="12" FontWeight="Normal"
+                                                       Foreground="{DynamicResource Browse.InkMeta}" Margin="0,1,0,0" />
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="BannerProgressPanel" Margin="0,10,0,0">
+                                        <TextBlock x:Name="BannerPhaseText" Text="就绪" FontSize="11.5"
+                                                   Foreground="{DynamicResource Browse.InkMeta}" />
+                                        <ProgressBar x:Name="BannerProgress" Style="{StaticResource Browse.ProgressBar}"
+                                                     Margin="0,5,0,0" Maximum="1" Visibility="Collapsed" />
+                                        <TextBlock x:Name="BannerErrorText" FontSize="11.5" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Browse.Danger}"
+                                                   Margin="0,4,0,0" Visibility="Collapsed" />
+                                    </StackPanel>
+
+                                    <WrapPanel Margin="0,14,0,0">
+                                        <Button x:Name="BtnBannerPrimary" Content="下载整合包"
+                                                Style="{StaticResource Browse.HeroPrimaryBtn}"
+                                                Margin="0,0,10,6" Click="BtnBannerPrimary_Click" />
+                                        <Button x:Name="BtnBannerCancel" Content="取消"
+                                                Style="{StaticResource Browse.CancelBtn}" Height="48"
+                                                Margin="0,0,10,6" Visibility="Collapsed" Click="BtnBannerCancel_Click" />
+                                        <Button x:Name="BtnBannerVersions" Content="查看版本"
+                                                Style="{StaticResource Browse.Btn}" Height="48" Padding="18,0"
+                                                Margin="0,0,10,6" Click="BtnBannerVersions_Click" />
+                                        <Button x:Name="BtnBannerMore" Content="更多 ▾"
+                                                Style="{StaticResource Browse.Btn}" Height="48" Padding="16,0"
+                                                Margin="0,0,0,6" Click="BtnBannerMore_Click" />
+                                    </WrapPanel>
+
+                                    <TextBlock x:Name="BannerHintText" FontSize="11" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource Browse.Faint}" Margin="0,10,0,0"
+                                               Text="版本以跨度简写，不代表区间内所有版本均兼容；完整版本与下载方式请查看详情。" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- 右 继续发现列表 -->
+                        <Border x:Name="RecommendCard" Grid.Column="2" Background="{DynamicResource Browse.Raised}"
+                                BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1"
+                                CornerRadius="10" Padding="12"
+                                MaxHeight="{Binding ActualHeight, ElementName=BannerCard}"
+                                VerticalAlignment="Stretch">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Margin="2,0,2,10">
+                                    <TextBlock Text="继续发现" FontSize="13.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Browse.Ink}" />
+                                    <TextBlock x:Name="RecSubtitleText" Text="来自当前所选来源" FontSize="11"
+                                               Foreground="{DynamicResource Browse.Faint}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <ScrollViewer x:Name="RecommendScroll" VerticalScrollBarVisibility="Auto"
+                                              Background="{DynamicResource Browse.Raised}"
+                                              VerticalAlignment="Stretch"
+                                              Focusable="False" FocusVisualStyle="{x:Null}"
+                                              PreviewMouseWheel="RecommendScroll_PreviewMouseWheel">
+                                    <StackPanel x:Name="RecommendList" Margin="0,0,6,0" />
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <!-- 4. 资源列表区 -->
+                <StackPanel x:Name="CatalogSection">
+                    <DockPanel Margin="0,0,0,10">
+                        <DockPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                            <Button x:Name="BtnTranslatePage" DockPanel.Dock="Right" Content="译"
+                                    Style="{StaticResource Browse.CardTranslateBtn}"
+                                    Width="28" Height="28" Margin="8,0,0,0" Visibility="Collapsed"
+                                    ToolTip="翻译本页 CurseForge 与 Modrinth 简介"
+                                    Click="BtnTranslatePage_Click" />
+                            <TextBlock x:Name="CatalogCountText" Text="0 个条目"
+                                       FontSize="12" Foreground="{DynamicResource Browse.Muted}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBlock x:Name="CatalogSectionTitle" Text="整合包列表" FontSize="16"
+                                   FontWeight="Bold" Foreground="{DynamicResource Browse.Ink}"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <!-- #sources-summary 多源汇总状态条（左 3px 金/红边条 + 独立重试动作） -->
+                    <Border x:Name="SourcesStatusBar" Margin="0,0,0,12" CornerRadius="6" Padding="0"
+                            Background="{DynamicResource Browse.Raised}"
+                            BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1">
+                        <Grid>
+                            <Grid local:RoundedClip.Radius="5" IsHitTestVisible="False">
+                                <Border x:Name="SourcesAccentBar" Width="3" HorizontalAlignment="Left" Visibility="Collapsed" />
+                            </Grid>
+                            <DockPanel Margin="14,11">
+                                <WrapPanel x:Name="SourcesActionsPanel" DockPanel.Dock="Right"
+                                           VerticalAlignment="Center" Margin="10,0,0,0" />
+                                <TextBlock x:Name="SourcesSummaryText" FontSize="12" TextWrapping="Wrap"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource Browse.Muted}"
+                                           Text="准备加载资源列表…" />
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- 自适应等分卡片网格（minmax(276px, 1fr), gap=12） -->
+                    <local:ResponsiveGridPanel x:Name="CardsPanel" MinItemWidth="276" HorizontalGap="12" VerticalGap="12" />
+
+                    <!-- 分页控制（展示各源独立页码） -->
+                    <Grid x:Name="PaginationBar" Margin="0,18,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="BtnPrevPage" Content="上一页" Style="{StaticResource Browse.Btn}"
+                                Width="88" Click="BtnPrevPage_Click" />
+                        <TextBlock x:Name="PageLabelText" Grid.Column="1" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" FontSize="12" TextAlignment="Center"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Browse.Muted}" />
+                        <Button x:Name="BtnNextPage" Grid.Column="2" Content="下一页" Style="{StaticResource Browse.Btn}"
+                                Width="88" Click="BtnNextPage_Click" />
+                    </Grid>
+                </StackPanel>
+
+                <!-- 5. 服务器列表区 -->
+                <StackPanel x:Name="ServersSection" Visibility="Collapsed">
+                    <DockPanel Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" Content="添加本地服务器" Style="{StaticResource Browse.PrimaryBtn}"
+                                Height="34" Click="BtnAddServer_Click" />
+                        <StackPanel>
+                            <TextBlock Text="服务器列表" FontSize="16" FontWeight="Bold"
+                                       Foreground="{DynamicResource Browse.Ink}" />
+                            <TextBlock x:Name="ServersStatusText" Text="来自预设目录、MCLists 与本地添加；点击进入选择游戏版本"
+                                       FontSize="12" Foreground="{DynamicResource Browse.Muted}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                    <local:ResponsiveGridPanel x:Name="ServerCardsPanel" MinItemWidth="276" HorizontalGap="12" VerticalGap="12" />
+                </StackPanel>
+
+                <!-- 页脚 footer.foot -->
+                <Border Margin="0,24,0,0" Padding="0,14,0,0"
+                        BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,1,0,0">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="下载、导入与游戏管理由本地启动器完成。"
+                                   FontSize="11" Foreground="{DynamicResource Browse.Faint}" />
+                        <TextBlock x:Name="FooterInfoText" Text="PCL-MOON 原生浏览引擎"
+                                   FontSize="11" Foreground="{DynamicResource Browse.Faint}" />
+                    </DockPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Overlay 1: 资源详情弹窗（最大 1120px） -->
+        <Grid x:Name="DetailOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}"
+              MouseLeftButtonDown="DetailOverlay_BackdropClick">
+            <ContentControl x:Name="DetailCard" Style="{StaticResource Browse.ModalCard}"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                    Margin="24,20" MaxWidth="1120" MaxHeight="820"
+                    MouseLeftButtonDown="Modal_ConsumeClick">
+                <DockPanel Margin="28,24">
+                    <!-- 顶部眉标与操作按钮 -->
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Browse.IconBtn}"
+                                Width="34" Height="34" ToolTip="关闭 (Esc)" Click="BtnCloseDetail_Click">
+                            <Path Data="{StaticResource Browse.Icon.Close}" Width="11" Height="11"
+                                  Stretch="Uniform" Stroke="{DynamicResource Browse.Ink}"
+                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        </Button>
+                        <Button x:Name="BtnDetailTranslate" DockPanel.Dock="Right" Content="译"
+                                Style="{StaticResource Browse.CardTranslateBtn}"
+                                Width="34" Height="34" Margin="0,0,8,0"
+                                ToolTip="翻译介绍" Visibility="Collapsed" Click="BtnDetailTranslate_Click" />
+                        <TextBlock x:Name="DetailSourceBadge" FontSize="12.5" FontWeight="Medium"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource Browse.Gold}" />
+                    </DockPanel>
+
+                    <!-- 内容滚动 -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Background="{DynamicResource Browse.PopupBg}" Focusable="False" FocusVisualStyle="{x:Null}">
+                        <StackPanel>
+                            <!-- 标题行（左图标 + 大标题 + 右英文副标题） -->
+                            <Grid Margin="0,0,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="76" Height="76" CornerRadius="8" Margin="0,0,16,0"
+                                        BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1"
+                                        Background="{DynamicResource Browse.Raised2}" local:RoundedClip.Radius="8">
+                                    <Grid>
+                                        <Rectangle IsHitTestVisible="False" Fill="{DynamicResource Browse.ArtStripeBrush}" />
+                                        <Image x:Name="DetailIcon" Stretch="Uniform" Margin="5" />
+                                    </Grid>
+                                </Border>
+                                <TextBlock x:Name="DetailTitle" Grid.Column="1" FontSize="24" FontWeight="Bold"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource Browse.Ink}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock x:Name="DetailEnglishTitle" Grid.Column="2" FontSize="13"
+                                           VerticalAlignment="Center" HorizontalAlignment="Right"
+                                           Margin="16,0,0,0" MaxWidth="260" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource Browse.Muted}" />
+                            </Grid>
+
+                            <!-- 详情状态条（带重试按钮） -->
+                            <Border x:Name="DetailStatusBar" Visibility="Collapsed" Margin="0,14,0,0"
+                                    CornerRadius="6" Padding="12,8"
+                                    Background="{DynamicResource Browse.Raised2}"
+                                    BorderBrush="{DynamicResource Browse.Gold}" BorderThickness="3,0,0,0">
+                                <DockPanel>
+                                    <Button x:Name="BtnDetailRetry" DockPanel.Dock="Right" Content="重试详情"
+                                            Style="{StaticResource Browse.Btn}" Height="28" Padding="10,0"
+                                            Margin="10,0,0,0" Visibility="Collapsed" Click="BtnDetailRetry_Click" />
+                                    <TextBlock x:Name="DetailStatusText" FontSize="12" TextWrapping="Wrap"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource Browse.Muted}" />
+                                </DockPanel>
+                            </Border>
+
+                            <!-- 元信息区（上下 1px 细分隔线通透布局） -->
+                            <Border Background="Transparent"
+                                    BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,1,0,1"
+                                    Padding="0,18" Margin="0,18,0,20">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Margin="0,0,0,14">
+                                            <TextBlock Text="MC 版本" FontSize="12" Foreground="{DynamicResource Browse.Muted}" />
+                                            <TextBlock x:Name="DetailMcVer" FontSize="13.5"
+                                                       Foreground="{DynamicResource Browse.Ink}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Margin="0,0,0,14">
+                                            <TextBlock x:Name="DetailPackVerLabel" Text="整合包版本" FontSize="12"
+                                                       Foreground="{DynamicResource Browse.Muted}" />
+                                            <TextBlock x:Name="DetailPackVer" FontSize="13.5"
+                                                       Foreground="{DynamicResource Browse.Ink}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="1" Margin="0,0,0,14">
+                                            <TextBlock Text="加载器" FontSize="12" Foreground="{DynamicResource Browse.Muted}" />
+                                            <TextBlock x:Name="DetailLoaders" FontSize="13.5"
+                                                       Foreground="{DynamicResource Browse.Ink}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,14">
+                                            <TextBlock Text="作者" FontSize="12" Foreground="{DynamicResource Browse.Muted}" />
+                                            <TextBlock x:Name="DetailAuthors" FontSize="13.5"
+                                                       Foreground="{DynamicResource Browse.Ink}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="2">
+                                            <TextBlock Text="分类" FontSize="12" Foreground="{DynamicResource Browse.Muted}" />
+                                            <TextBlock x:Name="DetailCategories" FontSize="13.5"
+                                                       Foreground="{DynamicResource Browse.Ink}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="2" Grid.Column="2">
+                                            <TextBlock x:Name="DetailStatLabel" Text="浏览量" FontSize="12"
+                                                       Foreground="{DynamicResource Browse.Muted}" />
+                                            <TextBlock x:Name="DetailStatText" FontSize="13.5"
+                                                       Foreground="{DynamicResource Browse.Ink}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <!-- 完整版本折叠区 -->
+                                    <StackPanel x:Name="DetailVersionsSection" Visibility="Collapsed" Margin="0,14,0,0">
+                                        <TextBlock Text="完整版本" FontSize="12" Foreground="{DynamicResource Browse.Muted}"
+                                                   Margin="0,0,0,4" />
+                                        <Expander x:Name="DetailVersionsExpander"
+                                                  Style="{StaticResource Browse.Expander}"
+                                                  Header="查看已列出的版本（跨度不代表连续兼容）">
+                                            <TextBlock x:Name="DetailVersionsFullText" FontSize="12" TextWrapping="Wrap"
+                                                       LineHeight="20" Foreground="{DynamicResource Browse.InkSoft}" />
+                                        </Expander>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 获取资源区 -->
+                            <TextBlock x:Name="DetailDownloadHeading" Text="获取整合包" FontSize="15.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource Browse.Ink}" />
+                            <TextBlock x:Name="DetailGuidanceText" FontSize="12" TextWrapping="Wrap"
+                                       LineHeight="19" Foreground="{DynamicResource Browse.Muted}" Margin="0,6,0,12" />
+
+                            <!-- 作者/外部链接 -->
+                            <WrapPanel x:Name="DetailLinksPanel" Margin="0,0,0,6" />
+
+                            <!-- 核心操作按钮组 -->
+                            <WrapPanel Margin="0,2,0,6">
+                                <Button x:Name="BtnDetailDownload" Content="选择版本并下载"
+                                        Style="{StaticResource Browse.PrimaryBtn}" Height="38"
+                                        Margin="0,0,8,8" Click="BtnDetailDownload_Click" />
+                                <Button x:Name="BtnDetailModrinth" Content="跳转到 Modrinth"
+                                        Style="{StaticResource Browse.Btn}" Height="38"
+                                        Margin="0,0,8,8" Visibility="Collapsed" Click="BtnDetailModrinth_Click" />
+                                <Button x:Name="BtnDetailImport" Content="导入已下载的整合包"
+                                        Style="{StaticResource Browse.Btn}" Height="38"
+                                        Margin="0,0,8,8" Click="BtnDetailImport_Click" />
+                                <Button x:Name="BtnDetailNative" Content="在启动器中查看"
+                                        Style="{StaticResource Browse.Btn}" Height="38"
+                                        Margin="0,0,8,8" Visibility="Collapsed" Click="BtnDetailNative_Click" />
+                                <Button x:Name="BtnDetailWebsite" Content="访问项目网站 ↗"
+                                        Style="{StaticResource Browse.Btn}" Height="38"
+                                        Margin="0,0,0,8" Click="BtnDetailWebsite_Click" />
+                            </WrapPanel>
+
+                            <!-- 打开下载失败提示与重试 -->
+                            <StackPanel x:Name="DetailDownloadErrorPanel" Orientation="Horizontal"
+                                        Visibility="Collapsed" Margin="0,4,0,8">
+                                <TextBlock x:Name="DetailDownloadStatusText" FontSize="12" TextWrapping="Wrap"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource Browse.Danger}" MaxWidth="760" />
+                                <Button x:Name="BtnDetailDownloadRetry" Content="重试打开版本列表"
+                                        Style="{StaticResource Browse.Btn}" Height="28" Padding="10,0"
+                                        Margin="10,0,0,0" Click="BtnDetailDownload_Click" />
+                            </StackPanel>
+
+                            <!-- 折叠介绍区（顶部分隔线 + 通透排版） -->
+                            <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Browse.Line}"
+                                    Margin="0,16,0,0" Padding="0,14,0,0">
+                                <Expander x:Name="DetailDescExpander" Header="整合包介绍"
+                                          Style="{StaticResource Browse.Expander}"
+                                          Expanded="DetailDescExpander_Expanded">
+                                    <Border Background="Transparent" Padding="0,4,0,0">
+                                        <md:MarkdownViewer x:Name="DetailMarkdownViewer"
+                                                           Style="{StaticResource Browse.MarkdownViewer}" />
+                                    </Border>
+                                </Expander>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </ContentControl>
+        </Grid>
+
+        <!-- Overlay 2: 服务器五/六分组进服选择弹窗 (#server-join) -->
+        <Grid x:Name="ServerJoinOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}"
+              MouseLeftButtonDown="ServerJoinOverlay_BackdropClick">
+            <ContentControl x:Name="ServerJoinCard" Style="{StaticResource Browse.ModalCard}"
+                    Width="620" MaxHeight="720" Margin="20" Padding="24"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MouseLeftButtonDown="Modal_ConsumeClick">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Browse.IconBtn}"
+                                Width="30" Height="30" Click="BtnCloseServerJoin_Click">
+                            <Path Data="{StaticResource Browse.Icon.Close}" Width="10" Height="10"
+                                  Stretch="Uniform" Stroke="{DynamicResource Browse.Ink}"
+                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        </Button>
+                        <StackPanel>
+                            <TextBlock Text="进入服务器" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Browse.Gold}" />
+                            <TextBlock x:Name="ServerJoinTitle" FontSize="19" FontWeight="Bold"
+                                       Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,0" />
+                            <TextBlock x:Name="ServerJoinSubtitle" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Browse.Muted}" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                    <Button DockPanel.Dock="Bottom" Content="返回到服务器列表"
+                            Style="{StaticResource Browse.Btn}" Margin="0,14,0,0"
+                            HorizontalAlignment="Right" Click="BtnCloseServerJoin_Click" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="480" Focusable="False" FocusVisualStyle="{x:Null}">
+                        <StackPanel x:Name="ServerJoinGroupsPanel" />
+                    </ScrollViewer>
+                </DockPanel>
+            </ContentControl>
+        </Grid>
+
+        <!-- Overlay 3: 打开原生版本列表等待遮罩 (#version-wait) -->
+        <Grid x:Name="VersionWaitOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}">
+            <ContentControl x:Name="VersionWaitCard" Style="{StaticResource Browse.ModalCard}"
+                    Width="400" Padding="28,24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel HorizontalAlignment="Center">
+                    <Grid Width="38" Height="38" Margin="0,0,0,14" HorizontalAlignment="Center">
+                        <Ellipse Stroke="{DynamicResource Browse.WaitTrack}" StrokeThickness="3" />
+                        <Path Data="M 19,1.5 A 17.5,17.5 0 0 1 36.5,19"
+                              Stroke="{DynamicResource Browse.Gold}" StrokeThickness="3"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              RenderTransformOrigin="0.5,0.5">
+                            <Path.RenderTransform>
+                                <RotateTransform x:Name="VersionWaitSpinnerRotate" Angle="0" />
+                            </Path.RenderTransform>
+                        </Path>
+                    </Grid>
+                    <TextBlock Text="正在打开版本列表" FontSize="15.5" FontWeight="Bold"
+                               HorizontalAlignment="Center" Foreground="{DynamicResource Browse.Ink}" />
+                    <TextBlock x:Name="VersionWaitText" FontSize="12.5" TextWrapping="Wrap"
+                               TextAlignment="Center" Margin="0,6,0,0"
+                               Foreground="{DynamicResource Browse.Muted}" />
+                </StackPanel>
+            </ContentControl>
+        </Grid>
+
+        <!-- Overlay 4: 夸克 / XyeBBS 跳转或直下确认框 (#quark-choice) -->
+        <Grid x:Name="QuarkChoiceOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}"
+              MouseLeftButtonDown="QuarkChoiceOverlay_BackdropClick">
+            <ContentControl x:Name="QuarkChoiceCard" Style="{StaticResource Browse.ModalCard}"
+                    Width="460" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MouseLeftButtonDown="Modal_ConsumeClick">
+                <StackPanel>
+                    <TextBlock x:Name="QuarkChoiceEyebrow" Text="夸克网盘" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Browse.Gold}" />
+                    <TextBlock x:Name="QuarkChoiceTitle" Text="选择下载方式" FontSize="17" FontWeight="Bold"
+                               Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,8" />
+                    <TextBlock x:Name="QuarkChoiceText" FontSize="12.5" TextWrapping="Wrap" LineHeight="20"
+                               Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,18" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="取消" Style="{StaticResource Browse.Btn}" Margin="0,0,8,0"
+                                Click="BtnQuarkChoiceCancel_Click" />
+                        <Button Content="跳转网页" Style="{StaticResource Browse.Btn}" Margin="0,0,8,0"
+                                Click="BtnQuarkChoiceOpenWeb_Click" />
+                        <Button Content="直接下载" Style="{StaticResource Browse.PrimaryBtn}"
+                                Click="BtnQuarkChoiceDirect_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </ContentControl>
+        </Grid>
+
+        <!-- Overlay 5: 夸克 / XyeBBS 目录浏览弹窗 (#quark-download，最大 1040px) -->
+        <Grid x:Name="QuarkOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}"
+              MouseLeftButtonDown="QuarkOverlay_BackdropClick">
+            <ContentControl x:Name="QuarkCard" Style="{StaticResource Browse.ModalCard}"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                    Margin="28,22" MaxWidth="1040" MaxHeight="720" Padding="24"
+                    MouseLeftButtonDown="Modal_ConsumeClick">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Browse.IconBtn}"
+                                Width="30" Height="30" Click="BtnCloseQuark_Click">
+                            <Path Data="{StaticResource Browse.Icon.Close}" Width="10" Height="10"
+                                  Stretch="Uniform" Stroke="{DynamicResource Browse.Ink}"
+                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        </Button>
+                        <StackPanel>
+                            <TextBlock x:Name="QuarkEyebrow" Text="夸克网盘直下" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Browse.Gold}" />
+                            <TextBlock x:Name="QuarkTitle" Text="夸克网盘版本" FontSize="18" FontWeight="Bold"
+                                       Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,0" />
+                            <TextBlock x:Name="QuarkStatusText" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Browse.Muted}" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+                        <WrapPanel DockPanel.Dock="Right">
+                            <Button x:Name="BtnQuarkRetry" Content="重试" Style="{StaticResource Browse.Btn}"
+                                    Margin="0,0,8,0" Visibility="Collapsed" Click="BtnQuarkRetry_Click" />
+                            <Button x:Name="BtnQuarkOpenWeb" Content="改为跳转" Style="{StaticResource Browse.Btn}"
+                                    Margin="0,0,8,0" Click="BtnQuarkOpenWeb_Click" />
+                            <Button Content="关闭" Style="{StaticResource Browse.Btn}" Click="BtnCloseQuark_Click" />
+                        </WrapPanel>
+                        <Button x:Name="BtnQuarkUp" Content="返回上级" Style="{StaticResource Browse.Btn}"
+                                HorizontalAlignment="Left" Visibility="Collapsed" Click="BtnQuarkUp_Click" />
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="480" Focusable="False" FocusVisualStyle="{x:Null}">
+                        <StackPanel x:Name="QuarkListPanel" />
+                    </ScrollViewer>
+                </DockPanel>
+            </ContentControl>
+        </Grid>
+
+        <!-- Overlay 6: 服务配置弹窗 (#services) -->
+        <Grid x:Name="ServicesOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}"
+              MouseLeftButtonDown="ServicesOverlay_BackdropClick">
+            <ContentControl x:Name="ServicesCard" Style="{StaticResource Browse.ModalCard}"
+                    Width="560" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MouseLeftButtonDown="Modal_ConsumeClick">
+                <StackPanel>
+                    <TextBlock Text="SERVICE CONFIG" FontSize="10.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Browse.Gold}" />
+                    <TextBlock Text="服务配置" FontSize="18" FontWeight="Bold"
+                               Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,6" />
+                    <TextBlock Text="仅配置公开目录索引与夸克解析服务地址；本页不会读取浏览器 Cookie 或账号令牌，留空目录地址将自动启用默认 Gitee 源。"
+                               FontSize="12" TextWrapping="Wrap" LineHeight="19"
+                               Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,14" />
+
+                    <DockPanel Margin="0,0,0,4">
+                        <Button DockPanel.Dock="Right" Content="使用默认 Gitee 源"
+                                Style="{StaticResource Browse.Btn}" Height="26" Padding="10,0" FontSize="11.5"
+                                Click="BtnUseDefaultCatalog_Click" />
+                        <TextBlock Text="预设目录源 URL（每行一个，最多 8 个）" FontSize="12" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource Browse.InkMeta}" />
+                    </DockPanel>
+                    <TextBox x:Name="ServicesCatalogBox" Style="{StaticResource Browse.Input}"
+                             AcceptsReturn="True" Height="98" VerticalContentAlignment="Top" Padding="10,8"
+                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                             TextChanged="ServicesInput_TextChanged" />
+                    <TextBlock x:Name="ServicesDefaultStatus" FontSize="11.5"
+                               Foreground="{DynamicResource Browse.Ok}" Margin="0,5,0,0" />
+                    <TextBlock x:Name="ServicesCatalogSourceStatus" FontSize="11.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Browse.Faint}" Margin="0,2,0,12" />
+
+                    <TextBlock Text="夸克解析服务地址（可选，留空走官方开放平台）" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Browse.InkMeta}" Margin="0,0,0,4" />
+                    <TextBox x:Name="ServicesQuarkUrlBox" Style="{StaticResource Browse.Input}"
+                             Margin="0,0,0,6" TextChanged="ServicesInput_TextChanged" />
+                    <TextBlock x:Name="ServicesUrlWarning" FontSize="11.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Browse.UrlWarn}" Margin="0,0,0,10" Visibility="Collapsed" />
+
+                    <DockPanel Margin="0,0,0,18">
+                        <Button DockPanel.Dock="Right" Content="授权夸克网盘"
+                                Style="{StaticResource Browse.Btn}" Click="BtnAuthorizeQuark_Click" />
+                        <TextBlock x:Name="ServicesQuarkAuthStatus" VerticalAlignment="Center" FontSize="12"
+                                   Foreground="{DynamicResource Browse.Muted}" />
+                    </DockPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="取消" Style="{StaticResource Browse.Btn}" Margin="0,0,8,0"
+                                Click="BtnCloseServices_Click" />
+                        <Button x:Name="BtnSaveServices" Content="保存并刷新" Style="{StaticResource Browse.PrimaryBtn}"
+                                Click="BtnSaveServices_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </ContentControl>
+        </Grid>
+
+        <!-- Overlay 7: 添加本地服务器弹窗 -->
+        <Grid x:Name="AddServerOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}"
+              MouseLeftButtonDown="AddServerOverlay_BackdropClick">
+            <ContentControl x:Name="AddServerCard" Style="{StaticResource Browse.ModalCard}"
+                    Width="460" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MouseLeftButtonDown="Modal_ConsumeClick">
+                <StackPanel>
+                    <TextBlock Text="添加本地服务器" FontSize="17" FontWeight="Bold"
+                               Foreground="{DynamicResource Browse.Ink}" Margin="0,0,0,14" />
+                    <TextBlock Text="服务器名称" FontSize="12" Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,4" />
+                    <TextBox x:Name="AddSrvNameBox" Style="{StaticResource Browse.Input}" Margin="0,0,0,10" />
+                    <TextBlock Text="服务器地址" FontSize="12" Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,4" />
+                    <TextBox x:Name="AddSrvAddrBox" Style="{StaticResource Browse.Input}" Margin="0,0,0,10" />
+                    <TextBlock Text="MC 版本（可选）" FontSize="12" Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,4" />
+                    <TextBox x:Name="AddSrvVerBox" Style="{StaticResource Browse.Input}" Margin="0,0,0,10" />
+                    <TextBlock Text="简介（可选）" FontSize="12" Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,4" />
+                    <TextBox x:Name="AddSrvDescBox" Style="{StaticResource Browse.Input}" Margin="0,0,0,16" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="取消" Style="{StaticResource Browse.Btn}" Margin="0,0,8,0"
+                                Click="BtnCloseAddServer_Click" />
+                        <Button Content="保存" Style="{StaticResource Browse.PrimaryBtn}" Click="BtnSaveAddServer_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </ContentControl>
+        </Grid>
+    </Grid>
+</UserControl>

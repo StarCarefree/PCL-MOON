@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -45,11 +46,22 @@ public sealed record McmodPage(int Page, int TotalPages, IReadOnlyList<McmodPack
 public sealed class McmodCatalog(HttpClient http)
 {
     public const int MaxHtmlBytes = 4 * 1024 * 1024;
+    public static readonly IReadOnlyList<McmodCategory> ModpackCategories =
+    [
+        new("1", "科技"), new("2", "魔法"), new("3", "冒险"), new("4", "建筑"), new("5", "地图"),
+        new("6", "任务"), new("7", "硬核"), new("8", "休闲"), new("9", "大型"), new("10", "轻量"),
+        new("11", "剧情"), new("12", "水槽"), new("13", "空岛"), new("14", "PvP"), new("15", "国创")
+    ];
     private static readonly Uri Origin = new("https://www.mcmod.cn/");
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<string, (DateTimeOffset At, object Value)> _cache = new();
+    private readonly ConcurrentDictionary<string, (DateTimeOffset At, object Value)> _cache = new(StringComparer.Ordinal);
     private DateTimeOffset _nextRequestAt;
     private DateTimeOffset _cooldownUntil;
+
+    public void TrimCache()
+    {
+        _cache.Clear();
+    }
 
     public async Task<McmodPage> GetPageAsync(int page, CancellationToken token = default, string minecraft = "", string loader = "", int category = 0, string resourceType = "modpack", string sort = "")
     {
@@ -80,7 +92,12 @@ public sealed class McmodCatalog(HttpClient http)
             (api > 0 ? "&api=" + api : "") + (category > 0 ? "&category=" + category : "") + sortQuery;
     }
 
-    public async Task<IReadOnlyList<McmodCategory>> GetCategoriesAsync(string resourceType = "modpack", CancellationToken token = default)
+    public Task<IReadOnlyList<McmodCategory>> GetCategoriesAsync(string resourceType = "modpack", CancellationToken token = default)
+        => resourceType == "modpack"
+            ? Task.FromResult(ModpackCategories)
+            : GetCategoriesRemoteAsync(resourceType, token);
+
+    private async Task<IReadOnlyList<McmodCategory>> GetCategoriesRemoteAsync(string resourceType, CancellationToken token)
         => (await GetPageAsync(1, token, resourceType: resourceType).ConfigureAwait(false)).Categories;
 
     public async Task<McmodPack> GetDetailAsync(int id, CancellationToken token = default, string resourceType = "modpack")
@@ -140,6 +157,9 @@ public sealed class McmodCatalog(HttpClient http)
 
     private async Task<object> CachedAsync(string key, string path, Func<string, object> parse, CancellationToken token)
     {
+        // 缓存命中先无锁快返，避免被后台外链核对请求堵在礼貌限流锁外。
+        if (_cache.TryGetValue(key, out var fastHit) && DateTimeOffset.UtcNow - fastHit.At < TimeSpan.FromMinutes(15))
+            return fastHit.Value;
         // Serialize/coalesce identical requests and keep site load bounded even on rapid clicks.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(35));
@@ -175,7 +195,11 @@ public sealed class McmodCatalog(HttpClient http)
                 memory.Write(buffer, 0, count);
             }
             var value = parse(Encoding.UTF8.GetString(memory.ToArray()));
-            if (_cache.Count >= 128) _cache.Remove(_cache.MinBy(p => p.Value.At).Key);
+            if (_cache.Count >= 32)
+            {
+                var oldest = _cache.MinBy(p => p.Value.At).Key;
+                if (oldest is not null) _cache.TryRemove(oldest, out _);
+            }
             _cache[key] = (DateTimeOffset.UtcNow, value);
             return value;
         }

@@ -170,15 +170,6 @@ internal static class Program
                 item.Detail = "缺少 Microsoft.NETCore.App 10 与 Microsoft.WindowsDesktop.App 10。没有这两套运行库，启动器打不开。";
                 list.Add(item);
             }
-            if (!BuildInfo.WebViewBundled && !HasWebView2Runtime())
-            {
-                var item = new RuntimeNeed();
-                item.Key = "webview2";
-                item.Blocking = false;
-                item.Title = "Microsoft Edge WebView2 Runtime";
-                item.Detail = "未检测到系统 WebView2，且这个包没有附带固定版本。没有它，内置浏览页打不开。装好上面的必要组件后，启动器本体仍可打开。";
-                list.Add(item);
-            }
             return list;
         }
 

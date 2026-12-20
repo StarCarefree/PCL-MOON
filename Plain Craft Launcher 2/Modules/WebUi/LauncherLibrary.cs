@@ -30,6 +30,183 @@ internal sealed class LauncherLibrary : IDisposable
     private Settings _settings = new(CatalogUrls: []);
     private List<PackDefinition> _packs = [PackCatalog.BuiltIn];
     internal IReadOnlyList<PackDefinition> CatalogPacks => _packs;
+    internal IReadOnlyList<ServerDefinition> CatalogServers => _servers;
+    internal string CatalogSource => _catalogSource;
+    internal string[] CatalogUrls => _settings.CatalogUrls ?? [];
+    internal string QuarkServiceUrl => _settings.QuarkServiceUrl ?? "";
+    internal string SelectedId => _selected;
+    internal string CurrentPhase => ModLaunch.isLaunching ? "正在启动游戏" : ModWatcher.hasRunningMinecraft ? "游戏运行中" : _phase;
+    internal string CurrentError => _error;
+    internal double CurrentProgress => ModLaunch.isLaunching ? ModLaunch.mcLaunchLoader.Progress : _installer is not null ? .25 + .75 * _installer.Progress
+        : _downloadTask is not null ? .25 * _downloadTask.Progress : _progress;
+    internal string CurrentTaskScope => _taskScope;
+    internal bool IsQuarkAuthorized => HasQuarkSession();
+    internal bool IsTaskBusy => _work is not null || ModLaunch.isLaunching;
+    internal bool IsIndeterminate => _work is not null && _installer is null && _downloadTask is null && !_phase.StartsWith("下载整合包", StringComparison.Ordinal);
+
+    internal bool TryGetInstalled(string packId, out McInstance instance, out string version)
+    {
+        if (_installed.TryGetValue(packId, out var pair))
+        {
+            instance = pair.Instance;
+            version = pair.Version ?? "";
+            return true;
+        }
+        instance = null!;
+        version = "";
+        return false;
+    }
+
+    internal bool TryGetUpdate(string packId, out ExternalUpdatePlan plan) => _updates.TryGetValue(packId, out plan!);
+
+    internal McInstance[] GetAllInstances() => Instances();
+
+    internal ResolvedCustomAd? ResolveCustomAd()
+    {
+        if (Config.System.DisableAds) return null;
+        return CustomAdCatalog.Resolve(ModInstanceList.McMcInstanceSelected?.PathInstance, ModBase.exePath);
+    }
+
+    internal Task SelectPackOrInstanceAsync(string id, FormMain form) =>
+        HandleAsync(new JsonObject { ["operation"] = "select", ["id"] = id }, form);
+
+    internal Task RunPrimaryAsync(FormMain form) =>
+        HandleAsync(new JsonObject { ["operation"] = "primary" }, form);
+
+    internal Task RunInstallQuarkAsync(FormMain form) =>
+        HandleAsync(new JsonObject { ["operation"] = "installQuark" }, form);
+
+    internal Task RunRefreshCatalogAsync(FormMain form) =>
+        HandleAsync(new JsonObject { ["operation"] = "refresh" }, form);
+
+    internal Task RunCheckUpdatesAsync(FormMain form) =>
+        HandleAsync(new JsonObject { ["operation"] = "checkUpdates" }, form);
+
+    internal Task RunCancelAsync(FormMain form) =>
+        HandleAsync(new JsonObject { ["operation"] = "cancel" }, form);
+
+    internal Task SaveServicesConfigAsync(string[] catalogUrls, string quarkServiceUrl, FormMain form) =>
+        HandleAsync(new JsonObject
+        {
+            ["operation"] = "configure",
+            ["catalogUrls"] = new JsonArray(catalogUrls.Select(u => (JsonNode?)JsonValue.Create(u)).ToArray()),
+            ["quarkServiceUrl"] = quarkServiceUrl
+        }, form);
+
+    internal Task RunAuthorizeQuarkAsync(FormMain form) =>
+        HandleAsync(new JsonObject { ["operation"] = "authorizeQuark" }, form);
+
+    internal event Action? CatalogChanged;
+    private bool _initialCatalogRequested;
+
+    internal sealed record ServerInstanceOption(
+        string Name, string Minecraft, bool IsVanilla,
+        bool IsRunning, string SessionId, string LinkState, string LinkAddress);
+
+    internal sealed record ServerJoinRequest(
+        string ServerId, string Address, string Minecraft, bool Vanilla,
+        string? SessionId = null, string? InstanceName = null,
+        string? Choice = null, string? PackName = null, string? Loader = null,
+        bool AllowMismatch = false);
+
+    private void RaiseCatalogChanged()
+    {
+        var handler = CatalogChanged;
+        if (handler is null) return;
+        ModBase.RunInUi(() => handler.Invoke());
+    }
+
+    internal async Task EnsureCatalogRequestedAsync(FormMain form)
+    {
+        if (_disposed || _initialCatalogRequested || _work is not null) return;
+        if (string.IsNullOrEmpty(ModFolder.mcFolderSelected)) return;
+        _initialCatalogRequested = true;
+        _nextRefresh = DateTime.UtcNow.AddMinutes(5);
+        await HandleAsync(new JsonObject { ["operation"] = "refresh" }, form);
+    }
+
+    internal IReadOnlyList<ServerInstanceOption> GetServerInstanceOptions()
+    {
+        var sessions = GameLinkSession.Snapshot();
+        var options = new List<ServerInstanceOption>();
+        foreach (var inst in Instances())
+        {
+            var running = sessions.FirstOrDefault(s =>
+                string.Equals(FolderKey(s.Instance), FolderKey(inst.PathIndie), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(FolderKey(s.Instance), FolderKey(inst.PathInstance), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Instance, inst.Name, StringComparison.OrdinalIgnoreCase));
+            options.Add(new ServerInstanceOption(
+                Name: inst.Name,
+                Minecraft: inst.Info.VanillaName ?? "",
+                IsVanilla: IsVanilla(inst),
+                IsRunning: running is not null,
+                SessionId: running?.SessionId ?? "",
+                LinkState: running?.State ?? "",
+                LinkAddress: running?.Address ?? ""));
+        }
+        foreach (var session in sessions)
+        {
+            if (options.Any(o => o.SessionId == session.SessionId)) continue;
+            options.Add(new ServerInstanceOption(
+                Name: string.IsNullOrWhiteSpace(session.Instance) ? "运行中的游戏" : System.IO.Path.GetFileName(session.Instance.TrimEnd('\\', '/')),
+                Minecraft: "",
+                IsVanilla: false,
+                IsRunning: true,
+                SessionId: session.SessionId,
+                LinkState: session.State,
+                LinkAddress: session.Address));
+        }
+        return options;
+    }
+
+    internal Task JoinServerAsync(ServerJoinRequest req, FormMain form)
+    {
+        var node = new JsonObject
+        {
+            ["operation"] = "joinServer",
+            ["id"] = req.ServerId,
+            ["address"] = req.Address,
+            ["minecraft"] = req.Minecraft,
+            ["vanilla"] = req.Vanilla,
+            ["mismatch"] = req.AllowMismatch
+        };
+        if (!string.IsNullOrWhiteSpace(req.SessionId)) node["session"] = req.SessionId;
+        if (!string.IsNullOrWhiteSpace(req.InstanceName)) node["instance"] = req.InstanceName;
+        if (!string.IsNullOrWhiteSpace(req.Choice)) node["choice"] = req.Choice;
+        if (!string.IsNullOrWhiteSpace(req.PackName)) node["packName"] = req.PackName;
+        if (!string.IsNullOrWhiteSpace(req.Loader)) node["loader"] = req.Loader;
+        return HandleAsync(node, form);
+    }
+
+    internal async Task<JsonObject> ListPresetQuarkAsync(string packId, string shareId, string path, CancellationToken ct)
+    {
+        var pack = _packs.FirstOrDefault(item => item.Id == packId);
+        var shareUrl = pack is not null ? QuarkClientLaunch.MatchShare([pack.ShareUrl], shareId) : null;
+        if (pack is null || shareUrl is null) throw new InvalidDataException("这个预设没有对应的夸克分享，没有读取网盘。");
+        if (path.Length > 4096) throw new InvalidDataException("夸克目录无效，没有读取网盘。");
+        var listing = await new QuarkPackClient(_http).ListAsync(shareUrl, path, ct).ConfigureAwait(false);
+        return new JsonObject
+        {
+            ["type"] = "quarkVersions", ["id"] = packId, ["shareId"] = shareId,
+            ["path"] = listing.Path, ["truncated"] = listing.Truncated,
+            ["entries"] = new JsonArray(listing.Entries.Select(entry => new JsonObject
+            {
+                ["name"] = entry.Name, ["path"] = entry.Path, ["directory"] = entry.Directory, ["size"] = entry.Size
+            }).ToArray())
+        };
+    }
+
+    internal async Task<bool> DownloadPresetQuarkAsync(string packId, string shareId, string path)
+    {
+        var pack = _packs.FirstOrDefault(item => item.Id == packId);
+        var shareUrl = pack is not null ? QuarkClientLaunch.MatchShare([pack.ShareUrl], shareId) : null;
+        if (pack is null || shareUrl is null) throw new InvalidDataException("这个预设没有对应的夸克分享，没有读取网盘。");
+        if (path.Length > 4096) throw new InvalidDataException("夸克目录无效，没有读取网盘。");
+        return await InstallBrowseQuarkAsync(1, pack.Name, shareUrl, path);
+    }
+
+    internal Task JoinServerByIdAsync(string serverId, FormMain form) =>
+        HandleAsync(new JsonObject { ["operation"] = "joinServer", ["id"] = serverId }, form);
     internal async Task InstallSharedAsync(PackDefinition pack)
     {
         pack = pack with { LocalArchive = "" };
@@ -584,8 +761,10 @@ internal sealed class LauncherLibrary : IDisposable
                     _catalogSource = result.SourceUrl;
                     _phase = result.NotModified ? "预设目录未改变（304）" : "预设目录已刷新";
                     if (!_packs.Any(p => p.Id == _selected) && !_selected.StartsWith("instance:")) _selected = _packs[0].Id;
+                    RaiseCatalogChanged();
                 }
                 await CheckInstalledAsync(token, operation == "checkUpdates");
+                RaiseCatalogChanged();
             }, operation == "checkUpdates" ? "library" : "catalog");
             return;
         }
@@ -855,7 +1034,7 @@ internal sealed class LauncherLibrary : IDisposable
         catch (ModBase.CancelledException) { _phase = "已取消"; }
         catch (ThreadInterruptedException) when (cts.IsCancellationRequested) { _phase = "已取消"; }
         catch (Exception ex) { _phase = "操作失败"; _error = ex.Message; ModBase.Log(ex, "整合包服务操作失败", ModBase.LogLevel.Debug); }
-        finally { _downloadTask = null; _installer = null; _work = null; PackWorkInProgress = false; _nextScan = DateTime.MinValue; PublishWork(); }
+        finally { _downloadTask = null; _installer = null; _work = null; PackWorkInProgress = false; _nextScan = DateTime.MinValue; PublishWork(); RaiseCatalogChanged(); }
     }
 
     private bool HasQuarkSession() =>

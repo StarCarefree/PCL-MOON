@@ -237,7 +237,7 @@
                         </Border>
                     </Grid>
                 </Grid>
-                <Grid x:Name="PanBrowse" Grid.Row="1" Grid.Column="1" Background="{DynamicResource Hybrid.Background}" Panel.ZIndex="1" Visibility="Collapsed" />
+                <Grid x:Name="PanBrowse" Grid.Row="1" Grid.Column="1" Background="{DynamicResource Hybrid.Background}" Panel.ZIndex="1" Visibility="Collapsed" UseLayoutRounding="True" SnapsToDevicePixels="True" />
                 <local:HybridMultiplayer x:Name="HybridMultiplayerView" Grid.Row="1" Grid.Column="1" Panel.ZIndex="1" Visibility="Collapsed" />
                 <StackPanel x:Name="PanHint" UseLayoutRounding="True"
                             SnapsToDevicePixels="True" HorizontalAlignment="Left" VerticalAlignment="Bottom"

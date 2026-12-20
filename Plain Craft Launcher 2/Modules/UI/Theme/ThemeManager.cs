@@ -38,10 +38,16 @@ public static class ThemeManager
         ModBase.RunInUi(() =>
         {
             if (!ModMain.frmMain.IsLoaded) return;
-            RefreshBackground();
-            RefreshAllContextMenuThemes();
-            ModMain.frmMain.ApplyHybridThemeChrome();
-            ModMain.frmMain.CommitThemeTransition();
+            try
+            {
+                RefreshBackground();
+                RefreshAllContextMenuThemes();
+                ModMain.frmMain.ApplyHybridThemeChrome();
+            }
+            finally
+            {
+                ModMain.frmMain.CommitThemeTransition();
+            }
         });
     }
     
@@ -121,7 +127,7 @@ public static class ThemeManager
 
     private static void RefreshContextMenusInElement(DependencyObject element)
     {
-        if (element is null)
+        if (element is null || element is UIElement { Visibility: Visibility.Collapsed })
             return;
 
         try

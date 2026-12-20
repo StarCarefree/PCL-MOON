@@ -218,7 +218,7 @@ public partial class FormMain
         isWindowLoadFinished = true;
         ModBase.Log(
             $"[System] DPI：{ModBase.dpi}，系统版本：{Environment.OSVersion.VersionString}，PCL 位置：{Basics.ExecutablePath}");
-        if (WebUiController.RequestedByArguments(Basics.CommandLineArguments))
+        if (NativeBrowseController.RequestedByArguments(Basics.CommandLineArguments))
             _ = ShowWebUiAsync();
 #if DEBUG
         if (Basics.CommandLineArguments.Contains("--hybrid-smoke")) _ = StartHybridSmokeAsync();

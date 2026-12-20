@@ -129,4 +129,38 @@ public sealed class BrowseCategoriesTest
         await client.GetCategoriesAsync("curseforge", "shader");
         Assert.AreEqual(before, calls);
     }
+
+    [TestMethod]
+    public async Task SingleFlightCoalescesSameKeyAndIsolatesCallerCancellation()
+    {
+        var calls = 0;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new PlatformPackClient(async (uri, _) =>
+        {
+            if (uri.Host.Contains("curseforge", StringComparison.Ordinal))
+            {
+                System.Threading.Interlocked.Increment(ref calls);
+                started.TrySetResult();
+                return await release.Task.ConfigureAwait(false);
+            }
+            return """{"hits":[],"total_hits":0}""";
+        });
+
+        using var firstCts = new System.Threading.CancellationTokenSource();
+        var t1 = client.GetPageAsync("curseforge", 1, token: firstCts.Token);
+        await started.Task;
+        // 并发请求另一源 Modrinth 不应被 CurseForge 阻塞
+        var mr = await client.GetPageAsync("modrinth", 1).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.AreEqual("modrinth", mr.Source);
+
+        var t2 = client.GetPageAsync("curseforge", 1);
+        firstCts.Cancel();
+        await Assert.ThrowsExactlyAsync<TaskCanceledException>(async () => await t1);
+
+        release.SetResult("""{"data":[],"pagination":{"totalCount":0}}""");
+        var cf = await t2;
+        Assert.AreEqual("curseforge", cf.Source);
+        Assert.AreEqual(1, calls);
+    }
 }

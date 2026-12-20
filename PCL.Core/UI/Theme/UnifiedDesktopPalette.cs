@@ -9,6 +9,9 @@ namespace PCL.Core.UI.Theme;
 public static class UnifiedDesktopPalette
 {
     private static readonly List<WeakReference<ResourceDictionary>> HybridDictionaries = [];
+    private static readonly object HybridSnapshotLock = new();
+    private static ResourceDictionary? _darkHybridSnapshot;
+    private static ResourceDictionary? _lightHybridSnapshot;
 
     /// <summary>默认为深色模式，保证独立冒烟测试与未初始化态维持原外观。</summary>
     public static bool CurrentIsDarkMode { get; private set; } = true;
@@ -126,7 +129,39 @@ public static class UnifiedDesktopPalette
         SyncRegisteredHybridDictionaries(isDark);
     }
 
+    private static ResourceDictionary GetHybridSnapshot(bool isDark)
+    {
+        var cached = isDark ? _darkHybridSnapshot : _lightHybridSnapshot;
+        if (cached is not null) return cached;
+        lock (HybridSnapshotLock)
+        {
+            cached = isDark ? _darkHybridSnapshot : _lightHybridSnapshot;
+            if (cached is not null) return cached;
+            var snapshot = new ResourceDictionary();
+            PopulateHybridTokens(snapshot, isDark);
+            if (isDark) _darkHybridSnapshot = snapshot;
+            else _lightHybridSnapshot = snapshot;
+            return snapshot;
+        }
+    }
+
     public static void ApplyHybrid(ResourceDictionary resources, bool isDark)
+    {
+        var target = GetHybridSnapshot(isDark);
+        var other = isDark ? _lightHybridSnapshot : _darkHybridSnapshot;
+        var merged = resources.MergedDictionaries;
+        var otherIndex = -1;
+        for (var i = 0; i < merged.Count; i++)
+        {
+            if (ReferenceEquals(merged[i], target)) return;
+            if (other is not null && ReferenceEquals(merged[i], other)) otherIndex = i;
+        }
+        // 单次原子替换，避免逐键写入触发多次全视觉树 DynamicResource 失效遍历
+        if (otherIndex >= 0) merged[otherIndex] = target;
+        else merged.Add(target);
+    }
+
+    private static void PopulateHybridTokens(ResourceDictionary resources, bool isDark)
     {
         if (isDark)
         {
@@ -197,6 +232,9 @@ public static class UnifiedDesktopPalette
             SetBrush(resources, "Hybrid.BrowseGold", "#E0A24A");
             SetBrush(resources, "Hybrid.BrowseText", "#F3F1EC");
             SetBrush(resources, "Hybrid.BrowseMuted", "#A39E96");
+
+            // 原生浏览页双主题语义 Token（炭黑琥珀金）
+            ApplyBrowseTokensDark(resources);
 
             // 仪表盘与 HeroCard
             SetBrush(resources, "Dashboard.ButtonHoverBg", "#303137");
@@ -362,6 +400,9 @@ public static class UnifiedDesktopPalette
             SetBrush(resources, "Hybrid.BrowseText", "#171B21");
             SetBrush(resources, "Hybrid.BrowseMuted", "#505865");
 
+            // 原生浏览页双主题语义 Token（霜月清晖）
+            ApplyBrowseTokensLight(resources);
+
             // 仪表盘与 HeroCard
             SetBrush(resources, "Dashboard.ButtonHoverBg", "#EAEFF6");
             SetBrush(resources, "Dashboard.ButtonPressedBg", "#FBF1E0");
@@ -478,6 +519,284 @@ public static class UnifiedDesktopPalette
         var brush = new SolidColorBrush(color);
         brush.Freeze();
         resources[brushKey] = brush;
+    }
+
+    private static void SetColor(ResourceDictionary resources, string key, string hex)
+    {
+        var color = (Color)ColorConverter.ConvertFromString(hex);
+        if (!resources.Contains(key) || resources[key] is not Color existing || existing != color)
+            resources[key] = color;
+    }
+
+    private static void ApplyBrowseTokensDark(ResourceDictionary r)
+    {
+        SetBrush(r, "Browse.Canvas", "#141414");
+        SetBrush(r, "Browse.Raised", "#1C1C1C");
+        SetBrush(r, "Browse.Raised2", "#242424");
+        SetBrush(r, "Browse.InputBg", "#101010");
+        SetBrush(r, "Browse.FilterBg", "#171717");
+        SetBrush(r, "Browse.Line", "#2E2E2E");
+        SetBrush(r, "Browse.LineStrong", "#3A3A3A");
+        SetBrush(r, "Browse.Ink", "#F3F1EC");
+        SetBrush(r, "Browse.InkSoft", "#D4CDC3");
+        SetBrush(r, "Browse.InkMeta", "#E6DFD6");
+        SetBrush(r, "Browse.Muted", "#A39E96");
+        SetBrush(r, "Browse.Faint", "#7D7872");
+        SetBrush(r, "Browse.Placeholder", "#6F6A64");
+        SetBrush(r, "Browse.Gold", "#E0A24A");
+        SetBrush(r, "Browse.GoldHot", "#F0B15A");
+        SetBrush(r, "Browse.GoldDeep", "#D0892E");
+        SetBrush(r, "Browse.FocusRing", "#F3D7A2");
+        SetBrush(r, "Browse.Button", "#E39B3A");
+        SetBrush(r, "Browse.ButtonBorder", "#F0C27A");
+        SetBrush(r, "Browse.ButtonHover", "#F0B15A");
+        SetBrush(r, "Browse.ButtonHoverBorder", "#FFE1AE");
+        SetBrush(r, "Browse.ButtonPressed", "#D0892E");
+        SetBrush(r, "Browse.ButtonInk", "#1B140C");
+        SetBrush(r, "Browse.GhostBg", "#201E1C");
+        SetBrush(r, "Browse.BtnHoverBg", "#2C2824");
+        SetBrush(r, "Browse.BtnHoverBorder", "#6A5434");
+        SetBrush(r, "Browse.CancelBg", "#241816");
+        SetBrush(r, "Browse.CancelHoverBg", "#3A241E");
+        SetBrush(r, "Browse.CancelBorder", "#A86858");
+        SetBrush(r, "Browse.Danger", "#E7B1A6");
+        SetBrush(r, "Browse.Ok", "#B7C3A4");
+        SetBrush(r, "Browse.StatusDotLive", "#E0A24A");
+        SetBrush(r, "Browse.StatusDotBusy", "#A89878");
+        SetBrush(r, "Browse.StatusDotOffline", "#6A645C");
+        SetColor(r, "Browse.ShadowColor", "#000000");
+
+        SetBrush(r, "Browse.TabActiveBg", "#392C1B");
+        SetBrush(r, "Browse.TabActiveBorder", "#75552D");
+        SetBrush(r, "Browse.TabActiveFg", "#F5C987");
+        SetBrush(r, "Browse.TabHoverBg", "#2C2824");
+        SetBrush(r, "Browse.ChipBg", "#171717");
+        SetBrush(r, "Browse.ChipBorder", "#2E2E2E");
+        SetBrush(r, "Browse.CheckBorder", "#66615B");
+        SetBrush(r, "Browse.CheckTick", "#1B140C");
+        SetBrush(r, "Browse.ChipCheckedBg", "#30281B");
+        SetBrush(r, "Browse.ChipCheckedBorder", "#E0A24A");
+        SetBrush(r, "Browse.PopupBg", "#1A1A1A");
+        SetBrush(r, "Browse.PopupBorder", "#3A342D");
+        SetBrush(r, "Browse.PopupItemHoverBg", "#2A241C");
+        SetBrush(r, "Browse.PopupItemCheckedBg", "#30281B");
+        SetBrush(r, "Browse.PopupItemCheckedFg", "#F5C987");
+        SetBrush(r, "Browse.CardHoverBg", "#201D19");
+        SetBrush(r, "Browse.CardHoverBorder", "#6A5434");
+        SetBrush(r, "Browse.CardHoverRing", "#28E0A24A");
+        SetBrush(r, "Browse.ThumbBorder", "#14FFFFFF");
+        SetLinearGradient(r, "Browse.CardArtBg", new Point(0.2, 0), new Point(0.8, 1), ("#3A332C", 0), ("#221E1A", 0.65));
+        SetBrush(r, "Browse.ArtStripeColor", "#10FFFFFF");
+        SetTileLineBrush(r, "Browse.ArtStripeBrush", 9, new Rect(8, 0, 1, 9), "#10FFFFFF");
+        SetBrush(r, "Browse.BadgeGoldBg", "#3A2E1C");
+        SetBrush(r, "Browse.BadgeGoldBorder", "#6A5434");
+        SetBrush(r, "Browse.BadgeGoldFg", "#F0D7AD");
+        SetBrush(r, "Browse.BadgeCatalogBg", "#2A2A2A");
+        SetBrush(r, "Browse.BadgeCatalogFg", "#D9D0C4");
+        SetBrush(r, "Browse.PillBg", "#1A1A1A");
+        SetBrush(r, "Browse.PillUpdateBg", "#1A1A1A");
+        SetBrush(r, "Browse.PillUpdateBorder", "#6A5434");
+        SetBrush(r, "Browse.PillUpdateFg", "#F0D7AD");
+        SetBrush(r, "Browse.PillInstalledBg", "#1A1A1A");
+        SetBrush(r, "Browse.PillInstalledBorder", "#4D5644");
+        SetBrush(r, "Browse.PillInstalledFg", "#B7C3A4");
+        SetBrush(r, "Browse.SkeletonBg", "#262626");
+        SetBrush(r, "Browse.SkeletonShimmer", "#32302C");
+
+        SetBrush(r, "Browse.HeroBase", "#171513");
+        SetBrush(r, "Browse.HeroBorder", "#2A2724");
+        SetLinearGradient(r, "Browse.HeroSky", new Point(0.13, 0), new Point(0.87, 1),
+            ("#2A261F", 0), ("#1B1815", 0.46), ("#12100E", 1));
+        SetLinearGradient(r, "Browse.HeroBottomFade", new Point(0, 0), new Point(0, 1),
+            ("#00100E0C", 0.62), ("#FF100E0C", 1));
+        SetBrush(r, "Browse.HeroGridV", "#08FFFFFF");
+        SetBrush(r, "Browse.HeroGridH", "#05FFFFFF");
+        SetTileLineBrush(r, "Browse.HeroGridVBrush", 23, new Rect(22, 0, 1, 23), "#08FFFFFF");
+        SetTileLineBrush(r, "Browse.HeroGridHBrush", 23, new Rect(0, 22, 23, 1), "#05FFFFFF");
+        SetBrush(r, "Browse.HeroSun", "#57A68456");
+        SetBrush(r, "Browse.HeroRidgeFar", "#474A4036");
+        SetBrush(r, "Browse.HeroRidgeMid", "#8C3A332C");
+        SetBrush(r, "Browse.HeroRidgeNear", "#FF221E1A");
+        SetBrush(r, "Browse.HeroPath", "#386B5438");
+        SetBrush(r, "Browse.HeroBlockMain", "#476D5B42");
+        SetBrush(r, "Browse.HeroBlockSub1", "#475C4C38");
+        SetBrush(r, "Browse.HeroBlockSub2", "#474E4030");
+        SetLinearGradient(r, "Browse.HeroScrim", new Point(0, 0), new Point(1, 0),
+            ("#F2141414", 0), ("#C4141414", 0.46), ("#66141414", 1));
+        SetLinearGradient(r, "Browse.HeroRemoteScrim", new Point(0, 0), new Point(1, 0),
+            ("#FA141414", 0), ("#DD141414", 0.48), ("#40141414", 1));
+
+        SetBrush(r, "Browse.RecBg", "#171717");
+        SetBrush(r, "Browse.RecBorder", "#252525");
+        SetBrush(r, "Browse.RecHoverBg", "#201F1D");
+        SetBrush(r, "Browse.RecHoverBorder", "#38332C");
+        SetLinearGradient(r, "Browse.RecSelectedBg", new Point(0, 0), new Point(1, 0),
+            ("#1FE0A24A", 0), ("#0AE0A24A", 0.55), ("#B8222222", 1));
+        SetBrush(r, "Browse.RecSelectedBorder", "#61E0A24A");
+        SetLinearGradient(r, "Browse.RecSelectedMarker", new Point(0, 0), new Point(0, 1),
+            ("#E0A24A", 0), ("#E0A24A", 1));
+        SetBrush(r, "Browse.RecSelectedThumbBorder", "#57E0A24A");
+        SetBrush(r, "Browse.RecSelectedBottomEdge", "#14FFE8BA");
+        SetBrush(r, "Browse.RecSelectedTitle", "#F3DDB4");
+        SetBrush(r, "Browse.RecSelectedSub", "#B7AE9F");
+
+        SetRadialGradient(r, "Browse.SponsorGlow", new Point(0, 0), 1.20, 1.60,
+            ("#FF2A2116", 0), ("#002A2116", 0.58));
+        SetBrush(r, "Browse.SponsorHoverBg", "#211E1A");
+        SetBrush(r, "Browse.SponsorOfferBg", "#392C1B");
+        SetBrush(r, "Browse.SponsorOfferBorder", "#75552D");
+        SetBrush(r, "Browse.SponsorOfferMain", "#F5C987");
+        SetBrush(r, "Browse.SponsorOfferSub", "#D9B47A");
+        SetBrush(r, "Browse.SponsorDotsPlate", "#AD101010");
+        SetBrush(r, "Browse.SponsorDotsBorder", "#00000000");
+        SetBrush(r, "Browse.SponsorDotIdle", "#61F3F1EC");
+        SetBrush(r, "Browse.SponsorDotHover", "#B8F3F1EC");
+        SetBrush(r, "Browse.NoticeText", "#D9D0C4");
+        SetBrush(r, "Browse.UrlWarn", "#E6C48A");
+        SetBrush(r, "Browse.WaitTrack", "#3A342C");
+    }
+
+    private static void ApplyBrowseTokensLight(ResourceDictionary r)
+    {
+        SetBrush(r, "Browse.Canvas", "#F3F5F8");
+        SetBrush(r, "Browse.Raised", "#FFFFFF");
+        SetBrush(r, "Browse.Raised2", "#EBEEF4");
+        SetBrush(r, "Browse.InputBg", "#FFFFFF");
+        SetBrush(r, "Browse.FilterBg", "#FFFFFF");
+        SetBrush(r, "Browse.Line", "#DFE4EC");
+        SetBrush(r, "Browse.LineStrong", "#C8D0DC");
+        SetBrush(r, "Browse.Ink", "#171B21");
+        SetBrush(r, "Browse.InkSoft", "#39414E");
+        SetBrush(r, "Browse.InkMeta", "#262E3A");
+        SetBrush(r, "Browse.Muted", "#505865");
+        SetBrush(r, "Browse.Faint", "#666F7D");
+        SetBrush(r, "Browse.Placeholder", "#7D8694");
+        SetBrush(r, "Browse.Gold", "#9A600D");
+        SetBrush(r, "Browse.GoldHot", "#7B4A07");
+        SetBrush(r, "Browse.GoldDeep", "#C98B2E");
+        SetBrush(r, "Browse.FocusRing", "#C98B2E");
+        SetBrush(r, "Browse.Button", "#E09B36");
+        SetBrush(r, "Browse.ButtonBorder", "#CE8823");
+        SetBrush(r, "Browse.ButtonHover", "#CE8823");
+        SetBrush(r, "Browse.ButtonHoverBorder", "#B47214");
+        SetBrush(r, "Browse.ButtonPressed", "#BA781A");
+        SetBrush(r, "Browse.ButtonInk", "#1A140B");
+        SetBrush(r, "Browse.GhostBg", "#FFFFFF");
+        SetBrush(r, "Browse.BtnHoverBg", "#E8EDF5");
+        SetBrush(r, "Browse.BtnHoverBorder", "#C99A4E");
+        SetBrush(r, "Browse.CancelBg", "#FCECEC");
+        SetBrush(r, "Browse.CancelHoverBg", "#F8D8D6");
+        SetBrush(r, "Browse.CancelBorder", "#E2A19D");
+        SetBrush(r, "Browse.Danger", "#B63934");
+        SetBrush(r, "Browse.Ok", "#2F6B48");
+        SetBrush(r, "Browse.StatusDotLive", "#9A600D");
+        SetBrush(r, "Browse.StatusDotBusy", "#C99A4E");
+        SetBrush(r, "Browse.StatusDotOffline", "#8C97A8");
+        SetColor(r, "Browse.ShadowColor", "#171B21");
+
+        SetBrush(r, "Browse.TabActiveBg", "#FFFFFF");
+        SetBrush(r, "Browse.TabActiveBorder", "#CFD7E4");
+        SetBrush(r, "Browse.TabActiveFg", "#171B21");
+        SetBrush(r, "Browse.TabHoverBg", "#EEF2F8");
+        SetBrush(r, "Browse.ChipBg", "#F6F8FB");
+        SetBrush(r, "Browse.ChipBorder", "#DFE4EC");
+        SetBrush(r, "Browse.CheckBorder", "#9AA4B2");
+        SetBrush(r, "Browse.CheckTick", "#FFFFFF");
+        SetBrush(r, "Browse.ChipCheckedBg", "#FFFFFF");
+        SetBrush(r, "Browse.ChipCheckedBorder", "#D6A456");
+        SetBrush(r, "Browse.PopupBg", "#FFFFFF");
+        SetBrush(r, "Browse.PopupBorder", "#C8D0DC");
+        SetBrush(r, "Browse.PopupItemHoverBg", "#EFF3F8");
+        SetBrush(r, "Browse.PopupItemCheckedBg", "#EDF1F7");
+        SetBrush(r, "Browse.PopupItemCheckedFg", "#171B21");
+        SetBrush(r, "Browse.CardHoverBg", "#FFFFFF");
+        SetBrush(r, "Browse.CardHoverBorder", "#D4B178");
+        SetBrush(r, "Browse.CardHoverRing", "#38D4B178");
+        SetBrush(r, "Browse.ThumbBorder", "#14171B21");
+        SetLinearGradient(r, "Browse.CardArtBg", new Point(0.2, 0), new Point(0.8, 1), ("#E8ECF2", 0), ("#F4F6FA", 0.65));
+        SetBrush(r, "Browse.ArtStripeColor", "#08171B21");
+        SetTileLineBrush(r, "Browse.ArtStripeBrush", 9, new Rect(8, 0, 1, 9), "#08171B21");
+        SetBrush(r, "Browse.BadgeGoldBg", "#FBF1E0");
+        SetBrush(r, "Browse.BadgeGoldBorder", "#DEC08C");
+        SetBrush(r, "Browse.BadgeGoldFg", "#7B4A07");
+        SetBrush(r, "Browse.BadgeCatalogBg", "#EBEEF4");
+        SetBrush(r, "Browse.BadgeCatalogFg", "#3D4552");
+        SetBrush(r, "Browse.PillBg", "#F4F6FA");
+        SetBrush(r, "Browse.PillUpdateBg", "#FBF1E0");
+        SetBrush(r, "Browse.PillUpdateBorder", "#DEC08C");
+        SetBrush(r, "Browse.PillUpdateFg", "#9A600D");
+        SetBrush(r, "Browse.PillInstalledBg", "#E7F4EC");
+        SetBrush(r, "Browse.PillInstalledBorder", "#B4D9C2");
+        SetBrush(r, "Browse.PillInstalledFg", "#2F6B48");
+        SetBrush(r, "Browse.SkeletonBg", "#E6EBF2");
+        SetBrush(r, "Browse.SkeletonShimmer", "#F2F5FA");
+
+        SetBrush(r, "Browse.HeroBase", "#EDF1F6");
+        SetBrush(r, "Browse.HeroBorder", "#DFE4EC");
+        SetLinearGradient(r, "Browse.HeroSky", new Point(0.13, 0), new Point(0.87, 1),
+            ("#E8EEF6", 0), ("#F4F6FA", 0.48), ("#F3EEE4", 1));
+        SetLinearGradient(r, "Browse.HeroBottomFade", new Point(0, 0), new Point(0, 1),
+            ("#00E8EDF4", 0.62), ("#FFE8EDF4", 1));
+        SetBrush(r, "Browse.HeroGridV", "#08171B21");
+        SetBrush(r, "Browse.HeroGridH", "#06171B21");
+        SetTileLineBrush(r, "Browse.HeroGridVBrush", 23, new Rect(22, 0, 1, 23), "#08171B21");
+        SetTileLineBrush(r, "Browse.HeroGridHBrush", 23, new Rect(0, 22, 23, 1), "#06171B21");
+        SetBrush(r, "Browse.HeroSun", "#42E09B36");
+        SetBrush(r, "Browse.HeroRidgeFar", "#3896AABF");
+        SetBrush(r, "Browse.HeroRidgeMid", "#477E92A8");
+        SetBrush(r, "Browse.HeroRidgeNear", "#4D677B92");
+        SetBrush(r, "Browse.HeroPath", "#38C99A4E");
+        SetBrush(r, "Browse.HeroBlockMain", "#40B59564");
+        SetBrush(r, "Browse.HeroBlockSub1", "#409D8259");
+        SetBrush(r, "Browse.HeroBlockSub2", "#408E7550");
+        SetLinearGradient(r, "Browse.HeroScrim", new Point(0, 0), new Point(1, 0),
+            ("#F2F3F5F8", 0), ("#D1F3F5F8", 0.48), ("#57F3F5F8", 1));
+        SetLinearGradient(r, "Browse.HeroRemoteScrim", new Point(0, 0), new Point(1, 0),
+            ("#F5FFFFFF", 0), ("#DBFFFFFF", 0.50), ("#47FFFFFF", 1));
+
+        SetBrush(r, "Browse.RecBg", "#F6F8FB");
+        SetBrush(r, "Browse.RecBorder", "#E4E9F1");
+        SetBrush(r, "Browse.RecHoverBg", "#EEF2F8");
+        SetBrush(r, "Browse.RecHoverBorder", "#CFD7E4");
+        SetBrush(r, "Browse.RecSelectedBg", "#FFFFFF");
+        SetBrush(r, "Browse.RecSelectedBorder", "#CFD7E4");
+        SetLinearGradient(r, "Browse.RecSelectedMarker", new Point(0, 0), new Point(0, 1),
+            ("#E5A33D", 0), ("#C68422", 1));
+        SetBrush(r, "Browse.RecSelectedThumbBorder", "#1F171B21");
+        SetBrush(r, "Browse.RecSelectedBottomEdge", "#18171B21");
+        SetBrush(r, "Browse.RecSelectedTitle", "#171B21");
+        SetBrush(r, "Browse.RecSelectedSub", "#5A6372");
+
+        SetRadialGradient(r, "Browse.SponsorGlow", new Point(0, 0), 1.20, 1.60,
+            ("#FFFBF1E0", 0), ("#00FBF1E0", 0.58));
+        SetBrush(r, "Browse.SponsorHoverBg", "#FCFDFE");
+        SetBrush(r, "Browse.SponsorOfferBg", "#FBF1E0");
+        SetBrush(r, "Browse.SponsorOfferBorder", "#DEC08C");
+        SetBrush(r, "Browse.SponsorOfferMain", "#7B4A07");
+        SetBrush(r, "Browse.SponsorOfferSub", "#9A600D");
+        SetBrush(r, "Browse.SponsorDotsPlate", "#D1FFFFFF");
+        SetBrush(r, "Browse.SponsorDotsBorder", "#D9C8D0DC");
+        SetBrush(r, "Browse.SponsorDotIdle", "#47171B21");
+        SetBrush(r, "Browse.SponsorDotHover", "#8C171B21");
+        SetBrush(r, "Browse.NoticeText", "#2B3340");
+        SetBrush(r, "Browse.UrlWarn", "#9A600D");
+        SetBrush(r, "Browse.WaitTrack", "#DFE4EC");
+    }
+
+    private static void SetTileLineBrush(ResourceDictionary resources, string key, double tileSize, Rect lineRect, string hex)
+    {
+        var fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        fill.Freeze();
+        var drawing = new GeometryDrawing(fill, null, new RectangleGeometry(lineRect));
+        drawing.Freeze();
+        var brush = new DrawingBrush(drawing)
+        {
+            TileMode = TileMode.Tile,
+            Viewport = new Rect(0, 0, tileSize, tileSize),
+            ViewportUnits = BrushMappingMode.Absolute
+        };
+        brush.Freeze();
+        resources[key] = brush;
     }
 
     private static void SetBrush(ResourceDictionary resources, string key, string hex)

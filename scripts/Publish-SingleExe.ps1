@@ -231,7 +231,6 @@ function Test-FileContainsText([string]$Path, [string]$Name) {
 
 function Assert-NoMissingLibraries([string]$PublishDir, [string]$LauncherExe) {
     $requiredLibs = [System.Collections.Generic.List[string]]::new()
-    $requiredLibs.Add('WebView2Loader.dll')
     $requiredLibs.Add('e_sqlite3.dll')
     if ($Architecture -eq 'x64') {
         $requiredLibs.Add('pcl_native.dll')
@@ -288,7 +287,7 @@ function Copy-PublishPayload([string]$PublishDir, [string]$Stage) {
 
 function Copy-FixedRuntime([string]$Stage) {
     if ([string]::IsNullOrWhiteSpace($FixedRuntimeDirectory)) {
-        Write-Step '未嵌入 WebView2 Fixed Version。WebView2Loader 仍必须在包内；浏览器运行时未打进 exe，以减小体积。'
+        Write-Step '原生浏览页已启用，不再强制依赖或嵌入 WebView2 Runtime。'
         return
     }
     $root = [System.IO.Path]::GetFullPath($FixedRuntimeDirectory)

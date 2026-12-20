@@ -46,8 +46,8 @@ public partial class HybridWindowTransition : UserControl
         ThemeSnapshot.Source = snapshot;
         ThemeSnapshot.Visibility = Visibility.Visible;
 
-        // 兜底保护：若后续未触发揭幕，及时释放快照避免画面停滞
-        ScheduleFinish(generation, Delay(420, scale), Stop);
+        // 兜底保护：ContextIdle 优先级低于 CommitThemeTransition 的 Loaded，防止重载帧期间兜底提前取消揭幕
+        ScheduleFinish(generation, TimeSpan.FromMilliseconds(2000), Stop, DispatcherPriority.ContextIdle);
         return generation;
     }
 
@@ -419,10 +419,10 @@ public partial class HybridWindowTransition : UserControl
         OrbitRotation.BeginAnimation(RotateTransform.AngleProperty, null);
     }
 
-    private void ScheduleFinish(int generation, TimeSpan delay, Action callback)
+    private void ScheduleFinish(int generation, TimeSpan delay, Action callback, DispatcherPriority priority = DispatcherPriority.Render)
     {
         _finishTimer?.Stop();
-        _finishTimer = new DispatcherTimer(DispatcherPriority.Render, Dispatcher) { Interval = delay };
+        _finishTimer = new DispatcherTimer(priority, Dispatcher) { Interval = delay };
         _finishTimer.Tick += (_, _) =>
         {
             _finishTimer?.Stop();

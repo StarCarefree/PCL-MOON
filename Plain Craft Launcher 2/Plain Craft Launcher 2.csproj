@@ -80,7 +80,6 @@
         <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.3" />
         <PackageReference Include="System.Net.Http" Version="4.3.4" />
         <PackageReference Include="System.Text.RegularExpressions" Version="4.3.1" />
-        <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\PCL.Core\PCL.Core.csproj" />
@@ -121,20 +120,6 @@
         <Resource Include="Resources\**" />
         <Resource Remove="Resources\pcl-moon-startup-helper-*.jar" />
         <EmbeddedResource Include="metadata.json" />
-    </ItemGroup>
-    <ItemGroup>
-        <EmbeddedResource Include="Modules\WebUi\www\index.html">
-            <LogicalName>PCL.WebUi.www.index.html</LogicalName>
-        </EmbeddedResource>
-        <EmbeddedResource Include="Modules\WebUi\www\app.css">
-            <LogicalName>PCL.WebUi.www.app.css</LogicalName>
-        </EmbeddedResource>
-        <EmbeddedResource Include="Modules\WebUi\www\explorer-identity.js">
-            <LogicalName>PCL.WebUi.www.explorer-identity.js</LogicalName>
-        </EmbeddedResource>
-        <EmbeddedResource Include="Modules\WebUi\www\app.js">
-            <LogicalName>PCL.WebUi.www.app.js</LogicalName>
-        </EmbeddedResource>
     </ItemGroup>
     <ItemGroup>
         <EmbeddedResource Include="..\tools\multiplayer-agent\build\pcl-moon-multiplayer-agent.jar">

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -96,7 +97,13 @@ public static class PlatformPackCatalog
         ValidateSource(source);
         BrowseResourceTypes.RequireSupported(source, resourceType);
         if (page is < 1 or > MaxPage) throw new ArgumentOutOfRangeException(nameof(page));
-        var root = ReadJson(json);
+        return ParsePage(source, ReadJson(json), page, resourceType);
+    }
+    internal static PlatformPackPage ParsePage(string source, JsonObject root, int page, string resourceType = "modpack")
+    {
+        ValidateSource(source);
+        BrowseResourceTypes.RequireSupported(source, resourceType);
+        if (page is < 1 or > MaxPage) throw new ArgumentOutOfRangeException(nameof(page));
         var array = root[source == "curseforge" ? "data" : "hits"] as JsonArray ?? throw new InvalidDataException("平台列表缺少条目数组。");
         var totalNode = source == "curseforge" ? root["pagination"]?["totalCount"] : root["total_hits"];
         if (totalNode is not JsonValue totalValue || !totalValue.TryGetValue<int>(out var total) || total < 0)
@@ -108,7 +115,12 @@ public static class PlatformPackCatalog
     {
         ValidateId(source, expectedId);
         BrowseResourceTypes.RequireSupported(source, resourceType);
-        var root = ReadJson(json);
+        return ParseDetail(source, ReadJson(json), expectedId, resourceType);
+    }
+    internal static PlatformPack ParseDetail(string source, JsonObject root, string expectedId, string resourceType = "modpack")
+    {
+        ValidateId(source, expectedId);
+        BrowseResourceTypes.RequireSupported(source, resourceType);
         var pack = ParsePack(source, source == "curseforge" ? root["data"] as JsonObject ?? throw new InvalidDataException("CurseForge 未返回项目信息。") : root, resourceType);
         if (pack.ProjectId != expectedId) throw new InvalidDataException("平台返回的项目与请求不符。");
         return pack;
@@ -175,13 +187,21 @@ public static class PlatformPackCatalog
     }
 }
 
-/// <summary>Small TTL cache and cancellable queue; no endpoint may be supplied by the browser.</summary>
+/// <summary>Small TTL cache with per-key single-flight coalescing; no endpoint may be supplied by the browser.</summary>
 public sealed class PlatformPackClient(Func<Uri, CancellationToken, Task<string>> fetch)
 {
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<string, (DateTimeOffset At, object Value)> _cache = new();
-    private readonly Dictionary<string, string[]> _authors = new();
-    private readonly Dictionary<string, string> _latestVersions = new();
+    private readonly ConcurrentDictionary<string, (DateTimeOffset At, object Value)> _cache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<Task<object>>> _inflight = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string[]> _authors = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _latestVersions = new(StringComparer.Ordinal);
+    private readonly object _evictLock = new();
+
+    public void TrimCache()
+    {
+        _cache.Clear();
+        _authors.Clear();
+        _latestVersions.Clear();
+    }
 
     public async Task<PlatformPackPage> GetPageAsync(string source, int page, string query = "", string minecraft = "", string loader = "", string sort = "relevance", CancellationToken token = default, string resourceType = "modpack", string category = "")
     {
@@ -194,17 +214,18 @@ public sealed class PlatformPackClient(Func<Uri, CancellationToken, Task<string>
         return (PlatformPackPage)await CachedAsync(address, async ct =>
         {
             var json = await fetch(address, ct).ConfigureAwait(false);
-            var result = PlatformPackCatalog.ParsePage(source, json, page, resourceType);
+            var root = PlatformPackCatalog.ReadJson(json);
+            var result = PlatformPackCatalog.ParsePage(source, root, page, resourceType);
             foreach (var pack in result.Items) if (pack.Authors.Length > 0) _authors[resourceType + ":" + pack.Id] = pack.Authors;
             if (source == "modrinth")
-                foreach (var hit in PlatformPackCatalog.Array(PlatformPackCatalog.ReadJson(json)["hits"]).OfType<JsonObject>())
+                foreach (var hit in PlatformPackCatalog.Array(root["hits"]).OfType<JsonObject>())
                 {
                     var projectId = PlatformPackCatalog.Str(hit, "project_id");
                     var releaseId = PlatformPackCatalog.Str(hit, "latest_version");
                     if (Regex.IsMatch(releaseId, "^[a-zA-Z0-9]{8}$")) _latestVersions[resourceType + ":modrinth-" + projectId] = releaseId;
                 }
-            if (_authors.Count > 2048) _authors.Clear();
-            if (_latestVersions.Count > 2048) _latestVersions.Clear();
+            if (_authors.Count > 256) _authors.Clear();
+            if (_latestVersions.Count > 256) _latestVersions.Clear();
             return result;
         }, token, resourceType).ConfigureAwait(false);
     }
@@ -215,7 +236,8 @@ public sealed class PlatformPackClient(Func<Uri, CancellationToken, Task<string>
         return (PlatformPack)await CachedAsync(address, async ct =>
         {
             var json = await fetch(address, ct).ConfigureAwait(false);
-            var pack = PlatformPackCatalog.ParseDetail(source, json, id, resourceType);
+            var root = PlatformPackCatalog.ReadJson(json);
+            var pack = PlatformPackCatalog.ParseDetail(source, root, id, resourceType);
             if (source == "curseforge")
             {
                 try
@@ -228,7 +250,6 @@ public sealed class PlatformPackClient(Func<Uri, CancellationToken, Task<string>
             }
             else
             {
-                var root = PlatformPackCatalog.ReadJson(json);
                 var version = PlatformPackCatalog.Str(root, "latest_version", _latestVersions.GetValueOrDefault(resourceType + ":" + pack.Id, ""));
                 // Project responses don't always contain latest_version; version IDs are never shown as release numbers.
                 if (Regex.IsMatch(version, "^[a-zA-Z0-9]{8}$"))
@@ -267,18 +288,35 @@ public sealed class PlatformPackClient(Func<Uri, CancellationToken, Task<string>
     }
     private async Task<object> CachedAsync(Uri address, Func<CancellationToken, Task<object>> build, CancellationToken token, string resourceType)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(55));
-        await _gate.WaitAsync(deadline.Token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        var key = resourceType + ":" + address.AbsoluteUri;
+        if (_cache.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow - cached.At < TimeSpan.FromMinutes(2))
+            return cached.Value;
+        // 共享同一飞行任务且隔离单个调用方取消，防止取消连坐并消除跨源串行锁争用。
+        var lazy = _inflight.GetOrAdd(key, _ => new Lazy<Task<object>>(() => FetchAndCacheAsync(key, build)));
+        return await lazy.Value.WaitAsync(token).ConfigureAwait(false);
+    }
+
+    private async Task<object> FetchAndCacheAsync(string key, Func<CancellationToken, Task<object>> build)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(55));
         try
         {
-            var key = resourceType + ":" + address.AbsoluteUri;
-            if (_cache.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow - cached.At < TimeSpan.FromMinutes(2)) return cached.Value;
             var value = await build(deadline.Token).ConfigureAwait(false);
-            if (_cache.Count >= 64) _cache.Remove(_cache.MinBy(p => p.Value.At).Key);
-            _cache[key] = (DateTimeOffset.UtcNow, value);
+            lock (_evictLock)
+            {
+                if (_cache.Count >= 24)
+                {
+                    var oldest = _cache.MinBy(p => p.Value.At).Key;
+                    if (oldest is not null) _cache.TryRemove(oldest, out _);
+                }
+                _cache[key] = (DateTimeOffset.UtcNow, value);
+            }
             return value;
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            _inflight.TryRemove(key, out _);
+        }
     }
 }

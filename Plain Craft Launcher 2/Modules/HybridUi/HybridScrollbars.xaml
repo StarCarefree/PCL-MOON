@@ -9,10 +9,20 @@
     <Style x:Key="Hybrid.ScrollThumb" TargetType="Thumb">
         <Setter Property="Template">
             <Setter.Value><ControlTemplate TargetType="Thumb">
-                <Border x:Name="Grip" Background="{DynamicResource Hybrid.ScrollThumbBg}" CornerRadius="4" Margin="3,1" />
+                <Border Background="Transparent" SnapsToDevicePixels="True">
+                    <Border x:Name="Grip" Background="{DynamicResource Hybrid.ScrollThumbBg}" CornerRadius="3.5" Margin="4,2" />
+                </Border>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource Hybrid.ScrollThumbHoverBg}" /></Trigger>
-                    <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource Hybrid.ScrollThumbDragBg}" /></Trigger>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Grip" Property="Background" Value="{DynamicResource Hybrid.ScrollThumbHoverBg}" />
+                        <Setter TargetName="Grip" Property="Margin" Value="2.5,2" />
+                        <Setter TargetName="Grip" Property="CornerRadius" Value="4.5" />
+                    </Trigger>
+                    <Trigger Property="IsDragging" Value="True">
+                        <Setter TargetName="Grip" Property="Background" Value="{DynamicResource Hybrid.ScrollThumbDragBg}" />
+                        <Setter TargetName="Grip" Property="Margin" Value="2.5,2" />
+                        <Setter TargetName="Grip" Property="CornerRadius" Value="4.5" />
+                    </Trigger>
                 </ControlTemplate.Triggers>
             </ControlTemplate></Setter.Value>
         </Setter>
@@ -20,7 +30,7 @@
     <Style x:Key="Hybrid.ScrollBar" TargetType="ScrollBar">
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="Focusable" Value="False" />
-        <Setter Property="Width" Value="12" />
+        <Setter Property="Width" Value="14" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Template"><Setter.Value>
@@ -33,8 +43,8 @@
                            ViewportSize="{TemplateBinding ViewportSize}">
                         <!-- WPF Track 不读取 Thumb.MinHeight，需通过系统按钮尺寸键的 0.5 倍控制最小滑块长度，避免长列表被 LayoutClip 截断 -->
                         <Track.Resources>
-                            <sys:Double x:Key="{x:Static SystemParameters.VerticalScrollBarButtonHeightKey}">56</sys:Double>
-                            <sys:Double x:Key="{x:Static SystemParameters.HorizontalScrollBarButtonWidthKey}">56</sys:Double>
+                            <sys:Double x:Key="{x:Static SystemParameters.VerticalScrollBarButtonHeightKey}">80</sys:Double>
+                            <sys:Double x:Key="{x:Static SystemParameters.HorizontalScrollBarButtonWidthKey}">80</sys:Double>
                         </Track.Resources>
                         <Track.DecreaseRepeatButton><RepeatButton x:Name="Before" Command="{x:Static ScrollBar.PageUpCommand}" Style="{StaticResource Hybrid.ScrollPage}" /></Track.DecreaseRepeatButton>
                         <Track.Thumb><Thumb x:Name="Grip" Style="{StaticResource Hybrid.ScrollThumb}" /></Track.Thumb>
@@ -42,10 +52,10 @@
                     </Track>
                 </Grid>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Rail" Property="Opacity" Value="1" /></Trigger>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Rail" Property="Opacity" Value="0.85" /></Trigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.25" /></Trigger>
                     <Trigger Property="Orientation" Value="Horizontal">
-                        <Setter Property="Width" Value="Auto" /><Setter Property="Height" Value="12" />
+                        <Setter Property="Width" Value="Auto" /><Setter Property="Height" Value="14" />
                         <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
                         <Setter TargetName="Before" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}" />
                         <Setter TargetName="After" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}" />
