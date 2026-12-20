@@ -34,7 +34,8 @@
                       Margin="0,0,2,0"
                       Padding="0"
                       PreviewMouseWheel="MainScroll_PreviewMouseWheel">
-            <StackPanel MaxWidth="1360" Margin="24,18,22,26" HorizontalAlignment="Stretch">
+            <Grid UseLayoutRounding="False">
+            <StackPanel MaxWidth="1360" Margin="24,18,22,26" HorizontalAlignment="Stretch" UseLayoutRounding="True">
 
                 <!-- 1. 顶栏 Header -->
                 <Grid Margin="0,0,0,14">
@@ -520,6 +521,7 @@
                                                FontWeight="Bold" Foreground="{DynamicResource Browse.Ink}"
                                                TextTrimming="CharacterEllipsis" />
                                     <TextBlock x:Name="BannerDesc" Text="" FontSize="13" LineHeight="21"
+                                               LineStackingStrategy="BlockLineHeight"
                                                Foreground="{DynamicResource Browse.InkSoft}"
                                                HorizontalAlignment="Left" MaxWidth="500"
                                                TextWrapping="Wrap" MinHeight="42" MaxHeight="42" Margin="0,6,0,0" />
@@ -593,7 +595,9 @@
                                               VerticalAlignment="Stretch"
                                               Focusable="False" FocusVisualStyle="{x:Null}"
                                               PreviewMouseWheel="RecommendScroll_PreviewMouseWheel">
-                                    <StackPanel x:Name="RecommendList" Margin="0,0,6,0" />
+                                    <Grid UseLayoutRounding="False">
+                                        <StackPanel x:Name="RecommendList" Margin="0,0,6,0" UseLayoutRounding="True" />
+                                    </Grid>
                                 </ScrollViewer>
                             </DockPanel>
                         </Border>
@@ -682,6 +686,7 @@
                     </DockPanel>
                 </Border>
             </StackPanel>
+            </Grid>
         </ScrollViewer>
 
         <!-- Overlay 1: 资源详情弹窗（最大 1120px） -->

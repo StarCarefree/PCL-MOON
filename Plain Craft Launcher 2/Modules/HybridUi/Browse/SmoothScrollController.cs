@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,32 +12,43 @@ namespace PCL;
 
 internal sealed class SmoothScrollController : IDisposable
 {
+    private struct ScrollImpulse
+    {
+        public double Delta;
+        public double Elapsed;
+        public double Duration;
+    }
+
     private readonly ScrollViewer _viewer;
-    private readonly double _dampingRate;
     private readonly double _scale;
+    private readonly double _durationSeconds;
+    private readonly List<ScrollImpulse> _impulses = new(16);
     private readonly DragStartedEventHandler _dragStartedHandler;
     private readonly DragCompletedEventHandler _dragCompletedHandler;
     private readonly MouseButtonEventHandler _previewMouseDownHandler;
     private readonly KeyEventHandler _previewKeyDownHandler;
 
     private double _current;
-    private double _prevCurrent;
     private double _target;
     private double _lastAppliedOffset;
+    private double _minAppliedInAnim;
+    private double _maxAppliedInAnim;
+    private double _velocity;
     private bool _animating;
     private long _lastTick;
+    private TimeSpan _lastRenderingTime = TimeSpan.MinValue;
     private bool _userDraggingBar;
     private bool _disposed;
 
     public bool IsAnimating => _animating;
-    public bool IsScrollingFast => _animating && Math.Abs(_target - _current) > 8.0;
+    public bool IsScrollingFast => _animating && (_velocity > 120.0 || Math.Abs(_target - _current) > 4.0);
 
-    public SmoothScrollController(ScrollViewer viewer, double scale = 1.0, double dampingRate = 15.0)
+    public SmoothScrollController(ScrollViewer viewer, double scale = 1.0, double durationSeconds = 0.26)
     {
         _viewer = viewer;
         _scale = scale;
-        _dampingRate = dampingRate;
-        _current = _prevCurrent = _target = _lastAppliedOffset = viewer.VerticalOffset;
+        _durationSeconds = durationSeconds;
+        _current = _target = _lastAppliedOffset = _minAppliedInAnim = _maxAppliedInAnim = viewer.VerticalOffset;
 
         _dragStartedHandler = OnThumbDragStarted;
         _dragCompletedHandler = OnThumbDragCompleted;
@@ -58,18 +70,37 @@ internal sealed class SmoothScrollController : IDisposable
 
         var lines = SystemParameters.WheelScrollLines;
         if (lines <= 0) lines = 3;
-        var pixelsPerNotch = Math.Clamp(lines * 34.0, 68.0, 204.0) * _scale;
+        var pixelsPerNotch = Math.Clamp(lines * 36.0, 72.0, 216.0) * _scale;
         var deltaPx = -(wheelDelta / 120.0) * pixelsPerNotch;
 
         if (!_animating)
-            _current = _prevCurrent = _target = _lastAppliedOffset = _viewer.VerticalOffset;
+        {
+            _current = _target = _lastAppliedOffset = _minAppliedInAnim = _maxAppliedInAnim = _viewer.VerticalOffset;
+            _impulses.Clear();
+        }
+        else if (_impulses.Count > 0 && Math.Sign(deltaPx) != Math.Sign(_target - _current) && Math.Abs(_target - _current) > 1.0)
+        {
+            _impulses.Clear();
+            _target = _current;
+        }
 
-        _target = SnapOffset(_target + deltaPx, max);
+        var nextTarget = SnapOffset(_target + deltaPx, max);
+        var actualDelta = nextTarget - _target;
+        if (Math.Abs(actualDelta) < 1e-4) return;
+
+        _target = nextTarget;
+        _impulses.Add(new ScrollImpulse
+        {
+            Delta = actualDelta,
+            Elapsed = 0.0,
+            Duration = _durationSeconds
+        });
+
         if (!_animating)
         {
-            if (Math.Abs(_target - _current) < 0.01) return;
             _animating = true;
             _lastTick = Stopwatch.GetTimestamp();
+            _lastRenderingTime = TimeSpan.MinValue;
             CompositionTarget.Rendering += OnRendering;
         }
     }
@@ -81,17 +112,21 @@ internal sealed class SmoothScrollController : IDisposable
         var max = Math.Max(0.0, _viewer.ScrollableHeight);
         var snapped = SnapOffset(offset, max);
         _viewer.ScrollToVerticalOffset(snapped);
-        _current = _prevCurrent = _target = _lastAppliedOffset = snapped;
+        _current = _target = _lastAppliedOffset = _minAppliedInAnim = _maxAppliedInAnim = snapped;
     }
 
-    public void Stop()
+    public void Stop(bool syncFromViewer = true)
     {
         if (_animating)
         {
             _animating = false;
             CompositionTarget.Rendering -= OnRendering;
         }
-        _current = _prevCurrent = _target = _lastAppliedOffset = _viewer.VerticalOffset;
+        _impulses.Clear();
+        _velocity = 0.0;
+        _lastRenderingTime = TimeSpan.MinValue;
+        if (syncFromViewer)
+            _current = _target = _lastAppliedOffset = _minAppliedInAnim = _maxAppliedInAnim = _viewer.VerticalOffset;
     }
 
     private double GetDpiScaleY()
@@ -110,41 +145,77 @@ internal sealed class SmoothScrollController : IDisposable
         return Math.Clamp(snapped, 0.0, max);
     }
 
-    private void ApplyOffset(double snapped)
+    private static double EaseOutQuart(double u)
     {
-        if (Math.Abs(snapped - _lastAppliedOffset) < 1e-6 && Math.Abs(_viewer.VerticalOffset - snapped) < 1e-6)
+        if (u <= 0.0) return 0.0;
+        if (u >= 1.0) return 1.0;
+        var inv = 1.0 - u;
+        var inv2 = inv * inv;
+        return 1.0 - inv2 * inv2;
+    }
+
+    private void ApplyOffset(double offset)
+    {
+        if (Math.Abs(offset - _lastAppliedOffset) < 1e-6 && Math.Abs(_viewer.VerticalOffset - offset) < 1e-6)
             return;
-        _lastAppliedOffset = snapped;
-        _viewer.ScrollToVerticalOffset(snapped);
+        _lastAppliedOffset = offset;
+        if (offset < _minAppliedInAnim) _minAppliedInAnim = offset;
+        if (offset > _maxAppliedInAnim) _maxAppliedInAnim = offset;
+        _viewer.ScrollToVerticalOffset(offset);
     }
 
     private void OnRendering(object? sender, EventArgs e)
     {
         if (_disposed || !_animating) return;
 
-        var now = Stopwatch.GetTimestamp();
-        var dt = Math.Clamp((now - _lastTick) / (double)Stopwatch.Frequency, 0.001, 0.05);
-        _lastTick = now;
+        double dt;
+        if (e is RenderingEventArgs args)
+        {
+            if (args.RenderingTime == _lastRenderingTime) return;
+            dt = _lastRenderingTime == TimeSpan.MinValue
+                ? Math.Clamp((Stopwatch.GetTimestamp() - _lastTick) / (double)Stopwatch.Frequency, 0.004, 0.016)
+                : Math.Clamp((args.RenderingTime - _lastRenderingTime).TotalSeconds, 0.001, 0.04);
+            _lastRenderingTime = args.RenderingTime;
+        }
+        else
+        {
+            var now = Stopwatch.GetTimestamp();
+            dt = Math.Clamp((now - _lastTick) / (double)Stopwatch.Frequency, 0.001, 0.04);
+            _lastTick = now;
+        }
 
         var max = Math.Max(0.0, _viewer.ScrollableHeight);
         _target = Math.Clamp(_target, 0.0, max);
-        var diff = _target - _current;
 
-        if (Math.Abs(diff) < 0.35)
+        double step = 0.0;
+        for (var i = _impulses.Count - 1; i >= 0; i--)
+        {
+            var imp = _impulses[i];
+            var u0 = imp.Elapsed / imp.Duration;
+            imp.Elapsed += dt;
+            var u1 = imp.Elapsed / imp.Duration;
+            step += imp.Delta * (EaseOutQuart(u1) - EaseOutQuart(u0));
+            if (imp.Elapsed >= imp.Duration)
+                _impulses.RemoveAt(i);
+            else
+                _impulses[i] = imp;
+        }
+
+        _current = Math.Clamp(_current + step, 0.0, max);
+        _velocity = Math.Abs(step) / dt;
+
+        // 运动中保持连续亚像素平滑平移，仅在终点停稳时对齐物理整像素以保证静止锐利
+        if (_impulses.Count == 0 || Math.Abs(_target - _current) < 0.08)
         {
             var finalOffset = SnapOffset(_target, max);
-            _prevCurrent = _current;
             _current = finalOffset;
             _target = finalOffset;
             ApplyOffset(finalOffset);
-            Stop();
+            Stop(syncFromViewer: false);
             return;
         }
 
-        var alpha = 1.0 - Math.Exp(-dt * _dampingRate);
-        _prevCurrent = _current;
-        _current += diff * alpha;
-        ApplyOffset(SnapOffset(_current, max));
+        ApplyOffset(_current);
     }
 
     private void OnScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -152,15 +223,15 @@ internal sealed class SmoothScrollController : IDisposable
         if (_disposed || !ReferenceEquals(e.OriginalSource, _viewer)) return;
         if (!_animating)
         {
-            _current = _prevCurrent = _target = _lastAppliedOffset = _viewer.VerticalOffset;
+            _current = _target = _lastAppliedOffset = _minAppliedInAnim = _maxAppliedInAnim = _viewer.VerticalOffset;
             return;
         }
 
-        // 仅在非布局尺寸变化且实际偏移同时偏离当前帧与上一帧时，才视为外部接管并停止动画
+        // 仅在真正超出本次动画写入范围时视为外部接管，避免高刷屏异步回传误杀滚动
         if (Math.Abs(e.ExtentHeightChange) < 0.5 && Math.Abs(e.ViewportHeightChange) < 0.5)
         {
             var actual = _viewer.VerticalOffset;
-            if (Math.Abs(actual - _lastAppliedOffset) > 2.0 && Math.Abs(actual - _current) > 2.0 && Math.Abs(actual - _prevCurrent) > 2.0)
+            if (actual < _minAppliedInAnim - 4.0 || actual > _maxAppliedInAnim + 4.0)
                 Stop();
         }
     }
@@ -180,7 +251,7 @@ internal sealed class SmoothScrollController : IDisposable
         var snapped = SnapOffset(_viewer.VerticalOffset, max);
         if (Math.Abs(snapped - _viewer.VerticalOffset) > 1e-4)
             _viewer.ScrollToVerticalOffset(snapped);
-        _current = _prevCurrent = _target = _lastAppliedOffset = snapped;
+        _current = _target = _lastAppliedOffset = _minAppliedInAnim = _maxAppliedInAnim = snapped;
     }
 
     private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e)

@@ -162,7 +162,8 @@ public partial class HybridBrowseView
         {
             Text = string.IsNullOrWhiteSpace(srv.Description) ? "暂无服务器介绍。" : srv.Description,
             FontSize = 12,
-            LineHeight = 18.5,
+            LineHeight = 19,
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             MaxHeight = 38,
             Margin = new Thickness(0, 6, 0, 0),
             TextWrapping = TextWrapping.Wrap,

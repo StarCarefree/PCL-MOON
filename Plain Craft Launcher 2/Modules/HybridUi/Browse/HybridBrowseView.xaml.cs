@@ -113,8 +113,8 @@ public partial class HybridBrowseView : UserControl
     public HybridBrowseView()
     {
         InitializeComponent();
-        _mainScroller = new SmoothScrollController(MainScroll, scale: 1.0, dampingRate: 15.0);
-        _recScroller = new SmoothScrollController(RecommendScroll, scale: 0.72, dampingRate: 17.0);
+        _mainScroller = new SmoothScrollController(MainScroll, scale: 1.0, durationSeconds: 0.26);
+        _recScroller = new SmoothScrollController(RecommendScroll, scale: 0.72, durationSeconds: 0.22);
         _suppressEvents = true;
         PopulateFilterStaticItems();
         UpdateFilterVisibility();

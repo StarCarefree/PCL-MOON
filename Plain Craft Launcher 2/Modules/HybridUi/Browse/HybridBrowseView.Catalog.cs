@@ -410,7 +410,7 @@ public partial class HybridBrowseView
         {
             Style = (Style)FindResource("Browse.CardBorder"),
             Padding = new Thickness(16),
-            Height = 250
+            MinHeight = 250
         };
 
         var root = new Grid();
@@ -443,6 +443,7 @@ public partial class HybridBrowseView
             FontSize = 15,
             FontWeight = FontWeights.Bold,
             LineHeight = 22,
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             MaxHeight = 44,
             TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -457,6 +458,7 @@ public partial class HybridBrowseView
             Text = item.MetaLine,
             FontSize = 11.5,
             LineHeight = 18,
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             MaxHeight = 36,
             TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -472,6 +474,9 @@ public partial class HybridBrowseView
         {
             Text = item.StatText,
             FontSize = 12,
+            Height = 17,
+            LineHeight = 17,
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             FontWeight = FontWeights.Normal,
             Margin = new Thickness(0, 0, 0, 4),
             Visibility = string.IsNullOrEmpty(item.StatText) ? Visibility.Hidden : Visibility.Visible
@@ -509,6 +514,7 @@ public partial class HybridBrowseView
             VerticalAlignment = VerticalAlignment.Top,
             FontSize = 12,
             LineHeight = 20,
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             MaxHeight = 40,
             TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.CharacterEllipsis
