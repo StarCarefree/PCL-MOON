@@ -3967,6 +3967,7 @@ PCL-MOON 即将自动重启……</sys:String>
     <sys:String x:Key="Hybrid.LocalVersions">本地版本</sys:String>
     <sys:String x:Key="Hybrid.LaunchingPrefix">启动中</sys:String>
     <sys:String x:Key="Hybrid.Updating">更新中</sys:String>
+    <sys:String x:Key="Hybrid.Installing">安装中...</sys:String>
     <sys:String x:Key="Hybrid.NoVersions">暂无本地版本</sys:String>
     <sys:String x:Key="Hybrid.VersionList">版本列表</sys:String>
     <sys:String x:Key="Hybrid.VersionSettings">版本设置</sys:String>
