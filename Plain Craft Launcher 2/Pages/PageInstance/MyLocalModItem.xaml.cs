@@ -62,11 +62,19 @@ public partial class MyLocalCompItem
     public void Refresh()
     {
         var version = ++_refreshVersion;
-        Dispatcher.BeginInvoke(new Func<Task>(async () =>
+        Dispatcher.BeginInvoke(() =>
         {
             if (version != _refreshVersion || Entry is null) return;
-            try
-            {
+            RefreshImmediate();
+        });
+    }
+
+    public void RefreshImmediate()
+    {
+        ++_refreshVersion;
+        if (Entry is null) return;
+        try
+        {
             // 更新
             if (Entry.CanUpdate && Entry.compFile is not null && Entry.UpdateFile is not null)
             {
@@ -123,14 +131,13 @@ public partial class MyLocalCompItem
                 Title = descFileName;
                 SubTitle = "";
                 // 描述
-                if (Entry.Comp is null)
+                if (compTemp is null)
                 {
                     newDescription = Entry.Name;
                 }
                 else
                 {
-                    var titles = await Task.Run(() => compTemp.GetControlTitle(false));
-                    if (version != _refreshVersion) return;
+                    var titles = compTemp.GetControlTitle(false);
                     newDescription = titles.Key + titles.Value;
                 }
 
@@ -142,15 +149,14 @@ public partial class MyLocalCompItem
             {
                 // 标题显示译名，详情显示文件名
                 // 标题
-                if (Entry.Comp is null)
+                if (compTemp is null)
                 {
                     Title = Entry.Name;
                     SubTitle = displayVersion is null ? "" : "  |  " + displayVersion;
                 }
                 else
                 {
-                    var titles = await Task.Run(() => compTemp.GetControlTitle(false));
-                    if (version != _refreshVersion) return;
+                    var titles = compTemp.GetControlTitle(false);
                     Title = titles.Key;
                     SubTitle = titles.Value + (displayVersion is null ? "" : "  |  " + displayVersion);
                 }
@@ -212,13 +218,13 @@ public partial class MyLocalCompItem
                 // 为文件夹添加标签
                 Tags = new List<string> { Lang.Text("Instance.Resource.Item.FolderTag") };
             else if (Entry.Comp is not null) Tags = Entry.Comp.Tags;
+            else Tags = Entry.Tags;
             _hasRefreshed = true;
-            }
-            catch (Exception ex)
-            {
-                ModBase.Log(ex, $"刷新本地资源项失败：{Entry?.RawPath}", ModBase.LogLevel.Debug);
-            }
-        }));
+        }
+        catch (Exception ex)
+        {
+            ModBase.Log(ex, $"刷新本地资源项失败：{Entry?.RawPath}", ModBase.LogLevel.Debug);
+        }
     }
 
     public void RefreshColor(object sender, EventArgs e)
@@ -594,7 +600,7 @@ public partial class MyLocalCompItem
         MouseLeftButtonUp += Button_MouseSwipe;
         Loaded += (_, _) =>
         {
-            if (!_hasRefreshed) Refresh();
+            if (!_hasRefreshed) RefreshImmediate();
         };
         MouseEnter += RefreshColor;
         MouseLeave += RefreshColor;

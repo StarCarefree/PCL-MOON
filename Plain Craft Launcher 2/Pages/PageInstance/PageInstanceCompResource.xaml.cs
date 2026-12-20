@@ -31,8 +31,9 @@ public partial class PageInstanceCompResource : IRefreshable
         InitializeComponent();
         Unloaded += Page_Unloaded;
         Loaded += (_, _) => PageOther_Loaded();
+        PageEnter += PageOther_Loaded;
         Initialized += (_, _) => LoaderInit();
-        PageExit += UnselectedAllWithAnimation;
+        PageExit += OnPageExit;
         Load.Click += Load_Click;
         BtnManageBack.Click += BtnManageBack_Click;
         BtnHintBack.Click += BtnHintBack_Click;
@@ -88,8 +89,15 @@ public partial class PageInstanceCompResource : IRefreshable
     // 页面关闭时清理缓存
     private void Page_Unloaded(object sender, RoutedEventArgs e)
     {
+        _visitLoaded = false;
         _barsVersion++;
         modFileInfoCache.Clear();
+    }
+
+    private void OnPageExit()
+    {
+        _visitLoaded = false;
+        UnselectedAllWithAnimation();
     }
 
     #endregion
@@ -133,8 +141,9 @@ public partial class PageInstanceCompResource : IRefreshable
 
         Unloaded += Page_Unloaded;
         Loaded += (_, _) => PageOther_Loaded();
+        PageEnter += PageOther_Loaded;
         LoaderInit();
-        PageExit += UnselectedAllWithAnimation;
+        PageExit += OnPageExit;
         // Handles
         Load.Click += Load_Click;
         BtnManageBack.Click += BtnManageBack_Click;
@@ -212,9 +221,14 @@ public partial class PageInstanceCompResource : IRefreshable
     }
 
     private bool isLoad;
+    private bool _visitLoaded;
 
     public void PageOther_Loaded()
     {
+        // Loaded 与 PageEnter 都可能先到；同一次停留只初始化一次，防止 PageOnEnter 抢跑看到旧状态闪现空页。
+        if (_visitLoaded)
+            return;
+        _visitLoaded = true;
         CurrentFolderPath = string.Empty;
 
         if (ModMain.frmMain.pageLast.page != FormMain.PageType.CompDetail)
@@ -242,7 +256,8 @@ public partial class PageInstanceCompResource : IRefreshable
         ModMain.frmMain.KeyDown += FrmMain_KeyDown;
         // 调整按钮边距（这玩意儿没法从 XAML 改）
         foreach (MyRadioButton Btn in PanFilter.Children)
-            Btn.LabText.Margin = new Thickness(-2, 0d, 8d, 0d);
+            if (Btn.LabText is not null)
+                Btn.LabText.Margin = new Thickness(-2, 0d, 8d, 0d);
     }
 
     /// <summary>
@@ -602,7 +617,7 @@ public partial class PageInstanceCompResource : IRefreshable
             if (Filter != FilterType.All)
                 Filter = FilterType.All;
             SearchBox.Text = "";
-            RefreshUI(forceRebuildOrder: true);
+            RefreshUI(forceRebuildOrder: true, syncBars: true);
             await Dispatcher.Yield(DispatcherPriority.Background);
         }
         catch (Exception ex)
@@ -636,14 +651,13 @@ public partial class PageInstanceCompResource : IRefreshable
                 Checked = selectedMods.Contains(entry.RawPath)
             };
             newItem.CurrentSwipe = currentSwipSelect;
-            newItem.Tags = entry.Tags;
             entry.OnCompUpdate += _ =>
             {
                 _panListOrderDirty = true;
                 newItem.Refresh();
             };
-            // AddHandler Entry.OnCompUpdate, Sub() RunInUi(Sub() DoSort())
-            newItem.Refresh();
+            // 构建列表项时同步填充文本/标签/图标地址，避免卡片首次出现时先呈空白壳再异步刷出。
+            newItem.RefreshImmediate();
             ModAnimation.AniControlEnabled -= 1;
             return newItem;
         }
@@ -760,7 +774,7 @@ public partial class PageInstanceCompResource : IRefreshable
     /// <summary>
     ///     刷新整个 UI。
     /// </summary>
-    public void RefreshUI(bool forceRebuildOrder = false)
+    public void RefreshUI(bool forceRebuildOrder = false, bool syncBars = false)
     {
         if (PanList is null)
             return;
@@ -833,7 +847,15 @@ public partial class PageInstanceCompResource : IRefreshable
             ModAnimation.AniControlEnabled -= 1;
         }
         selectedMods = new HashSet<string>(selectedMods.Where(m => showingPaths.Contains(m ?? "")));
-        RefreshBars();
+        if (syncBars)
+        {
+            ++_barsVersion;
+            RefreshBarsCore();
+        }
+        else
+        {
+            RefreshBars();
+        }
     }
 
     /// <summary>
@@ -845,6 +867,12 @@ public partial class PageInstanceCompResource : IRefreshable
         Dispatcher.BeginInvoke(() =>
         {
             if (version != _barsVersion) return;
+            RefreshBarsCore();
+        });
+    }
+
+    private void RefreshBarsCore()
+    {
             try
             {
                 // -----------------
@@ -1013,7 +1041,6 @@ public partial class PageInstanceCompResource : IRefreshable
             {
                 ModBase.Log(ex, "刷新资源栏状态失败", ModBase.LogLevel.Debug);
             }
-        });
     }
 
     private int bottomBarShownCount;

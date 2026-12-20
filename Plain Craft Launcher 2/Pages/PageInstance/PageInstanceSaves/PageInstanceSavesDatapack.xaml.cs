@@ -257,9 +257,8 @@ public partial class PageInstanceSavesDatapack : IRefreshable
                 Checked = selectedDatapacks.Contains(entry.RawPath)
             };
             newItem.CurrentSwipe = currentSwipSelect;
-            newItem.Tags = entry.Tags;
             entry.OnCompUpdate += _ => newItem.Refresh();
-            newItem.Refresh();
+            newItem.RefreshImmediate();
             ModAnimation.AniControlEnabled -= 1;
             return newItem;
         }

@@ -31,6 +31,16 @@ public class MyImage : Image
             if ((field ?? "") == (value ?? ""))
                 return;
             field = value;
+            if (value is null)
+            {
+                base.Source = null;
+                return;
+            }
+            if (MyBitmap.TryGetCachedBuiltin(value, out var cachedBuiltin))
+            {
+                base.Source = cachedBuiltin;
+                return;
+            }
             Dispatcher.BeginInvoke(new Func<Task>(async () =>
             {
                 try
@@ -264,10 +274,12 @@ public class MyImage : Image
         if (ActualWidth > 0 && ActualHeight > 0 &&
             CornerRadius.TopLeft >= 0 && CornerRadius.TopRight >= 0)
         {
-            Clip = new RectangleGeometry(
+            var clip = new RectangleGeometry(
                 new Rect(0, 0, ActualWidth, ActualHeight),
                 CornerRadius.TopLeft,
                 CornerRadius.TopRight);
+            clip.Freeze();
+            Clip = clip;
         }
     }
     #endregion

@@ -16,6 +16,18 @@ public class MyBitmap
 {
     // 使用缓存
     private static readonly ConcurrentDictionary<string, BitmapSource> _BuiltinSources = new();
+
+    public static bool TryGetCachedBuiltin(string filePathOrResourceName, out BitmapSource? source)
+    {
+        var key = filePathOrResourceName.Replace("pack://application:,,,/images/", ModBase.pathImage);
+        if (key.StartsWithF(ModBase.pathImage) && _BuiltinSources.TryGetValue(key, out var cached))
+        {
+            source = cached;
+            return true;
+        }
+        source = null;
+        return false;
+    }
     private BitmapSource? _imageSource;
     private Bitmap? _pic;
 

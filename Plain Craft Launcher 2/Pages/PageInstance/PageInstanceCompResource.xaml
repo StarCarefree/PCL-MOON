@@ -60,7 +60,7 @@
                     </local:MyCard>
                 </StackPanel>
             </local:MyScrollViewer>
-            <local:MyCard HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40" x:Name="PanEmpty">
+            <local:MyCard HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40" x:Name="PanEmpty" Visibility="Collapsed">
                 <StackPanel Margin="20,17">
                     <TextBlock x:Name="TxtEmptyTitle" Margin="0,0,0,9" HorizontalAlignment="Center" Text="{DynamicResource Instance.Resource.Empty.Title}"
                                FontSize="19" UseLayoutRounding="True" SnapsToDevicePixels="True"

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Threading;
 using static PCL.ModLoader;
 
 namespace PCL;
@@ -47,6 +48,8 @@ public class MyPageRight : AdornerDecorator
         set => SetValue(PanScrollProperty, value);
     }
 
+    private int _enterAnimGeneration;
+
     public PageStates PageState
     {
         get => field;
@@ -55,6 +58,7 @@ public class MyPageRight : AdornerDecorator
             if (field == value)
                 return;
             field = value;
+            _enterAnimGeneration++;
             if (ModBase.modeDebug)
                 ModBase.Log("[UI] 页面状态切换为 " + ModBase.GetStringFromEnum(value));
         }
@@ -606,7 +610,11 @@ public class MyPageRight : AdornerDecorator
     // 逐个进入动画
     public void TriggerEnterAnimation(params FrameworkElement[] elements)
     {
-        var realElements = elements.Where(e => e is not null);
+        var enterGen = ++_enterAnimGeneration;
+        var expectedState = PageState;
+        // 立刻停掉可能仍在计时的 LoaderWait 等旧动画，避免在等待首帧布局期间误触发回调。
+        ModAnimation.AniStop("PageRight PageChange " + pageUuid);
+        var realElements = elements.Where(e => e is not null).ToArray();
         foreach (var Element in realElements)
             Element.Visibility = Visibility.Visible; // 页面均处于默认的隐藏状态
         var aniList = new List<ModAnimation.AniData>();
@@ -640,19 +648,25 @@ public class MyPageRight : AdornerDecorator
                 }
         }
 
-        // 滚动条动画
-        var scroll = GetFirstScrollViewer(realElements);
-        if (scroll is not null)
+        // 等 WPF 完成本次 Render/Loaded 首帧布局后再起动画时钟，防止大列表首次布局阻塞吃掉过渡动画。
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (scroll.RenderTransform is not TranslateTransform)
-                scroll.RenderTransform = new TranslateTransform(10d, 0d);
-            aniList.Add(ModAnimation.AaTranslateX(scroll, -((TranslateTransform)scroll.RenderTransform).X, 350, 0,
-                new ModAnimation.AniEaseOutFluent()));
-        }
+            if (enterGen != _enterAnimGeneration || PageState != expectedState)
+                return;
+            // 滚动条动画
+            var scroll = GetFirstScrollViewer(realElements);
+            if (scroll is not null)
+            {
+                if (scroll.RenderTransform is not TranslateTransform)
+                    scroll.RenderTransform = new TranslateTransform(10d, 0d);
+                aniList.Add(ModAnimation.AaTranslateX(scroll, -((TranslateTransform)scroll.RenderTransform).X, 350, 0,
+                    new ModAnimation.AniEaseOutFluent()));
+            }
 
-        // 结束
-        aniList.Add(ModAnimation.AaCode(() => PageOnEnterAnimationFinished(), after: true));
-        ModAnimation.AniStart(aniList, "PageRight PageChange " + pageUuid, true);
+            // 结束
+            aniList.Add(ModAnimation.AaCode(() => PageOnEnterAnimationFinished(), after: true));
+            ModAnimation.AniStart(aniList, "PageRight PageChange " + pageUuid, true);
+        });
     }
 
     // 逐个退出动画
