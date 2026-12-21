@@ -1250,6 +1250,9 @@ public static class ModBase
         // 仅正常启动的预检查复用哈希；手动修复与下载后校验始终走 Check。
         internal string CheckForLaunch(string localPath) => CheckCore(localPath, true);
 
+        internal string? CheckPrecomputed(string localPath, long fileSize, string? precomputedHash)
+            => CheckCore(localPath, false, precomputedHash: precomputedHash, precomputedFileSize: fileSize);
+
         private static readonly Lazy<Task<HashCache>> LaunchHashes = new(() => Task.Run(() =>
             new HashCache(Path.Combine(pathTemp, "Cache", "LaunchHashes.db"), batchWrites: true, databaseTimeoutSeconds: 1)));
         private static readonly ConcurrentQueue<(string Path, IHashProvider Provider, string Hash, long Size, DateTime Modified)> PendingLaunchHashes = new();
@@ -1480,7 +1483,7 @@ public static class ModBase
             return results;
         }
 
-        private string CheckCore(string localPath, bool useCache, string? precomputedSha1 = null, long? precomputedFileSize = null)
+        private string CheckCore(string localPath, bool useCache, string? precomputedHash = null, long? precomputedFileSize = null)
         {
             try
             {
@@ -1503,20 +1506,24 @@ public static class ModBase
                 {
                     if (hash.Length < 35) // MD5
                     {
-                        var computedHash = VerificationHash(localPath, MD5Provider.Instance, () => GetFileMD5(localPath), useCache);
+                        var computedHash = !string.IsNullOrEmpty(precomputedHash)
+                            ? precomputedHash
+                            : VerificationHash(localPath, MD5Provider.Instance, () => GetFileMD5(localPath), useCache);
                         if ((hash.ToLowerInvariant() ?? "") != (computedHash ?? ""))
                             errorMessage.Add("文件 MD5 应为 " + hash + "，实际为 " + computedHash);
                     }
                     else if (hash.Length == 64) // SHA256
                     {
-                        var computedHash = VerificationHash(localPath, SHA256Provider.Instance, () => GetFileSHA256(localPath), useCache);
+                        var computedHash = !string.IsNullOrEmpty(precomputedHash)
+                            ? precomputedHash
+                            : VerificationHash(localPath, SHA256Provider.Instance, () => GetFileSHA256(localPath), useCache);
                         if ((hash.ToLowerInvariant() ?? "") != (computedHash ?? ""))
                             errorMessage.Add("文件 SHA256 应为 " + hash + "，实际为 " + computedHash);
                     }
                     else // SHA1 (40)
                     {
-                        var computedHash = !string.IsNullOrEmpty(precomputedSha1)
-                            ? precomputedSha1
+                        var computedHash = !string.IsNullOrEmpty(precomputedHash)
+                            ? precomputedHash
                             : VerificationHash(localPath, SHA1Provider.Instance, () => GetFileSHA1(localPath), useCache);
                         if ((hash.ToLowerInvariant() ?? "") != (computedHash ?? ""))
                             errorMessage.Add("文件 SHA1 应为 " + hash + "，实际为 " + computedHash);

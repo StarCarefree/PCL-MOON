@@ -156,9 +156,16 @@ public class DownloadSourcePolicyTest
 
         Assert.AreEqual(8, DownloadSourcePolicy.GetHostConnectionLimit("mod.mcimirror.top", 64));
         Assert.AreEqual(4, DownloadSourcePolicy.GetHostConnectionLimit("mod.mcimirror.top", 4));
+        Assert.AreEqual(16, DownloadSourcePolicy.GetHostConnectionLimit("bmclapi2.bangbang93.com", 64));
         Assert.AreEqual(16, DownloadSourcePolicy.GetHostConnectionLimit("mediafilez.forgecdn.net", 64));
         Assert.AreEqual(16, DownloadSourcePolicy.GetHostConnectionLimit("edge.forgecdn.net", 64));
         Assert.AreEqual(64, DownloadSourcePolicy.GetHostConnectionLimit("cdn.modrinth.com", 64));
+
+        Assert.IsTrue(DownloadSourcePolicy.IsKnownMirrorHost("bmclapi2.bangbang93.com"));
+        Assert.IsTrue(DownloadSourcePolicy.IsKnownMirrorHost("mod.mcimirror.top"));
+        Assert.IsTrue(DownloadSourcePolicy.IsKnownMirrorHost("alist.8mi.tech"));
+        Assert.IsFalse(DownloadSourcePolicy.IsKnownMirrorHost("resources.download.minecraft.net"));
+        Assert.IsFalse(DownloadSourcePolicy.IsKnownMirrorHost("primary.example"));
     }
 
     [TestMethod]

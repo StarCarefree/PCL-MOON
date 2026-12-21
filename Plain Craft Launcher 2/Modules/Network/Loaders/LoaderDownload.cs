@@ -135,6 +135,17 @@ public class LoaderDownload : ModLoader.LoaderBase
             if (remainingFiles.Count == 0 || State >= ModBase.LoadState.Finished)
                 return;
 
+            var parentDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in remainingFiles)
+            {
+                var dir = Path.GetDirectoryName(file.LocalPath);
+                if (!string.IsNullOrEmpty(dir))
+                    parentDirs.Add(dir);
+            }
+            foreach (var dir in parentDirs)
+                if (!Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+
             var exceptions = new ConcurrentQueue<Exception>();
             using var semaphore = new SemaphoreSlim(GetMaxParallelFiles());
             var tasks = remainingFiles.Select(async file =>
@@ -190,7 +201,11 @@ public class LoaderDownload : ModLoader.LoaderBase
 
         if (State >= ModBase.LoadState.Finished)
             return;
-        Directory.CreateDirectory(Path.GetDirectoryName(file.LocalPath) ?? throw new IOException("下载路径无效"));
+        var dir = Path.GetDirectoryName(file.LocalPath);
+        if (string.IsNullOrEmpty(dir))
+            throw new IOException("下载路径无效");
+        if (!Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
         var checker = file.Check;
         if (checker?.canUseExistsFile == true && File.Exists(file.LocalPath))
         {
@@ -248,6 +263,9 @@ public class LoaderDownload : ModLoader.LoaderBase
                 return;
             State = ModBase.LoadState.Finished;
         }
+
+        if (files.Count > 1)
+            ModBase.Log($"[Download] 批量下载完成：{name}（{files.Count} 个文件）");
 
         ModNet.NetManager.Finish(this);
     }

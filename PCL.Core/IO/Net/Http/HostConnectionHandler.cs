@@ -21,11 +21,29 @@ public class HostConnectionHandler
 
     private readonly DnsQuery _dnsQuery = DnsQuery.Instance;
     private static readonly TimeSpan _CacheDuration = TimeSpan.FromMinutes(10); // 10 分钟缓存(RFC 建议值)
+    private static readonly TimeSpan _TunHitTtl = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan _TunMissTtl = TimeSpan.FromMinutes(3);
+    private const int MaxTunCacheEntries = 512;
     private const int WaitTasks = 4;
 
     // 缓存结构: (host, port) -> (IPAddress -> LastSuccessUtc)
     private readonly ConcurrentDictionary<(string host, int port), ConcurrentDictionary<IPAddress, DateTime>>
         _connectionCache = new();
+    private readonly ConcurrentDictionary<string, (bool IsTunFakeIp, IPAddress? FakeIp, DateTime CheckedUtc)> _tunBypassCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, Task<IPAddress?>> _tunProbes =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    internal static bool IsTunFakeIp(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6)
+            address = address.MapToIPv4();
+        if (address.AddressFamily != AddressFamily.InterNetwork)
+            return false;
+        Span<byte> bytes = stackalloc byte[4];
+        return address.TryWriteBytes(bytes, out var written) && written == 4
+            && bytes[0] == 198 && (bytes[1] & 0xFE) == 18;
+    }
 
     public async ValueTask<Stream> GetConnectionAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
     {
@@ -37,6 +55,14 @@ public class HostConnectionHandler
         if (IPAddress.TryParse(host, out var directIp))
         {
             return await _ConnectToAddressAsync(directIp, port, cancellationToken).ConfigureAwait(false);
+        }
+
+        // TUN Fake-IP 模式下跳过外部 DoH，避免绕过本地代理路由导致 RTT 翻倍。
+        var fakeIp = await _ResolveTunFakeIpAsync(host, now, cancellationToken).ConfigureAwait(false);
+        if (fakeIp is not null)
+        {
+            // Fake-IP 建连必须在探测 try/catch 外执行，避免真实故障被吞掉或污染缓存。
+            return await _ConnectToAddressAsync(fakeIp, port, cancellationToken).ConfigureAwait(false);
         }
 
         var addresses = await _dnsQuery.QueryForIpAsync(host, cancellationToken).ConfigureAwait(false);
@@ -100,6 +126,77 @@ public class HostConnectionHandler
         {
             cancellationSource.Dispose();
         }
+    }
+
+    private async Task<IPAddress?> _ResolveTunFakeIpAsync(string host, DateTime now, CancellationToken cancellationToken)
+    {
+        var hasCached = _tunBypassCache.TryGetValue(host, out var tunState);
+        if (hasCached)
+        {
+            var ttl = tunState.IsTunFakeIp ? _TunHitTtl : _TunMissTtl;
+            if (now - tunState.CheckedUtc <= ttl)
+                return tunState.IsTunFakeIp ? tunState.FakeIp : null;
+        }
+
+        var probeTask = _tunProbes.GetOrAdd(host, h => _ProbeSystemDnsForFakeIpAsync(h, hasCached && tunState.IsTunFakeIp ? tunState.FakeIp : null));
+        try
+        {
+            return await probeTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (probeTask.IsCompleted)
+                _tunProbes.TryRemove(new KeyValuePair<string, Task<IPAddress?>>(host, probeTask));
+        }
+    }
+
+    private async Task<IPAddress?> _ProbeSystemDnsForFakeIpAsync(string host, IPAddress? previousFakeIp)
+    {
+        var now = DateTime.UtcNow;
+        try
+        {
+            using var probeCts = new CancellationTokenSource(300);
+            var systemAddresses = await System.Net.Dns.GetHostAddressesAsync(host, probeCts.Token).ConfigureAwait(false);
+            var fakeIp = systemAddresses.FirstOrDefault(IsTunFakeIp);
+            if (fakeIp is not null)
+            {
+                // 解映射 IPv4-mapped IPv6，避免在默认 DualMode=false 的 Socket 上建连必败。
+                if (fakeIp.IsIPv4MappedToIPv6)
+                    fakeIp = fakeIp.MapToIPv4();
+                _SetTunCache(host, (true, fakeIp, now));
+                return fakeIp;
+            }
+            _SetTunCache(host, (false, null, now));
+            return null;
+        }
+        catch (Exception)
+        {
+            // 已确认 TUN 模式下单次探测超时不得覆写为非 TUN 而绕过代理。
+            if (previousFakeIp is not null)
+            {
+                _SetTunCache(host, (true, previousFakeIp, now));
+                return previousFakeIp;
+            }
+            _SetTunCache(host, (false, null, now));
+            return null;
+        }
+    }
+
+    private void _SetTunCache(string host, (bool IsTunFakeIp, IPAddress? FakeIp, DateTime CheckedUtc) entry)
+    {
+        if (_tunBypassCache.Count >= MaxTunCacheEntries && !_tunBypassCache.ContainsKey(host))
+        {
+            var now = entry.CheckedUtc;
+            foreach (var pair in _tunBypassCache)
+            {
+                var ttl = pair.Value.IsTunFakeIp ? _TunHitTtl : _TunMissTtl;
+                if (now - pair.Value.CheckedUtc > ttl)
+                    _tunBypassCache.TryRemove(pair.Key, out _);
+            }
+            if (_tunBypassCache.Count >= MaxTunCacheEntries)
+                _tunBypassCache.Clear();
+        }
+        _tunBypassCache[host] = entry;
     }
 
     private IPAddress[] _SortAddresses(string host, int port, IPAddress[] addresses, DateTime now)

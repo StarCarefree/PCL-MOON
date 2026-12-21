@@ -141,6 +141,18 @@ public sealed class QuarkOpenClientTest
     }
 
     [TestMethod]
+    public async Task DeleteOwnedFileAsyncThrowsWithErrorCodeOnUnexpectedBusinessError()
+    {
+        using var handler = new Handler((_, _) =>
+            Task.FromResult(Json(new { status = 200, errno = 14019, message = "access restricted" })));
+        using var http = new HttpClient(handler);
+        var client = new QuarkOpenClient(http);
+        var ex = await Assert.ThrowsExactlyAsync<QuarkOpenException>(
+            () => client.DeleteOwnedFileAsync(Session(), "owned-fid", CancellationToken.None));
+        Assert.AreEqual(14019, ex.ErrorCode);
+    }
+
+    [TestMethod]
     [DataRow("owned-fid", "owned-fid", false)]
     [DataRow("~request|tag", "~response|tag", false)]
     [DataRow("~request|tag", "raw-fid", false)]

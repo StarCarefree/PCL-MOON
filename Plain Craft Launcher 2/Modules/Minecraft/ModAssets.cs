@@ -284,14 +284,16 @@ namespace PCL
         {
             // 如果需要检查 Hash，则留到下载时处理，以借助多线程加快检查速度
             if (checkHash)
-                return McAssetsListGet(mcInstance).Select(token =>
-                {
-                    var hash = token.hash;
-                    return new DownloadFile(
-                        ModDownload.DlSourceAssetsGet(McAssetsUrl(hash)),
-                        token.localPath,
-                        new ModBase.FileChecker(actualSize: token.size == 0L ? -1 : token.size, hash: hash));
-                }).ToList();
+                return McAssetsListGet(mcInstance)
+                    .OrderByDescending(static token => token.size)
+                    .Select(token =>
+                    {
+                        var hash = token.hash;
+                        return new DownloadFile(
+                            ModDownload.DlSourceAssetsGet(McAssetsUrl(hash)),
+                            token.localPath,
+                            new ModBase.FileChecker(actualSize: token.size == 0L ? -1 : token.size, hash: hash));
+                    }).ToList();
             // 如果不检查 Hash，则立即处理
             var result = new List<DownloadFile>();
 
@@ -334,6 +336,9 @@ namespace PCL
                 ModBase.Log(ex, "获取实例缺失的资源文件下载列表失败");
             }
 
+            // 大资源优先下发，避免尾部大文件拖慢收尾并平滑吞吐曲线。
+            if (result.Count > 1)
+                result.Sort(static (a, b) => (b.Check?.actualSize ?? -1).CompareTo(a.Check?.actualSize ?? -1));
             if (progressFeed is not null)
                 progressFeed.Progress = 0.99d;
             return result;

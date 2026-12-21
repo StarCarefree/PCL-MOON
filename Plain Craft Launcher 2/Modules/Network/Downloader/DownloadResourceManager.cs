@@ -203,25 +203,27 @@ internal static class DownloadResourceManager
     #endregion
 }
 
-// 单锁原子检查全局与主机配额并按 FIFO 跳过满额主机唤醒，彻底避免双锁活锁、惊群与跨主机饥饿。
+// 单锁原子检查全局与主机配额，按最少已用连接主机优先唤醒（同用量按等待顺序），避免双锁活锁与单主机饥饿。
 internal sealed class DualConnectionQuota
 {
     private readonly Lock _lock = new();
     private readonly Dictionary<string, HostSlot> _hosts = new(StringComparer.OrdinalIgnoreCase);
-    private readonly LinkedList<ConnectionWaiter> _waiters = new();
+    private readonly List<HostSlot> _waitingHosts = [];
+    private long _enqueueSeq;
     private int _globalUsed;
 
     public async ValueTask<DownloadConnectionLease> AcquireAsync(string host, CancellationToken cancellationToken)
     {
         ConnectionWaiter waiter;
         HostSlot slot;
+        List<ConnectionWaiter>? waitersToWake = null;
         lock (_lock)
         {
             cancellationToken.ThrowIfCancellationRequested();
             slot = GetOrCreateSlotLocked(host);
             var globalCap = GetGlobalCapacity();
             var hostCap = GetHostCapacity(host, globalCap);
-            if (_globalUsed < globalCap && slot.Used < hostCap && !HasEligibleWaiterForHostLocked(host, globalCap, hostCap))
+            if (_globalUsed < globalCap && slot.Used < hostCap && !HasHigherPriorityWaiterLocked(slot, globalCap))
             {
                 _globalUsed++;
                 slot.Used++;
@@ -231,9 +233,18 @@ internal sealed class DualConnectionQuota
             }
 
             slot.Refs++;
-            waiter = new ConnectionWaiter(slot);
-            waiter.Node = _waiters.AddLast(waiter);
+            waiter = new ConnectionWaiter(slot, ++_enqueueSeq);
+            waiter.Node = slot.Waiters.AddLast(waiter);
+            if (!slot.IsWaiting)
+            {
+                slot.IsWaiting = true;
+                _waitingHosts.Add(slot);
+            }
+            if (_globalUsed < globalCap)
+                PromoteWaitersLocked(out waitersToWake);
         }
+
+        WakeWaiters(waitersToWake);
 
         try
         {
@@ -242,21 +253,26 @@ internal sealed class DualConnectionQuota
         }
         catch
         {
-            List<ConnectionWaiter>? waitersToWake = null;
+            List<ConnectionWaiter>? cancelWake = null;
             lock (_lock)
             {
                 if (waiter.Node?.List is not null)
                 {
-                    _waiters.Remove(waiter.Node);
+                    slot.Waiters.Remove(waiter.Node);
+                    if (slot.Waiters.Count == 0 && slot.IsWaiting)
+                    {
+                        slot.IsWaiting = false;
+                        _waitingHosts.Remove(slot);
+                    }
                     slot.Refs--;
                     CleanupSlotIfUnusedLocked(slot);
                 }
                 else if (waiter.Assigned)
                 {
-                    ReleaseSlotLocked(slot, out waitersToWake);
+                    ReleaseSlotLocked(slot, out cancelWake);
                 }
             }
-            WakeWaiters(waitersToWake);
+            WakeWaiters(cancelWake);
             throw;
         }
     }
@@ -291,39 +307,59 @@ internal sealed class DualConnectionQuota
         PromoteWaitersLocked(out waitersToWake);
     }
 
+    // 按主机分组并挑最少已用连接主机唤醒（同用量按 FIFO），锁内复杂度仅与等待主机数相关。
     private void PromoteWaitersLocked(out List<ConnectionWaiter>? waitersToWake)
     {
         waitersToWake = null;
         var globalCap = GetGlobalCapacity();
-        if (_globalUsed >= globalCap) return;
-
-        var current = _waiters.First;
-        while (current is not null && _globalUsed < globalCap)
+        while (_globalUsed < globalCap && _waitingHosts.Count > 0)
         {
-            var next = current.Next;
-            var waiter = current.Value;
-            var hostCap = GetHostCapacity(waiter.Slot.Host, globalCap);
-            if (waiter.Slot.Used < hostCap)
+            var bestIndex = -1;
+            var bestUsed = int.MaxValue;
+            var bestSeq = long.MaxValue;
+            for (var i = 0; i < _waitingHosts.Count; i++)
             {
-                _globalUsed++;
-                waiter.Slot.Used++;
-                waiter.Assigned = true;
-                _waiters.Remove(current);
-                DownloadResourceManager.IncrementActiveConnection();
-                waitersToWake ??= [];
-                waitersToWake.Add(waiter);
+                var candidate = _waitingHosts[i];
+                var first = candidate.Waiters.First;
+                if (first is null) continue;
+                var hostCap = GetHostCapacity(candidate.Host, globalCap);
+                if (candidate.Used >= hostCap) continue;
+                if (candidate.Used < bestUsed || (candidate.Used == bestUsed && first.Value.Sequence < bestSeq))
+                {
+                    bestIndex = i;
+                    bestUsed = candidate.Used;
+                    bestSeq = first.Value.Sequence;
+                }
             }
-            current = next;
+            if (bestIndex < 0) break;
+
+            var chosenSlot = _waitingHosts[bestIndex];
+            var chosenNode = chosenSlot.Waiters.First!;
+            var chosen = chosenNode.Value;
+            chosenSlot.Waiters.RemoveFirst();
+            if (chosenSlot.Waiters.Count == 0)
+            {
+                chosenSlot.IsWaiting = false;
+                _waitingHosts.RemoveAt(bestIndex);
+            }
+            _globalUsed++;
+            chosenSlot.Used++;
+            chosen.Assigned = true;
+            DownloadResourceManager.IncrementActiveConnection();
+            waitersToWake ??= [];
+            waitersToWake.Add(chosen);
         }
     }
 
-    private bool HasEligibleWaiterForHostLocked(string host, int globalCap, int hostCap)
+    private bool HasHigherPriorityWaiterLocked(HostSlot slot, int globalCap)
     {
-        if (_waiters.Count == 0 || _globalUsed >= globalCap) return false;
-        foreach (var waiter in _waiters)
+        if (_waitingHosts.Count == 0 || _globalUsed >= globalCap) return false;
+        if (slot.Waiters.Count > 0) return true;
+        foreach (var candidate in _waitingHosts)
         {
-            if (string.Equals(waiter.Slot.Host, host, StringComparison.OrdinalIgnoreCase) &&
-                waiter.Slot.Used < hostCap)
+            if (candidate.Used >= slot.Used) continue;
+            var hostCap = GetHostCapacity(candidate.Host, globalCap);
+            if (candidate.Used < hostCap)
                 return true;
         }
         return false;
@@ -360,11 +396,14 @@ internal sealed class DualConnectionQuota
         public string Host { get; } = host;
         public int Used { get; set; }
         public int Refs { get; set; }
+        public bool IsWaiting { get; set; }
+        public LinkedList<ConnectionWaiter> Waiters { get; } = new();
     }
 
-    private sealed class ConnectionWaiter(HostSlot slot)
+    internal sealed class ConnectionWaiter(HostSlot slot, long sequence)
     {
         public HostSlot Slot { get; } = slot;
+        public long Sequence { get; } = sequence;
         public TaskCompletionSource Tcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public LinkedListNode<ConnectionWaiter>? Node { get; set; }
         public bool Assigned { get; set; }

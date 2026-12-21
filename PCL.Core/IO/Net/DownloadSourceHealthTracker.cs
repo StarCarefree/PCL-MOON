@@ -13,16 +13,20 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
 
     private const long SampleTtlMs = 120_000;
     private const long MinBytesForSpeedSample = 256L * 1024;
+    private const long MaxBytesForSmallFileSample = 64L * 1024;
     private const double SlowHostBytesPerSecond = 256d * 1024;
     private const double FastEnoughBytesPerSecond = 512d * 1024;
     private const double MinSpeedAdvantageBytesPerSecond = 128d * 1024;
+    private const int MinSmallFileSamples = 4;
+    private const double SlowSmallFileMs = 500d;
+    private const double MinSmallFileAdvantageMs = 150d;
     private const int MaxTrackedHosts = 256;
 
     private readonly Func<long> _clockMs = clockMs ?? (static () => Environment.TickCount64);
     private readonly Lock _lock = new();
     private readonly Dictionary<string, HostHealth> _hosts = new(StringComparer.OrdinalIgnoreCase);
 
-    public void RecordSuccess(string url, long bytes, double elapsedSeconds)
+    public void RecordSuccess(string url, long bytes, double elapsedSeconds, double requestElapsedSeconds = -1)
     {
         var host = ExtractHost(url);
         if (host.Length == 0) return;
@@ -40,15 +44,27 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
                 health.SpeedSamples = fresh ? Math.Min(health.SpeedSamples + 1, 1000) : 1;
                 health.LastSpeedMs = now;
             }
+            else if (bytes > 0 && bytes <= MaxBytesForSmallFileSample)
+            {
+                var latencySeconds = requestElapsedSeconds > 0 ? requestElapsedSeconds : elapsedSeconds;
+                var ms = latencySeconds * 1000d;
+                if (double.IsFinite(latencySeconds) && latencySeconds > 0.001 && double.IsFinite(ms))
+                {
+                    var fresh = health.SmallFileSamples > 0 && now - health.LastSmallFileMs <= SampleTtlMs;
+                    health.EwmaSmallFileMs = fresh ? 0.3 * ms + 0.7 * health.EwmaSmallFileMs : ms;
+                    health.SmallFileSamples = fresh ? Math.Min(health.SmallFileSamples + 1, 1000) : 1;
+                    health.LastSmallFileMs = now;
+                }
+            }
             health.LastUpdatedMs = now;
         }
     }
 
     public void RecordFailure(string url, Exception exception)
     {
-        if (ShouldIgnoreFailure(exception)) return;
         var host = ExtractHost(url);
         if (host.Length == 0) return;
+        if (ShouldIgnoreFailure(host, exception)) return;
         var now = _clockMs();
         lock (_lock)
         {
@@ -72,7 +88,7 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
         }
     }
 
-    public IReadOnlyList<string> OrderCandidates(IReadOnlyList<string> urls)
+    public IReadOnlyList<string> OrderCandidates(IReadOnlyList<string> urls, long expectedSize = -1)
     {
         if (urls.Count <= 1) return urls;
         var now = _clockMs();
@@ -86,6 +102,7 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
                 {
                     var coolingDown = health.CooldownUntilMs > now;
                     var hasFreshSpeed = health.SpeedSamples > 0 && now - health.LastSpeedMs <= SampleTtlMs;
+                    var hasFreshSmall = health.SmallFileSamples > 0 && now - health.LastSmallFileMs <= SampleTtlMs;
                     snapshots[i] = new CandidateSnapshot(
                         urls[i],
                         i,
@@ -93,11 +110,14 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
                         coolingDown ? health.CooldownUntilMs : 0,
                         hasFreshSpeed,
                         hasFreshSpeed ? health.EwmaBytesPerSecond : 0,
-                        hasFreshSpeed ? health.SpeedSamples : 0);
+                        hasFreshSpeed ? health.SpeedSamples : 0,
+                        hasFreshSmall,
+                        hasFreshSmall ? health.EwmaSmallFileMs : 0,
+                        hasFreshSmall ? health.SmallFileSamples : 0);
                 }
                 else
                 {
-                    snapshots[i] = new CandidateSnapshot(urls[i], i, false, 0, false, 0, 0);
+                    snapshots[i] = new CandidateSnapshot(urls[i], i, false, 0, false, 0, 0, false, 0, 0);
                 }
             }
         }
@@ -110,6 +130,7 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
 
         if (healthy.Count > 1)
         {
+            var reordered = false;
             var primary = healthy[0];
             if (primary.HasFreshSpeed && primary.SpeedSamples >= 2 &&
                 primary.SpeedBps < SlowHostBytesPerSecond)
@@ -127,6 +148,7 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
                     .ThenByDescending(static s => s.SpeedBps)
                     .ThenBy(static s => s.OriginalIndex)
                     .ToList();
+                reordered = true;
             }
             else if (primary.HasFreshSpeed && primary.SpeedSamples >= 2)
             {
@@ -143,6 +165,42 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
                     healthy = healthy
                         .OrderBy(static s => s.HasFreshSpeed && s.SpeedSamples >= 2 ? 0 : 1)
                         .ThenByDescending(static s => s.SpeedBps)
+                        .ThenBy(static s => s.OriginalIndex)
+                        .ToList();
+                    reordered = true;
+                }
+            }
+
+            var considerSmallFile = expectedSize < 0 || expectedSize <= MaxBytesForSmallFileSample;
+            if (!reordered && considerSmallFile && primary.HasFreshSmallFile &&
+                primary.SmallFileSamples >= MinSmallFileSamples && primary.SmallFileMs >= SlowSmallFileMs)
+            {
+                // 过滤已知大文件吞吐明显劣于主源的候选，防止小文件延迟规则误抬慢速大源。
+                bool IsKnownSlowerLargeHost(CandidateSnapshot s) =>
+                    primary.HasFreshSpeed && primary.SpeedSamples >= 2 &&
+                    s.HasFreshSpeed && s.SpeedSamples >= 2 &&
+                    s.SpeedBps < SlowHostBytesPerSecond &&
+                    s.SpeedBps * 1.5 <= primary.SpeedBps;
+
+                var hasBetterSmall = healthy.Any(s =>
+                    s.OriginalIndex != primary.OriginalIndex &&
+                    !IsKnownSlowerLargeHost(s) &&
+                    (!s.HasFreshSmallFile || s.SmallFileSamples < MinSmallFileSamples ||
+                     (s.SmallFileMs * 1.5 <= primary.SmallFileMs && primary.SmallFileMs - s.SmallFileMs >= MinSmallFileAdvantageMs)));
+                if (hasBetterSmall)
+                {
+                    healthy = healthy
+                        .OrderBy(s =>
+                        {
+                            if (s.OriginalIndex == primary.OriginalIndex) return 2;
+                            if (IsKnownSlowerLargeHost(s)) return 3;
+                            if (s.HasFreshSmallFile && s.SmallFileSamples >= MinSmallFileSamples &&
+                                s.SmallFileMs * 1.5 <= primary.SmallFileMs &&
+                                primary.SmallFileMs - s.SmallFileMs >= MinSmallFileAdvantageMs) return 0;
+                            if (!s.HasFreshSmallFile || s.SmallFileSamples < MinSmallFileSamples) return 1;
+                            return 2;
+                        })
+                        .ThenBy(static s => s.HasFreshSmallFile ? s.SmallFileMs : double.MaxValue)
                         .ThenBy(static s => s.OriginalIndex)
                         .ToList();
                 }
@@ -183,10 +241,15 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
         return created;
     }
 
-    private static bool ShouldIgnoreFailure(Exception exception)
+    private static bool ShouldIgnoreFailure(string host, Exception exception)
     {
         if (exception is OperationCanceledException && !ContainsTimeoutException(exception))
             return true;
+
+        // 已知镜像站返回 403 通常是限流/节点异常，应触发冷却以便切回官方源。
+        if (exception is HttpRequestException { StatusCode: HttpStatusCode.Forbidden } &&
+            DownloadSourcePolicy.IsKnownMirrorHost(host))
+            return false;
 
         return exception is HttpRequestException
         {
@@ -215,6 +278,9 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
         public double EwmaBytesPerSecond { get; set; }
         public int SpeedSamples { get; set; }
         public long LastSpeedMs { get; set; }
+        public double EwmaSmallFileMs { get; set; }
+        public int SmallFileSamples { get; set; }
+        public long LastSmallFileMs { get; set; }
         public long LastFailureMs { get; set; }
         public long LastUpdatedMs { get; set; }
     }
@@ -226,5 +292,8 @@ public sealed class DownloadSourceHealthTracker(Func<long>? clockMs = null)
         long CooldownUntilMs,
         bool HasFreshSpeed,
         double SpeedBps,
-        int SpeedSamples);
+        int SpeedSamples,
+        bool HasFreshSmallFile,
+        double SmallFileMs,
+        int SmallFileSamples);
 }

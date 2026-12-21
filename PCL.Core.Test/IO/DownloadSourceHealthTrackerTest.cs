@@ -144,4 +144,76 @@ public sealed class DownloadSourceHealthTrackerTest
 
         CollectionAssert.AreEqual(new[] { Primary, Backup }, tracker.OrderCandidates([Backup, Primary]).ToArray());
     }
+
+    [TestMethod]
+    public void MirrorForbidden_TriggersCooldownWhileGenericHostDoesNot()
+    {
+        long now = 1_000;
+        var tracker = new DownloadSourceHealthTracker(() => now);
+        const string mirrorUrl = "https://bmclapi2.bangbang93.com/assets/ab/abcdef";
+        const string officialUrl = "https://resources.download.minecraft.net/ab/abcdef";
+        var forbidden = new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden);
+
+        tracker.RecordFailure(mirrorUrl, forbidden);
+        CollectionAssert.AreEqual(new[] { mirrorUrl, officialUrl }, tracker.OrderCandidates([mirrorUrl, officialUrl]).ToArray());
+        tracker.RecordFailure(mirrorUrl, forbidden);
+        CollectionAssert.AreEqual(new[] { officialUrl, mirrorUrl }, tracker.OrderCandidates([mirrorUrl, officialUrl]).ToArray());
+
+        // 通用域名连续 2 次 403 仍不触发冷却。
+        var genericTracker = new DownloadSourceHealthTracker(() => now);
+        genericTracker.RecordFailure(Primary, forbidden);
+        genericTracker.RecordFailure(Primary, forbidden);
+        CollectionAssert.AreEqual(new[] { Primary, Backup }, genericTracker.OrderCandidates([Primary, Backup]).ToArray());
+    }
+
+    [TestMethod]
+    public void SlowSmallFilePrimary_SwitchesToUnprobedOrFasterBackup()
+    {
+        long now = 1_000;
+        var tracker = new DownloadSourceHealthTracker(() => now);
+
+        // 样本不足 4 次不切换。
+        for (var i = 0; i < 3; i++)
+            tracker.RecordSuccess(Primary, 16 * 1024, 0.01, requestElapsedSeconds: 0.7);
+        CollectionAssert.AreEqual(new[] { Primary, Backup }, tracker.OrderCandidates([Primary, Backup], expectedSize: 16 * 1024).ToArray());
+
+        tracker.RecordSuccess(Primary, 16 * 1024, 0.01, requestElapsedSeconds: 0.7);
+        CollectionAssert.AreEqual(new[] { Backup, Primary }, tracker.OrderCandidates([Primary, Backup], expectedSize: 16 * 1024).ToArray());
+
+        // 大文件请求不受小文件耗时影响。
+        CollectionAssert.AreEqual(new[] { Primary, Backup }, tracker.OrderCandidates([Primary, Backup], expectedSize: 512 * 1024).ToArray());
+
+        for (var i = 0; i < 4; i++)
+            tracker.RecordSuccess(Tertiary, 16 * 1024, 0.01, requestElapsedSeconds: 0.2);
+        CollectionAssert.AreEqual(new[] { Tertiary, Backup, Primary }, tracker.OrderCandidates([Primary, Backup, Tertiary], expectedSize: 16 * 1024).ToArray());
+
+        // 全部备源小文件同样慢时保持原序。
+        var allSlow = new DownloadSourceHealthTracker(() => now);
+        for (var i = 0; i < 4; i++)
+        {
+            allSlow.RecordSuccess(Primary, 16 * 1024, 0.01, requestElapsedSeconds: 0.8);
+            allSlow.RecordSuccess(Backup, 16 * 1024, 0.01, requestElapsedSeconds: 0.75);
+        }
+        CollectionAssert.AreEqual(new[] { Primary, Backup }, allSlow.OrderCandidates([Primary, Backup], expectedSize: 16 * 1024).ToArray());
+
+        // 小文件备源若已知大文件极慢，不得被小文件规则误提到队首。
+        var mixedTracker = new DownloadSourceHealthTracker(() => now);
+        for (var i = 0; i < 4; i++)
+        {
+            mixedTracker.RecordSuccess(Primary, 512 * 1024, 0.5);
+            mixedTracker.RecordSuccess(Primary, 16 * 1024, 0.01, requestElapsedSeconds: 0.7);
+            mixedTracker.RecordSuccess(Backup, 512 * 1024, 5.0);
+        }
+        CollectionAssert.AreEqual(new[] { Primary, Backup }, mixedTracker.OrderCandidates([Primary, Backup], expectedSize: 16 * 1024).ToArray());
+
+        // 样本过期后恢复原序。
+        now += 120_001;
+        CollectionAssert.AreEqual(new[] { Primary, Backup }, tracker.OrderCandidates([Primary, Backup], expectedSize: 16 * 1024).ToArray());
+
+        // bytes == 0（如限速样本）或非法耗时不得污染小文件记录。
+        var zeroTracker = new DownloadSourceHealthTracker(() => now);
+        for (var i = 0; i < 5; i++)
+            zeroTracker.RecordSuccess(Primary, 0, 5.0, requestElapsedSeconds: 5.0);
+        CollectionAssert.AreEqual(new[] { Primary, Backup }, zeroTracker.OrderCandidates([Primary, Backup], expectedSize: 16 * 1024).ToArray());
+    }
 }

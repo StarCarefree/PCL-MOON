@@ -250,6 +250,12 @@ public static class DownloadSourcePolicy
         return result;
     }
 
+    public static bool IsKnownMirrorHost(string? host)
+        => !string.IsNullOrWhiteSpace(host)
+           && (host.Equals("bmclapi2.bangbang93.com", StringComparison.OrdinalIgnoreCase)
+               || host.Equals("mod.mcimirror.top", StringComparison.OrdinalIgnoreCase)
+               || host.Equals("alist.8mi.tech", StringComparison.OrdinalIgnoreCase));
+
     public static int GetHostConnectionLimit(string? host, int globalLimit)
     {
         var clampedGlobal = Math.Max(1, globalLimit);
@@ -258,6 +264,9 @@ public static class DownloadSourcePolicy
 
         if (host.Equals("mod.mcimirror.top", StringComparison.OrdinalIgnoreCase))
             return Math.Min(clampedGlobal, 8);
+
+        if (host.Equals("bmclapi2.bangbang93.com", StringComparison.OrdinalIgnoreCase))
+            return Math.Min(clampedGlobal, 16);
 
         if (IsForgeCdnHost(host))
             return Math.Min(clampedGlobal, 16);

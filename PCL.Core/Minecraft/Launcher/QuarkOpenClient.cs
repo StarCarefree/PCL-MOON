@@ -340,7 +340,8 @@ public sealed class QuarkOpenClient
             using var document = await CallAsync(HttpMethod.Post, DeleteFilePath, _session,
                 new { fid_list = new[] { ownedFid } }, token, null, true).ConfigureAwait(false);
             var code = BusinessCode(document.RootElement);
-            return code is 0 or 21001;
+            if (code is 0 or 21001) return true;
+            throw BusinessError(document.RootElement, code);
         }
         catch (QuarkOpenException ex) when (ex.ErrorCode == 21001)
         {

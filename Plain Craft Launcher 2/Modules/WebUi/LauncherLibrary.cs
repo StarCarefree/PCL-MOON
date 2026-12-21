@@ -1002,7 +1002,7 @@ internal sealed class LauncherLibrary : IDisposable
     {
         if (!instance.Check()) throw new InvalidDataException("所选实例不可启动，请在实例管理中修复。");
         ModInstanceList.McMcInstanceSelected = instance; States.Game.SelectedInstance = instance.Name;
-        ModMain.frmLaunchLeft?.RefreshButtonsUI();
+        ModBase.RunInUi(static () => ModMain.frmLaunchLeft?.RefreshButtonsUI());
     }
 
     private static void Launch(FormMain form)
@@ -1268,7 +1268,9 @@ internal sealed class LauncherLibrary : IDisposable
         }
         finally { _downloadTask = null; }
         setArchive(archive);
-        return owned;
+        return ReferenceEquals(currentSession, owned.Session)
+            ? owned
+            : new QuarkOwnedDownload(owned.Download, currentSession, owned.SavedToDrive, owned.ExpectedSize, owned.OwnedFid, owned.ReusedExisting);
     }
 
     private static string OpenShareFallback(string shareUrl, bool authorized)
@@ -1377,7 +1379,7 @@ internal sealed class LauncherLibrary : IDisposable
                 {
                     string? ownedArchive = null;
                     isDeterministicCache = true;
-                    var owned = await TryOwnedDownloadAsync(pack, shareFile, token, path => ownedArchive = path, dir => quarkCacheDir = dir).ConfigureAwait(false);
+                    var owned = await TryOwnedDownloadAsync(pack, shareFile, token, path => ownedArchive = path, dir => quarkCacheDir = dir);
                     if (owned is null) throw new QuarkOpenException("夸克授权不可用，请重新授权。");
                     savedQuarkOwned = owned;
                     archive = ownedArchive ?? throw new InvalidOperationException("夸克下载没有产生目标文件。");
@@ -1406,7 +1408,7 @@ internal sealed class LauncherLibrary : IDisposable
                     {
                         string? ownedArchive = null;
                         isDeterministicCache = true;
-                        var owned = await TryOwnedDownloadAsync(pack, shareFile, token, path => ownedArchive = path, dir => quarkCacheDir = dir).ConfigureAwait(false);
+                        var owned = await TryOwnedDownloadAsync(pack, shareFile, token, path => ownedArchive = path, dir => quarkCacheDir = dir);
                         if (owned is null) throw new InvalidOperationException(OpenShareFallback(pack.ShareUrl, false));
                         savedQuarkOwned = owned;
                         archive = ownedArchive ?? throw new InvalidOperationException("夸克下载没有产生目标文件。");
@@ -1453,8 +1455,18 @@ internal sealed class LauncherLibrary : IDisposable
             WriteMarker(instance, pack.Id, version);
             ModInstanceList.mcInstanceListForceRefresh = true;
             await Task.Run(() => ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, folder, ModLoader.LoaderFolderRunType.ForceRun, 1, @"versions\", true));
-            SelectInstance(instance); _selected = _selectCreatedInstance ? "instance:" + instance.Name : pack.Id; _progress = 1;
             installSucceeded = true;
+            _progress = 1;
+            try
+            {
+                SelectInstance(instance);
+                _selected = _selectCreatedInstance ? "instance:" + instance.Name : pack.Id;
+            }
+            catch (Exception ex)
+            {
+                _selected = _selectCreatedInstance ? "instance:" + instance.Name : pack.Id;
+                ModBase.Log(ex, "整合包已导入但自动选中实例失败", ModBase.LogLevel.Debug);
+            }
             if (DeleteQuarkSavedAfterDownload && savedQuarkOwned is { SavedToDrive: true, ReusedExisting: false }
                 && !string.IsNullOrWhiteSpace(savedQuarkOwned.OwnedFid))
             {
@@ -1462,7 +1474,8 @@ internal sealed class LauncherLibrary : IDisposable
                 {
                     var deleteClient = new QuarkOpenClient(_http);
                     deleteClient.SessionRefreshed += _quarkSessions.Save;
-                    await deleteClient.DeleteOwnedFileAsync(savedQuarkOwned.Session, savedQuarkOwned.OwnedFid, CancellationToken.None).ConfigureAwait(false);
+                    var activeSession = _quarkSessions.Load() ?? savedQuarkOwned.Session;
+                    await deleteClient.DeleteOwnedFileAsync(activeSession, savedQuarkOwned.OwnedFid, CancellationToken.None);
                 }
                 catch (Exception ex)
                 {
@@ -1473,16 +1486,34 @@ internal sealed class LauncherLibrary : IDisposable
         }
         finally
         {
-            if (isDeterministicCache)
+            if (isDeterministicCache && installSucceeded && DeleteQuarkSavedAfterDownload && quarkCacheDir is not null)
+                await TryDeleteDirectoryWithRetryAsync(quarkCacheDir, "夸克本地缓存目录清理失败");
+            if (Directory.Exists(temp))
+                await TryDeleteDirectoryWithRetryAsync(temp, "整合包临时目录清理失败");
+        }
+    }
+
+    private static async Task TryDeleteDirectoryWithRetryAsync(string path, string logMessage)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
             {
-                if (installSucceeded && DeleteQuarkSavedAfterDownload && quarkCacheDir is not null)
+                await Task.Run(() =>
                 {
-                    try { Directory.Delete(quarkCacheDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                }
+                    if (Directory.Exists(path))
+                        Directory.Delete(path, true);
+                });
+                return;
             }
-            else if (Directory.Exists(temp))
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                try { Directory.Delete(temp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                if (attempt < 2)
+                {
+                    await Task.Delay(100);
+                    continue;
+                }
+                ModBase.Log(ex, logMessage, ModBase.LogLevel.Debug);
             }
         }
     }
