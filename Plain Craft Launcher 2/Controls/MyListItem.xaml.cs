@@ -610,20 +610,20 @@ public partial class MyListItem : IMyRadio
                     Tag = this,
                     IsHitTestVisible = LogoClickable,
                     Source = logo,
-                    DecodePixelWidth = 96,
+                    DecodePixelWidth = 128,
                     RenderTransformOrigin = new Point(0.5d, 0.5d),
                     RenderTransform = new ScaleTransform { ScaleX = LogoScale, ScaleY = LogoScale },
                     SnapsToDevicePixels = true,
                     UseLayoutRounding = false
                 };
-                RenderOptions.SetBitmapScalingMode(pathLogo, BitmapScalingMode.Linear);
+                RenderOptions.SetBitmapScalingMode(pathLogo, BitmapScalingMode.HighQuality);
             }
             else if (logo.EndsWithF(".png", true) || logo.EndsWithF(".jpg", true) || logo.EndsWithF(".webp", true))
             {
                 // 位图：头颅/披风保持原尺寸以保像素锐度，其余列表图标按需缩略解码并冻结画刷
                 var isPixelArt = logo.Contains(ModBase.pathTemp + @"Cache\Skin\Head") ||
                                  logo.Contains(ModBase.pathTemp + @"Cache\Cape");
-                var logoBrush = new ImageBrush((ImageSource)new MyBitmap(logo, isPixelArt ? 0 : 96)) { Stretch = Stretch.Uniform };
+                var logoBrush = new ImageBrush((ImageSource)new MyBitmap(logo, isPixelArt ? 0 : 128)) { Stretch = Stretch.Uniform };
                 if (logoBrush.CanFreeze) logoBrush.Freeze();
                 pathLogo = new Canvas
                 {
@@ -640,7 +640,7 @@ public partial class MyListItem : IMyRadio
                 if (isPixelArt)
                     RenderOptions.SetBitmapScalingMode(pathLogo, BitmapScalingMode.NearestNeighbor);
                 else
-                    RenderOptions.SetBitmapScalingMode(pathLogo, BitmapScalingMode.Linear);
+                    RenderOptions.SetBitmapScalingMode(pathLogo, BitmapScalingMode.HighQuality);
             }
             else
             {

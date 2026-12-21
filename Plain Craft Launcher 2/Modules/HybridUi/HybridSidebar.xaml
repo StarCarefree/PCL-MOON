@@ -49,8 +49,8 @@
                                     <ColumnDefinition Width="30" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Image Width="16" Height="16" Source="{Binding Icon}" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                       RenderOptions.BitmapScalingMode="NearestNeighbor" IsHitTestVisible="False" />
+                                <Image Width="16" Height="16" Source="{Binding Icon}" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                       RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" UseLayoutRounding="True" IsHitTestVisible="False" />
                                 <StackPanel x:Name="VersionText" Grid.Column="1" Margin="0,0,26,0">
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>

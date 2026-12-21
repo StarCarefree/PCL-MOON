@@ -613,7 +613,6 @@ public static class UnifiedDesktopPalette
         SetBrush(r, "Browse.HeroGridH", "#05FFFFFF");
         SetTileLineBrush(r, "Browse.HeroGridVBrush", 23, new Rect(22, 0, 1, 23), "#08FFFFFF");
         SetTileLineBrush(r, "Browse.HeroGridHBrush", 23, new Rect(0, 22, 23, 1), "#05FFFFFF");
-        SetBrush(r, "Browse.HeroSun", "#57A68456");
         SetBrush(r, "Browse.HeroRidgeFar", "#474A4036");
         SetBrush(r, "Browse.HeroRidgeMid", "#8C3A332C");
         SetBrush(r, "Browse.HeroRidgeNear", "#FF221E1A");
@@ -741,7 +740,6 @@ public static class UnifiedDesktopPalette
         SetBrush(r, "Browse.HeroGridH", "#06171B21");
         SetTileLineBrush(r, "Browse.HeroGridVBrush", 23, new Rect(22, 0, 1, 23), "#08171B21");
         SetTileLineBrush(r, "Browse.HeroGridHBrush", 23, new Rect(0, 22, 23, 1), "#06171B21");
-        SetBrush(r, "Browse.HeroSun", "#42E09B36");
         SetBrush(r, "Browse.HeroRidgeFar", "#3896AABF");
         SetBrush(r, "Browse.HeroRidgeMid", "#477E92A8");
         SetBrush(r, "Browse.HeroRidgeNear", "#4D677B92");

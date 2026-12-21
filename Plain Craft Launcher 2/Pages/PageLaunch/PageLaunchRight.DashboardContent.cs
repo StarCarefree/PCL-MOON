@@ -215,8 +215,8 @@ public partial class PageLaunchRight
         var icon = HybridSidebar.IconFor(instance);
         if (icon is not null)
         {
-            var image = new Image { Source = icon, Width = 26, Height = 26, VerticalAlignment = VerticalAlignment.Center };
-            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
+            var image = new Image { Source = icon, Width = 26, Height = 26, Stretch = Stretch.Uniform, SnapsToDevicePixels = true, UseLayoutRounding = true, VerticalAlignment = VerticalAlignment.Center };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
             row.Children.Add(image);
         }
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };

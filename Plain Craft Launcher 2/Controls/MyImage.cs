@@ -225,7 +225,8 @@ public class MyImage : Image
             var dpiX = ModMain.frmMain is { } frm
                 ? VisualTreeHelper.GetDpi(frm).DpiScaleX
                 : VisualTreeHelper.GetDpi(this).DpiScaleX;
-            return (int)Math.Ceiling(Width * (dpiX > 0 ? dpiX : 1.0));
+            var scale = Stretch == Stretch.UniformToFill ? 2.0 : 1.5;
+            return Math.Max(96, (int)Math.Ceiling(Width * (dpiX > 0 ? dpiX : 1.0) * scale));
         }
         return 0;
     }

@@ -82,7 +82,7 @@
                             <Border Background="{DynamicResource Dashboard.HeroIconBg}" BorderBrush="{DynamicResource Dashboard.HeroIconBorder}" BorderThickness="1" CornerRadius="8" Width="60" Height="60" HorizontalAlignment="Left" VerticalAlignment="Top" ClipToBounds="True">
                                 <Grid>
                                     <TextBlock x:Name="HeroIconLetter" Text="M" FontSize="30" FontWeight="Bold" Foreground="{DynamicResource Dashboard.HeroIconLetter}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    <Image x:Name="HeroIcon" Width="48" Height="48" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                                    <Image x:Name="HeroIcon" Width="48" Height="48" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" UseLayoutRounding="True" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
                                 </Grid>
                             </Border>
                             <StackPanel x:Name="HeroText" Grid.Column="1">

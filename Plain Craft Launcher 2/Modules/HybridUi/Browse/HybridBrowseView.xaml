@@ -404,29 +404,14 @@
                             <Grid>
                                 <Grid local:RoundedClip.Radius="9" IsHitTestVisible="False">
                                     <local:PassiveBackdropHost IsHitTestVisible="False">
-                                        <!-- Z=0 六层纯矢量几何风景层（BitmapCache 一次光栅化，滚动 0 重绘） -->
+                                        <!-- Z=0 五层纯矢量几何风景层（BitmapCache 一次光栅化，滚动 0 重绘） -->
                                         <Grid x:Name="HeroDepthCanvas" IsHitTestVisible="False" CacheMode="BitmapCache">
                                     <!-- 层 1 天幕渐变 -->
                                     <Border Background="{DynamicResource Browse.HeroSky}" />
                                     <!-- 层 2 双向 22px 网格 -->
                                     <Rectangle Fill="{DynamicResource Browse.HeroGridVBrush}" />
                                     <Rectangle Fill="{DynamicResource Browse.HeroGridHBrush}" />
-                                    <!-- 层 3 暖金太阳 -->
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="79*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="21*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="14*" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="86*" />
-                                        </Grid.RowDefinitions>
-                                        <Border Grid.Column="1" Grid.Row="1" Width="64" Height="64" CornerRadius="8"
-                                                Background="{DynamicResource Browse.HeroSun}" />
-                                    </Grid>
-                                    <!-- 层 4 远/中/近三层多边形山脊 + 透视小径 -->
+                                    <!-- 层 3 远/中/近三层多边形山脊 + 透视小径 -->
                                     <Grid>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="42*" />
@@ -470,7 +455,7 @@
                                               Fill="{DynamicResource Browse.HeroPath}"
                                               Data="M 42,0 L 58,0 100,100 0,100 Z" />
                                     </Grid>
-                                    <!-- 层 5 像素方块群 -->
+                                    <!-- 层 4 像素方块群 -->
                                     <Canvas Width="76" Height="40" HorizontalAlignment="Right"
                                             VerticalAlignment="Bottom" Margin="0,0,72,56">
                                         <Rectangle Width="18" Height="18" RadiusX="1" RadiusY="1" Canvas.Left="0" Canvas.Top="18"
@@ -484,7 +469,7 @@
                                         <Rectangle Width="18" Height="18" RadiusX="1" RadiusY="1" Canvas.Left="56" Canvas.Top="8"
                                                    Fill="{DynamicResource Browse.HeroBlockSub2}" />
                                     </Canvas>
-                                    <!-- 层 6 底部渐变收口 -->
+                                    <!-- 层 5 底部渐变收口 -->
                                     <Border Background="{DynamicResource Browse.HeroBottomFade}" />
                                 </Grid>
 
