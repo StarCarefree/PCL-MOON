@@ -543,6 +543,36 @@ public partial class FormMain
     #region 自定义窗口
 
     private bool canResize = true;
+    private bool _dwmGlassRefreshQueued;
+
+    private void ApplyDwmGlassFrame(nint hwnd)
+    {
+        if (hwnd == nint.Zero) return;
+        var source = HwndSource.FromHwnd(hwnd);
+        if (source?.CompositionTarget is not null)
+            source.CompositionTarget.BackgroundColor = Colors.Transparent;
+        try
+        {
+            WindowInterop.ExtendFrameIntoClientArea(hwnd, -1);
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Error("DWM 窗口框架应用失败: " + ex.Message);
+        }
+    }
+
+    private void ScheduleDwmGlassFrameRefresh()
+    {
+        if (_isClosing || _dwmGlassRefreshQueued) return;
+        _dwmGlassRefreshQueued = true;
+        // 延迟到空闲时再补调，确保排在 WindowChromeWorker 帧重置之后
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+        {
+            _dwmGlassRefreshQueued = false;
+            if (_isClosing || !IsLoaded) return;
+            ApplyDwmGlassFrame(new WindowInteropHelper(this).Handle);
+        });
+    }
 
     // 重写窗口边缘判定以使 DWM 自带的 resizer 行为看起来比较正常
     private nint _SizeWndProc(nint hWnd, int msg, nint wParam, nint lParam, ref bool handled)
@@ -648,21 +678,12 @@ public partial class FormMain
         var source = HwndSource.FromHwnd(hwnd);
         if (source is not null)
         {
-            // 渲染层允许 Alpha 通道通过
-            source.CompositionTarget.BackgroundColor = Colors.Transparent;
             // 魔改窗口边缘判定
             source.AddHook(_SizeWndProc);
         }
 
         // 设置 DWM 窗口框架
-        try
-        {
-            WindowInterop.ExtendFrameIntoClientArea(hwnd, -1);
-        }
-        catch (Exception ex)
-        {
-            LogWrapper.Error("DWM 窗口框架应用失败: " + ex.Message);
-        }
+        ApplyDwmGlassFrame(hwnd);
     }
 
     // 关闭
@@ -1416,6 +1437,10 @@ public partial class FormMain
             {
                 ModBase.Log($"[System] 系统主题更改，深色模式：{SystemTheme.IsSystemInDarkMode()}");
             }
+        }
+        else if (msg is 0x007E or 0x02E0 or 0x031E) // WM_DISPLAYCHANGE / WM_DPICHANGED / WM_DWMCOMPOSITIONCHANGED
+        {
+            ScheduleDwmGlassFrameRefresh();
         }
 
         return nint.Zero;
