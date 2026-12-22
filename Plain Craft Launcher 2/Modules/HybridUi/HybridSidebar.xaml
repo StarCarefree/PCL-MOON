@@ -1,6 +1,7 @@
 <UserControl x:Class="PCL.HybridSidebar"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="224">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PCL" Width="224">
     <UserControl.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="HybridTheme.xaml" /></ResourceDictionary.MergedDictionaries></ResourceDictionary></UserControl.Resources>
     <Border Background="{DynamicResource Hybrid.Sidebar}" BorderBrush="{DynamicResource Hybrid.Line}" BorderThickness="0,0,1,0">
         <Grid>
@@ -94,7 +95,9 @@
                                             </Grid>
                                         </Border>
                                     </Grid>
-                                    <TextBlock Text="{Binding Description}" TextTrimming="CharacterEllipsis" FontSize="10" Opacity="0.65" Margin="0,3,0,0" />
+                                    <local:HoverMarqueeText Text="{Binding Description}"
+                                                            IsActive="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                                            FontSize="10" Opacity="0.65" Margin="0,3,0,0" />
                                     <TextBlock Text="{Binding PlayText}" TextTrimming="CharacterEllipsis" FontSize="10" Opacity="0.55" Margin="0,2,0,0">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
