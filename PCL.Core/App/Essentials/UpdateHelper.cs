@@ -1,7 +1,7 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
@@ -103,42 +103,134 @@ public static class UpdateHelper
                string.Equals(versionMatch.Groups[1].Value, expected, StringComparison.OrdinalIgnoreCase);
     }
 
+    private const string FailureReasonPrefix = "b64:";
+
+    internal static string EncodeFailureReason(string? message)
+    {
+        var text = string.IsNullOrWhiteSpace(message) ? "未知错误" : message.Trim();
+        if (text.Length > 512)
+            text = text[..512] + "…";
+        return FailureReasonPrefix + Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+    }
+
+    internal static string DecodeFailureReason(string? encodedOrPlain)
+    {
+        if (string.IsNullOrWhiteSpace(encodedOrPlain))
+            return string.Empty;
+        if (!encodedOrPlain.StartsWith(FailureReasonPrefix, StringComparison.Ordinal))
+            return encodedOrPlain;
+        try
+        {
+            var bytes = Convert.FromBase64String(encodedOrPlain[FailureReasonPrefix.Length..]);
+            return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes);
+        }
+        catch (Exception ex) when (ex is FormatException or DecoderFallbackException)
+        {
+            return encodedOrPlain;
+        }
+    }
+
     /// <summary>
     /// 更新启动器（替换文件）
     /// </summary>
     /// <param name="source">用于替换的来源文件路径</param>
     /// <param name="target">目标文件路径</param>
     public static Exception? Replace(string source, string target)
+        => Replace(source, target, maxAttempts: 15, initialDelayMs: 100);
+
+    internal static Exception? Replace(string source, string target, int maxAttempts, int initialDelayMs)
     {
-        var backup = $"{target}.bak.{DateTime.Now.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}";
+        if (maxAttempts < 1) maxAttempts = 1;
+        if (initialDelayMs < 0) initialDelayMs = 0;
+
+        string? staged = null;
+        string? backup = null;
+        var targetExisted = false;
+        var replaced = false;
         Exception? lastEx = null;
         try
         {
             source = Path.GetFullPath(source);
             target = Path.GetFullPath(target);
-            // 备份目标文件
-            File.Copy(target, backup);
-            if (!File.Exists(backup)) throw new FileNotFoundException("备份目标文件失败", backup);
-            // 删除原文件并等待文件删除事件
-            var watcher = new FileSystemWatcher(Basics.GetParentPathOrEmpty(target), Path.GetFileName(target));
-            var deletedEvent = new ManualResetEventSlim(false);
-            watcher.Deleted += (_, _) => deletedEvent.Set();
-            watcher.EnableRaisingEvents = true;
-            File.Delete(target);
-            if (!deletedEvent.Wait(TimeSpan.FromSeconds(3))) throw new TimeoutException("删除目标文件失败");
-            watcher.EnableRaisingEvents = false;
-            watcher.Dispose();
-            // 复制到目标文件
-            File.Copy(source, target);
-            if (!File.Exists(target)) throw new FileNotFoundException("复制到目标文件失败", target);
+            if (!File.Exists(source))
+                throw new FileNotFoundException("找不到更新来源文件", source);
+
+            var expectedLength = new FileInfo(source).Length;
+            targetExisted = File.Exists(target);
+            var id = Guid.NewGuid().ToString("N");
+            staged = $"{target}.new.{id}.tmp";
+            backup = $"{target}.bak.{id}";
+
+            // 先复制到目标同卷临时文件，避免 File.Replace 跨卷失败或半写入目标文件。
+            File.Copy(source, staged, overwrite: true);
+
+            var delayMs = initialDelayMs;
+            for (var attempt = 0; attempt < maxAttempts; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(target))
+                    {
+                        try
+                        {
+                            File.Replace(staged, target, backup, ignoreMetadataErrors: true);
+                        }
+                        catch (Exception ex) when (ex is PlatformNotSupportedException or NotSupportedException
+                            or IOException { HResult: unchecked((int)0x80070032) or unchecked((int)0x80070001) or unchecked((int)0x80070078) })
+                        {
+                            File.Copy(staged, target, overwrite: true);
+                        }
+                    }
+                    else
+                    {
+                        File.Copy(staged, target, overwrite: true);
+                    }
+                    break;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    lastEx = ex;
+                    if (attempt + 1 >= maxAttempts) throw;
+                    if (delayMs > 0) Thread.Sleep(delayMs);
+                    delayMs = Math.Min(delayMs + 50, 500);
+                }
+            }
+
+            if (!File.Exists(target))
+                throw new FileNotFoundException("复制到目标文件失败", target);
+            var actualLength = new FileInfo(target).Length;
+            if (actualLength != expectedLength)
+                throw new IOException($"替换后文件大小不一致: 预期 {expectedLength}，实际 {actualLength}");
+            replaced = true;
+            lastEx = null;
         }
         catch (Exception ex)
         {
-            // 出错：恢复原文件并返回异常
-            if (File.Exists(backup) && !File.Exists(target)) File.Move(backup, target);
+            if (!replaced && targetExisted && backup is not null && File.Exists(backup))
+            {
+                try
+                {
+                    if (File.Exists(target)) File.Delete(target);
+                    File.Move(backup, target);
+                }
+                catch { }
+            }
             lastEx = ex;
         }
-        if (File.Exists(backup)) File.Delete(backup); // 删除备份文件
+        finally
+        {
+            TryDeleteQuietly(staged);
+            // 仅在替换成功、原文件不存在或目标已恢复时才删除备份，避免回滚失败时丢失唯一原版。
+            if (replaced || !targetExisted || File.Exists(target))
+                TryDeleteQuietly(backup);
+        }
         return lastEx;
+    }
+
+    private static void TryDeleteQuietly(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+        try { File.Delete(path); }
+        catch { }
     }
 }

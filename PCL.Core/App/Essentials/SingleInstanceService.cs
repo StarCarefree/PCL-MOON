@@ -19,7 +19,12 @@ public sealed partial class SingleInstanceService
     private static FileStream? _lockStream;
     private static readonly string _LockFilePath = Path.Combine(Paths.SharedLocalData, "instance.lock");
 
-    internal readonly record struct LockInfo(string Pid, string? Directory, string? ExecutablePath);
+    internal readonly record struct LockInfo(
+        string Pid,
+        string? Directory,
+        string? ExecutablePath,
+        string? ProcessExecutablePath = null,
+        string? VersionName = null);
 
     internal static LockInfo? ParseLockInfo(string content)
     {
@@ -31,16 +36,36 @@ public sealed partial class SingleInstanceService
         if (string.IsNullOrEmpty(dir)) dir = null;
         var exePath = lines.Length > 2 ? lines[2].Trim() : null;
         if (string.IsNullOrEmpty(exePath)) exePath = null;
-        return new LockInfo(pid, dir, exePath);
+        var processExePath = lines.Length > 3 ? lines[3].Trim() : null;
+        if (string.IsNullOrEmpty(processExePath)) processExePath = null;
+        var versionName = lines.Length > 4 ? lines[4].Trim() : null;
+        if (string.IsNullOrEmpty(versionName)) versionName = null;
+        return new LockInfo(pid, dir, exePath, processExePath, versionName);
     }
 
-    internal static bool ShouldSwitchInstance(LockInfo info, string currentDirectory, string currentExecutablePath)
+    internal static bool ShouldSwitchInstance(
+        LockInfo info,
+        string currentDirectory,
+        string currentExecutablePath,
+        string? currentProcessExecutablePath = null,
+        string? currentVersionName = null,
+        bool forceSwitchOnSameTarget = false)
     {
-        if (string.IsNullOrEmpty(info.Directory)) return false;
+        if (string.IsNullOrEmpty(info.Directory)) return forceSwitchOnSameTarget;
         if (!string.Equals(info.Directory, currentDirectory, StringComparison.OrdinalIgnoreCase))
             return true;
-        return !string.IsNullOrEmpty(info.ExecutablePath)
-            && !string.Equals(info.ExecutablePath, currentExecutablePath, StringComparison.OrdinalIgnoreCase);
+        if (!string.IsNullOrEmpty(info.ExecutablePath)
+            && !string.Equals(info.ExecutablePath, currentExecutablePath, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (forceSwitchOnSameTarget)
+            return true;
+        if (!string.IsNullOrEmpty(info.ProcessExecutablePath)
+            && !string.IsNullOrEmpty(currentProcessExecutablePath)
+            && !string.Equals(info.ProcessExecutablePath, currentProcessExecutablePath, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return !string.IsNullOrEmpty(info.VersionName)
+            && !string.IsNullOrEmpty(currentVersionName)
+            && !string.Equals(info.VersionName, currentVersionName, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool IsRpcSuccessResponse(string? responseHeader)
@@ -116,9 +141,15 @@ public sealed partial class SingleInstanceService
                 return;
             }
             var pid = info.Value.Pid;
-            var shouldSwitch = ShouldSwitchInstance(info.Value, Basics.ExecutableDirectory, Basics.ExecutablePath);
-            // 从其他目录或同目录不同版本 exe 打开时尝试关闭已有实例并切换
-            if (shouldSwitch && _CloseOther(pid) && _TryLockWithRetry(10, 50))
+            var shouldSwitch = ShouldSwitchInstance(
+                info.Value,
+                Basics.ExecutableDirectory,
+                Basics.ExecutablePath,
+                Basics.ProcessExecutablePath,
+                Basics.VersionName,
+                UpdateService.IsRestartedAfterUpdate);
+            // 从其他目录或同目录不同版本/更新后重启打开时尝试关闭已有实例并切换
+            if (shouldSwitch && _CloseOther(pid, allowWindowCloseFallback: true) && _TryLockWithRetry(10, 50))
                 return;
             if (shouldSwitch)
                 Context.Warn($"无法切换或关闭已有实例 {pid}（可能为不支持 exit RPC 的旧版本），改为拉起现有窗口");
@@ -151,7 +182,7 @@ public sealed partial class SingleInstanceService
             var stream = File.Open(_LockFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
             Context.Debug("未发现重复实例，正在向单例锁写入信息");
             using var sw = new StreamWriter(stream, Encoding.UTF8, 256, true);
-            sw.Write($"{Basics.CurrentProcessId}\n{Basics.ExecutableDirectory}\n{Basics.ExecutablePath}");
+            sw.Write($"{Basics.CurrentProcessId}\n{Basics.ExecutableDirectory}\n{Basics.ExecutablePath}\n{Basics.ProcessExecutablePath}\n{Basics.VersionName}");
             sw.Flush();
             _lockStream = stream;
             return true;
@@ -159,7 +190,7 @@ public sealed partial class SingleInstanceService
         catch (Exception) { return false; }
     }
 
-    private static bool _CloseOther(string pid)
+    private static bool _CloseOther(string pid, bool allowWindowCloseFallback = false)
     {
         if (!int.TryParse(pid, out var pidNum)) return false;
         try
@@ -167,14 +198,42 @@ public sealed partial class SingleInstanceService
             using var process = Process.GetProcessById(pidNum);
             if (process.HasExited) return true;
             Context.Info($"发现其他版本或目录的实例 {pid}，正在关闭");
-            if (!_TryRpc(pid, "REQ exit", 1500))
+            var rpcAccepted = false;
+            try
+            {
+                rpcAccepted = _TryRpc(pid, "REQ exit", 1500);
+            }
+            catch (Exception ex)
+            {
+                Context.Warn($"向实例 {pid} 发送 exit RPC 失败", ex);
+            }
+
+            if (rpcAccepted)
+            {
+                if (!process.WaitForExit(5000))
+                {
+                    Context.Warn($"等待实例 {pid} 退出超时");
+                    return false;
+                }
+                return true;
+            }
+
+            if (!allowWindowCloseFallback)
             {
                 Context.Warn($"实例 {pid} 未接受 exit RPC（可能为旧版本或繁忙），放弃等待退出");
                 return false;
             }
+
+            if (process.HasExited) return true;
+            Context.Warn($"实例 {pid} 未接受 exit RPC，尝试请求关闭主窗口");
+            if (!process.CloseMainWindow())
+            {
+                Context.Warn($"无法向实例 {pid} 发送窗口关闭消息");
+                return false;
+            }
             if (!process.WaitForExit(5000))
             {
-                Context.Warn($"等待实例 {pid} 退出超时");
+                Context.Warn($"等待实例 {pid} 响应窗口关闭超时");
                 return false;
             }
             return true;

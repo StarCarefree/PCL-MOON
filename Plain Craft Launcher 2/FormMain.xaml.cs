@@ -306,6 +306,16 @@ public partial class FormMain
                 if (showReset) ModMain.MyMsgBox(Lang.Text("Main.HomepageReset.Content"), Lang.Text("Main.HomepageReset.Title"));
             });
         }
+        var updateFailureReason = UpdateService.ConsumePendingUpdateFailureReason();
+        if (!string.IsNullOrEmpty(updateFailureReason))
+        {
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+                ModMain.MyMsgBox(
+                    $"自动更新失败：{updateFailureReason}\n\n你可以手动用 {ModBase.exePath}PCL\\PCL-MOON.exe 替换当前程序，或重新尝试更新。",
+                    Lang.Text("Update.Error.UpdateBlocked"),
+                    Lang.Text("Common.Action.Confirm"),
+                    isWarn: true));
+        }
         // Timer 启动
         ModAnimation.AniStart();
         ModMain.TimerMainStart();
@@ -684,6 +694,7 @@ public partial class FormMain
 
         // 设置 DWM 窗口框架
         ApplyDwmGlassFrame(hwnd);
+        WindowShellHelper.ConfigureSingleExeRelaunch(hwnd, Basics.ExecutablePath, Basics.ProcessExecutablePath);
     }
 
     // 关闭
@@ -701,7 +712,8 @@ public partial class FormMain
     public void EndProgram(bool sendWarning, bool isUpdating = false)
     {
         if (_isClosing) return;
-        if (!ServerUi.CanExit()) return;
+        // 更新重启流程已在启动更新进程前完成 ServerUi.CanExit() 检查，避免再次拦截导致双实例。
+        if (!isUpdating && !ServerUi.CanExit()) return;
         // 发出警告
         if (sendWarning && ModNet.HasDownloadingTask())
         {

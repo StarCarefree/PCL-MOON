@@ -40,6 +40,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         var selfCheck = HasFlag(args, "--self-check");
+        var extractOnly = HasFlag(args, "--extract-only");
         // WinForms 的视觉样式与控件渲染初始化开销不小，而绝大多数启动只需要
         // 「校验 -> 解压 -> 拉起」这条快路径，根本不显示任何窗口。
         // 因此推迟到真正要创建窗口时再初始化，见 EnsureVisualStyles。
@@ -48,11 +49,12 @@ internal static class Program
         {
             var host = new SingleExeHost();
             if (selfCheck) return host.SelfCheck();
+            if (extractOnly) return host.ExtractOnly();
             return host.Run(args);
         }
         catch (Exception ex)
         {
-            if (selfCheck)
+            if (selfCheck || extractOnly)
             {
                 try { Console.Error.WriteLine(ex.ToString()); } catch { }
                 return 1;
@@ -127,6 +129,16 @@ internal static class Program
             return 0;
         }
 
+        public int ExtractOnly()
+        {
+            _payloadHash = BuildInfo.PayloadSha256;
+            _extractDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "PCL-MOON", "single", _payloadHash);
+            ExtractIfNeeded(null, true, null);
+            return 0;
+        }
+
         public int Run(string[] args)
         {
             _payloadHash = BuildInfo.PayloadSha256;
@@ -143,7 +155,9 @@ internal static class Program
                     return form.ExitCode;
                 }
             }
-            ExtractIfNeeded(null);
+            var isUpdate = args != null && args.Length > 0 &&
+                string.Equals(args[0], "update", StringComparison.OrdinalIgnoreCase);
+            ExtractIfNeeded(null, false, isUpdate ? "正在安装 PCL-MOON 更新，请稍候…" : null);
             Launch(args, ShouldClearRoot());
             return 0;
         }
@@ -282,7 +296,7 @@ internal static class Program
             }
         }
 
-        public void ExtractIfNeeded(IProgressSink sink)
+        public void ExtractIfNeeded(IProgressSink sink, bool silent = false, string prepareText = null)
         {
             if (IsExtractedReady())
             {
@@ -334,8 +348,8 @@ internal static class Program
                     if (mutex != null) mutex.Dispose();
                 }
             };
-            if (sink != null) extract();
-            else PrepareWindow.ShowWhile(extract);
+            if (sink != null || silent) extract();
+            else PrepareWindow.ShowWhile(extract, prepareText);
             CleanupOldExtractDirs();
         }
 
@@ -1085,7 +1099,7 @@ internal static class Program
 
     private static class PrepareWindow
     {
-        public static void ShowWhile(Action work)
+        public static void ShowWhile(Action work, string message = null)
         {
             Exception error = null;
             EnsureVisualStyles();
@@ -1098,7 +1112,7 @@ internal static class Program
                 form.ClientSize = new Size(360, 72);
                 form.Font = new Font("Microsoft YaHei UI", 9f);
                 var label = new Label();
-                label.Text = "正在准备启动文件…";
+                label.Text = string.IsNullOrEmpty(message) ? "正在准备启动文件…" : message;
                 label.Bounds = new Rectangle(16, 24, 328, 24);
                 form.Controls.Add(label);
                 form.Shown += delegate

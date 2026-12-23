@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using PCL.Core.App;
 using PCL.Core.App.Localization;
 using PCL.Core.Utils;
@@ -11,6 +12,9 @@ namespace PCL;
 public static class UpdateManager
 {
     public static bool isUpdateWaitingRestart;
+    private static int _isUpdateRestarting;
+
+    public static bool IsUpdateRestarting => Volatile.Read(ref _isUpdateRestarting) != 0;
 
     private static readonly UpdatesGitHubReleaseModel _githubSource = new();
 
@@ -84,6 +88,7 @@ public static class UpdateManager
 
     public static void UpdateStart(UpdateEnums.UpdateType type, string receivedKey = null, bool forceValidated = false)
     {
+        if (IsUpdateRestarting) return;
         var dlTargetPath = ModBase.exePath + @"PCL\PCL-MOON.exe";
         ModBase.RunInNewThread(() =>
         {
@@ -126,13 +131,25 @@ public static class UpdateManager
                         throw new Exception(Lang.Text("Update.Error.Sha256Mismatch", version.Sha256, curHash));
                 }));
                 if (type == UpdateEnums.UpdateType.UpdateNow)
+                {
+                    loaders.Add(new ModLoader.LoaderTask<int, int>(Lang.Text("Update.Task.Prepare"), _ =>
+                        PreExtractUpdatePackage(dlTargetPath, waitTimeoutMs: 30_000)));
                     loaders.Add(new ModLoader.LoaderTask<int, int>(Lang.Text("Update.Task.Install"), _ => UpdateRestart(true)));
+                }
                 else if (type == UpdateEnums.UpdateType.Silent)
-                    loaders.Add(new ModLoader.LoaderTask<int, int>(Lang.Text("Update.Task.Prepare"), _ => isUpdateWaitingRestart = true));
+                {
+                    loaders.Add(new ModLoader.LoaderTask<int, int>(Lang.Text("Update.Task.Prepare"), _ =>
+                    {
+                        isUpdateWaitingRestart = true;
+                        PreExtractUpdatePackage(dlTargetPath);
+                    }));
+                }
                 else if (type == UpdateEnums.UpdateType.DownloadAndPrompt)
+                {
                     loaders.Add(new ModLoader.LoaderTask<int, int>(Lang.Text("Update.Task.ShowButton"), _ =>
                     {
                         isUpdateWaitingRestart = true;
+                        PreExtractUpdatePackage(dlTargetPath);
                         ModBase.RunInUi(() =>
                         {
                             ModMain.frmMain.BtnExtraUpdateRestart.ToolTip =
@@ -144,13 +161,16 @@ public static class UpdateManager
                     {
                         show = false
                     });
+                }
                 loaders.Add(new ModLoader.LoaderTask<int, int>(Lang.Text("Update.Task.RefreshSettings"), _ =>
                 {
+                    if (IsUpdateRestarting || !isUpdateWaitingRestart) return;
                     ModBase.RunInUi(() =>
                     {
+                        if (IsUpdateRestarting || !isUpdateWaitingRestart) return;
                         if (ModMain.frmSetupUpdate is { } page)
                         {
-                            page.BtnUpdate.Text = Lang.Text("Update.Task.RestartInstall");
+                            page.BtnUpdate.Text = Lang.Text("Setup.Update.RestartInstall");
                             page.BtnUpdate.IsEnabled = true;
                         }
                     });
@@ -164,8 +184,11 @@ public static class UpdateManager
                 if (type == UpdateEnums.UpdateType.UpdateNow)
                 {
                     ModLoader.LoaderTaskbarAdd(updateLoader);
-                    ModMain.frmMain.BtnExtraDownload.ShowRefresh();
-                    ModMain.frmMain.BtnExtraDownload.Ribble();
+                    ModBase.RunInUi(() =>
+                    {
+                        ModMain.frmMain.BtnExtraDownload.ShowRefresh();
+                        ModMain.frmMain.BtnExtraDownload.Ribble();
+                    });
                 }
             }
             catch (Exception ex)
@@ -177,40 +200,151 @@ public static class UpdateManager
         });
     }
 
+    private static void PreExtractUpdatePackage(string packagePath, int waitTimeoutMs = 0)
+    {
+        if (!File.Exists(packagePath)) return;
+
+        void Run()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(packagePath)
+                {
+                    Arguments = "--extract-only",
+                    WorkingDirectory = ModBase.exePath,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                using var proc = Process.Start(psi);
+                if (proc is not null && waitTimeoutMs > 0)
+                {
+                    if (!proc.WaitForExit(waitTimeoutMs))
+                        ModBase.Log("[Update] 预解压更新包超时，将在重启时继续解压", ModBase.LogLevel.Debug);
+                    else
+                        ModBase.Log($"[Update] 预解压更新包完成，退出码: {proc.ExitCode}", ModBase.LogLevel.Debug);
+                }
+            }
+            catch (Exception ex)
+            {
+                ModBase.Log(ex, "[Update] 预解压更新包失败（不影响正常更新）", ModBase.LogLevel.Debug);
+            }
+        }
+
+        if (waitTimeoutMs > 0) Run();
+        else ModBase.RunInNewThread(Run, "Update PreExtract");
+    }
+
+    private static void ResetUpdateButtons(bool waitingRestart)
+    {
+        ModBase.RunInUi(() =>
+        {
+            ModMain.frmMain?.BtnExtraUpdateRestart?.ShowRefresh();
+            if (ModMain.frmSetupUpdate is { } page)
+            {
+                page.BtnUpdate.Text = Lang.Text(waitingRestart
+                    ? "Setup.Update.RestartInstall"
+                    : "Setup.Update.Install");
+                page.BtnUpdate.IsEnabled = true;
+            }
+        });
+    }
+
     public static void UpdateRestart(bool triggerRestartAndByEnd, bool triggerRestart = true)
     {
-        try
+        var fileName = ModBase.exePath + @"PCL\PCL-MOON.exe";
+        if (!File.Exists(fileName))
         {
-            var fileName = ModBase.exePath + @"PCL\PCL-MOON.exe";
-            if (!File.Exists(fileName))
-            {
-                ModBase.Log("[System] 更新失败：未找到更新文件");
-                return;
-            }
-
-            // id old new restart
-            var text =
-                $"update {Process.GetCurrentProcess().Id} \"{Basics.ExecutablePath}\" \"{fileName}\" {(triggerRestart ? "true" : "false")}";
-            ModBase.Log("[System] 更新程序启动，参数：" + text);
-            Process.Start(new ProcessStartInfo(fileName)
-                { WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, Arguments = text });
+            isUpdateWaitingRestart = false;
+            ModBase.Log("[System] 更新失败：未找到更新文件");
             if (triggerRestartAndByEnd)
             {
-                ModMain.frmMain.EndProgram(false, true);
+                HintService.Hint(Lang.Text("Update.Error.FileNotFound"), HintType.Error);
+                ResetUpdateButtons(waitingRestart: false);
+            }
+            return;
+        }
+
+        // 防重入并立即清零等待标记，避免关闭流程或连点拉起第二个更新进程互相覆盖。
+        if (Interlocked.Exchange(ref _isUpdateRestarting, 1) != 0)
+            return;
+        isUpdateWaitingRestart = false;
+
+        var text =
+            $"update {Process.GetCurrentProcess().Id} \"{Basics.ExecutablePath}\" \"{fileName}\" {(triggerRestart ? "true" : "false")}";
+        var psi = new ProcessStartInfo(fileName)
+        {
+            WorkingDirectory = ModBase.exePath,
+            UseShellExecute = false,
+            WindowStyle = ProcessWindowStyle.Hidden,
+            CreateNoWindow = true,
+            Arguments = text
+        };
+
+        if (!triggerRestartAndByEnd)
+        {
+            try
+            {
+                ModBase.Log("[System] 更新程序启动，参数：" + text);
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                ModBase.Log(ex, "退出时启动更新程序失败");
+            }
+            return;
+        }
+
+        var canExit = true;
+        ModBase.RunInUiWait(() => canExit = ServerUi.CanExit());
+        if (!canExit)
+        {
+            Interlocked.Exchange(ref _isUpdateRestarting, 0);
+            isUpdateWaitingRestart = true;
+            ResetUpdateButtons(waitingRestart: true);
+            return;
+        }
+
+        ModBase.RunInUi(() =>
+        {
+            HintService.Hint("正在准备更新并重启，请稍候…");
+            ModMain.frmMain?.BtnExtraUpdateRestart?.ShowRefresh();
+            if (ModMain.frmSetupUpdate is { } page)
+                page.BtnUpdate.IsEnabled = false;
+        });
+
+        ModBase.RunInNewThread(() =>
+        {
+            try
+            {
+                ModBase.Log("[System] 更新程序启动，参数：" + text);
+                Process.Start(psi);
+                ModBase.RunInUiWait(() => ModMain.frmMain.EndProgram(false, true));
                 ModBase.Log("[System] 已由于更新强制结束程序");
             }
-        }
-        catch (Win32Exception ex)
-        {
-            ModBase.Log(ex, "自动更新时触发 Win32 错误，疑似被拦截");
-            ModMain.MyMsgBox(
-                Lang.Text("Update.Error.UpdateBlockedMessage", ModBase.exePath),
-                Lang.Text("Update.Error.UpdateBlocked"),
-                Lang.Text("Common.Action.Confirm"),
-                "",
-                "",
-                true);
-        }
+            catch (Win32Exception ex)
+            {
+                Interlocked.Exchange(ref _isUpdateRestarting, 0);
+                isUpdateWaitingRestart = true;
+                ResetUpdateButtons(waitingRestart: true);
+                ModBase.Log(ex, "自动更新时触发 Win32 错误，疑似被拦截");
+                ModMain.MyMsgBox(
+                    Lang.Text("Update.Error.UpdateBlockedMessage", ModBase.exePath),
+                    Lang.Text("Update.Error.UpdateBlocked"),
+                    Lang.Text("Common.Action.Confirm"),
+                    "",
+                    "",
+                    true);
+            }
+            catch (Exception ex)
+            {
+                Interlocked.Exchange(ref _isUpdateRestarting, 0);
+                isUpdateWaitingRestart = true;
+                ResetUpdateButtons(waitingRestart: true);
+                ModBase.Log(ex, "自动更新启动失败");
+                HintService.Hint(Lang.Text("Update.Error.OperationFailed"), HintType.Error);
+            }
+        }, "Update Restart");
     }
 
     /// <summary>

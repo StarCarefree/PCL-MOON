@@ -26,6 +26,17 @@ public class SingleInstanceServiceTest
         Assert.AreEqual("9999", threeLine.Value.Pid);
         Assert.AreEqual(@"D:\Games\PCL", threeLine.Value.Directory);
         Assert.AreEqual(@"D:\Games\PCL\PCL-MOON-v2.exe", threeLine.Value.ExecutablePath);
+        Assert.IsNull(threeLine.Value.ProcessExecutablePath);
+        Assert.IsNull(threeLine.Value.VersionName);
+
+        var fiveLine = SingleInstanceService.ParseLockInfo(
+            "4321\r\nD:\\Games\\PCL\r\nD:\\Games\\PCL\\PCL-MOON.exe\r\nC:\\Users\\Test\\AppData\\Local\\PCL-MOON\\single\\abc\\Plain Craft Launcher 2.exe\r\n2.18.1\r\n");
+        Assert.IsNotNull(fiveLine);
+        Assert.AreEqual("4321", fiveLine.Value.Pid);
+        Assert.AreEqual(@"D:\Games\PCL", fiveLine.Value.Directory);
+        Assert.AreEqual(@"D:\Games\PCL\PCL-MOON.exe", fiveLine.Value.ExecutablePath);
+        Assert.AreEqual(@"C:\Users\Test\AppData\Local\PCL-MOON\single\abc\Plain Craft Launcher 2.exe", fiveLine.Value.ProcessExecutablePath);
+        Assert.AreEqual("2.18.1", fiveLine.Value.VersionName);
 
         Assert.IsNull(SingleInstanceService.ParseLockInfo("  \r\n  "));
     }
@@ -47,6 +58,29 @@ public class SingleInstanceServiceTest
 
         var missingDir = new SingleInstanceService.LockInfo("100", null, @"D:\PCL\A.exe");
         Assert.IsFalse(SingleInstanceService.ShouldSwitchInstance(missingDir, @"D:\PCL", @"D:\PCL\B.exe"));
+        Assert.IsTrue(SingleInstanceService.ShouldSwitchInstance(
+            missingDir, @"D:\PCL", @"D:\PCL\A.exe", forceSwitchOnSameTarget: true));
+
+        var legacyAfterUpdate = new SingleInstanceService.LockInfo("100", @"D:\PCL", @"D:\PCL\PCL-MOON.exe");
+        Assert.IsFalse(SingleInstanceService.ShouldSwitchInstance(
+            legacyAfterUpdate, @"D:\PCL", @"D:\PCL\PCL-MOON.exe", @"C:\single\new\PCL.exe", "2.18.1", false));
+        Assert.IsTrue(SingleInstanceService.ShouldSwitchInstance(
+            legacyAfterUpdate, @"D:\PCL", @"D:\PCL\PCL-MOON.exe", @"C:\single\new\PCL.exe", "2.18.1", true));
+
+        var sameHostDiffPayload = new SingleInstanceService.LockInfo(
+            "100", @"D:\PCL", @"D:\PCL\PCL-MOON.exe", @"C:\single\old\PCL.exe", "2.17.3");
+        Assert.IsTrue(SingleInstanceService.ShouldSwitchInstance(
+            sameHostDiffPayload, @"D:\PCL", @"D:\PCL\PCL-MOON.exe", @"C:\single\new\PCL.exe", "2.17.3"));
+
+        var sameHostDiffVersion = new SingleInstanceService.LockInfo(
+            "100", @"D:\PCL", @"D:\PCL\PCL-MOON.exe", @"C:\single\same\PCL.exe", "2.17.3");
+        Assert.IsTrue(SingleInstanceService.ShouldSwitchInstance(
+            sameHostDiffVersion, @"D:\PCL", @"D:\PCL\PCL-MOON.exe", @"C:\single\same\PCL.exe", "2.18.1"));
+
+        var exactSame = new SingleInstanceService.LockInfo(
+            "100", @"D:\PCL", @"D:\PCL\PCL-MOON.exe", @"C:\single\same\PCL.exe", "2.18.1");
+        Assert.IsFalse(SingleInstanceService.ShouldSwitchInstance(
+            exactSame, @"d:\pcl", @"d:\pcl\pcl-moon.exe", @"c:\single\same\pcl.exe", "2.18.1"));
     }
 
     [TestMethod]

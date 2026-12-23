@@ -168,7 +168,12 @@ public partial class PageSetupUpdate
     {
         var loader = UpdateManager.updateLoader;
         // 每次只刷新一次，让 Dispatcher 继续处理输入、绘制和下载完成回调。
-        if (loader is not null && loader.State == ModBase.LoadState.Loading)
+        if (UpdateManager.IsUpdateRestarting)
+        {
+            BtnUpdate.Text = Lang.Text("Setup.Update.RestartInstall");
+            BtnUpdate.IsEnabled = false;
+        }
+        else if (loader is not null && loader.State == ModBase.LoadState.Loading)
         {
             BtnUpdate.Text = Lang.Number(loader.Progress, "P2");
             BtnUpdate.IsEnabled = false;
@@ -184,8 +189,10 @@ public partial class PageSetupUpdate
 
     private void BtnUpdate_Click(object sender, MouseButtonEventArgs e)
     {
+        if (UpdateManager.IsUpdateRestarting) return;
         if (UpdateManager.isUpdateWaitingRestart)
         {
+            BtnUpdate.IsEnabled = false;
             UpdateManager.UpdateRestart(true);
             return;
         }
