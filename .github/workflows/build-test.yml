@@ -4,20 +4,6 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches: [dev]
-    paths-ignore: &ignored
-      - '**/.editorconfig'
-      - '**/.gitignore'
-      - '**/.gitattributes'
-      - '**/*.md'
-      - '**/LICENSE'
-      - '**/LICENCE'
-      - 'PCL.Core.Test/**'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/FUNDING.yml'
-  pull_request:
-    paths-ignore: *ignored
   workflow_dispatch:
 
 jobs:
