@@ -95,6 +95,23 @@ public sealed class GameLinkSessionTest
         finally { File.Delete(jar); }
     }
 
+    [TestMethod]
+    public void ConfigureRejectsCdsArchivingConflict()
+    {
+        var jar = Path.GetTempFileName();
+        try
+        {
+            using var session = new GameLinkSession("cds-conflict");
+            var info = new ProcessStartInfo("java")
+            {
+                UseShellExecute = false,
+                Arguments = "-XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=\"D:/a.jsa\" -Xmx4G"
+            };
+            Assert.ThrowsExactly<InvalidOperationException>(() => session.Configure(info, jar));
+        }
+        finally { File.Delete(jar); }
+    }
+
     private static string B64(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
     private static async Task UntilAsync(Func<bool> condition)
     {

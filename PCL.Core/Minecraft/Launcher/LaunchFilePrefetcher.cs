@@ -21,18 +21,24 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
     private readonly long _byteBudget;
     private readonly TimeSpan _maxDuration;
     private readonly Action<string>? _log;
+    private readonly int _maxConcurrency;
+    private readonly ConcurrentQueue<string> _priorityPending = new();
     private readonly ConcurrentQueue<string> _pending = new();
     private readonly ConcurrentQueue<(string Directory, string SearchPattern)> _pendingDirs = new();
     private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _gate = new();
     private readonly CancellationTokenSource _cancel = new();
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private Thread? _worker;
+    private List<Thread>? _workers;
     private bool _disposed;
     private long _bytesRead;
+    private long _bytesReserved;
     private int _filesRead;
     private int _filesSkipped;
-    private volatile bool _inFlight;
+    private int _activeWorkers;
+    private int _runningWorkers;
+    private int _stopReason;
+    private volatile bool _budgetExhausted;
 
     /// <summary>
     /// 预读字节预算：可用物理内存不足 2 GiB 时返回 0（不预读），否则为可用内存的 1/4、至多 4 GiB。
@@ -44,11 +50,12 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
         return (long)Math.Min(4 * gib, availablePhysicalBytes / 4);
     }
 
-    public LaunchFilePrefetcher(long byteBudget, TimeSpan maxDuration, Action<string>? log)
+    public LaunchFilePrefetcher(long byteBudget, TimeSpan maxDuration, Action<string>? log, int maxConcurrency = 1)
     {
         _byteBudget = Math.Max(0, byteBudget);
         _maxDuration = maxDuration;
         _log = log;
+        _maxConcurrency = Math.Max(1, maxConcurrency);
     }
 
     /// <summary>预读线程退出（含取消/超时/预算用尽）后完成；供观察与测试，不要求调用方等待。</summary>
@@ -91,6 +98,37 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
     }
 
     /// <summary>
+    /// 登记高优先级待预读文件（任意扩展名，如 JDK 运行时文件与主客户端 jar），始终优先于普通队列消费。
+    /// </summary>
+    public void EnqueuePriorityFiles(IEnumerable<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        lock (_gate)
+        {
+            if (_disposed) return;
+            var added = false;
+            foreach (var path in paths)
+            {
+                if (string.IsNullOrEmpty(path) || !_seen.Add(path)) continue;
+                try
+                {
+                    var info = new FileInfo(path);
+                    if (!info.Exists) continue;
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+                _priorityPending.Enqueue(path);
+                added = true;
+            }
+            if (!added) return;
+            EnsureWorkerStartedLocked();
+            Monitor.PulseAll(_gate);
+        }
+    }
+
+    /// <summary>
     /// 登记待后台枚举并预读的目录（不阻塞调用线程）；仅收匹配到的已存在 .jar 文件。
     /// </summary>
     public void EnqueueDirectory(string directoryPath, string searchPattern = "*.jar")
@@ -108,9 +146,18 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
 
     private void EnsureWorkerStartedLocked()
     {
-        if (_worker is not null) return;
-        _worker = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "PCL-MOON launch file prefetch" };
-        _worker.Start();
+        if (_workers is not null) return;
+        _workers = new List<Thread>(_maxConcurrency);
+        _runningWorkers = _maxConcurrency;
+        for (var i = 0; i < _maxConcurrency; i++)
+        {
+            var name = _maxConcurrency == 1
+                ? "PCL-MOON launch file prefetch"
+                : $"PCL-MOON launch file prefetch #{i + 1}";
+            var worker = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = name };
+            _workers.Add(worker);
+            worker.Start();
+        }
     }
 
     private enum StopReason { Done, Cancelled, TimedOut, BudgetExhausted }
@@ -128,19 +175,27 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
                 (string Directory, string SearchPattern)? pendingDir = null;
                 lock (_gate)
                 {
-                    while (_pending.IsEmpty && _pendingDirs.IsEmpty && !_cancel.IsCancellationRequested)
+                    while (!_budgetExhausted && _priorityPending.IsEmpty && _pending.IsEmpty && _pendingDirs.IsEmpty && !_cancel.IsCancellationRequested)
                     {
                         var remaining = deadline - Environment.TickCount64;
                         if (remaining <= 0) { reason = StopReason.TimedOut; return; }
                         Monitor.Wait(_gate, (int)Math.Min(remaining, int.MaxValue));
                     }
                     if (_cancel.IsCancellationRequested) { reason = StopReason.Cancelled; return; }
-                    if (!_pending.TryDequeue(out path) && _pendingDirs.TryDequeue(out var dirItem))
+                    if (_budgetExhausted) { reason = StopReason.BudgetExhausted; return; }
+                    if (!_priorityPending.TryDequeue(out path) && !_pending.TryDequeue(out path) &&
+                        _pendingDirs.TryDequeue(out var dirItem))
                         pendingDir = dirItem;
                 }
                 if (_cancel.IsCancellationRequested) { reason = StopReason.Cancelled; return; }
                 if (Environment.TickCount64 >= deadline) { reason = StopReason.TimedOut; return; }
-                if (Interlocked.Read(ref _bytesRead) >= _byteBudget) { reason = StopReason.BudgetExhausted; return; }
+                if (Interlocked.Read(ref _bytesRead) >= _byteBudget)
+                {
+                    _budgetExhausted = true;
+                    lock (_gate) Monitor.PulseAll(_gate);
+                    reason = StopReason.BudgetExhausted;
+                    return;
+                }
 
                 if (pendingDir is { } dirReq)
                 {
@@ -148,30 +203,37 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
                     continue;
                 }
                 if (path is null) continue;
-                _inFlight = true;
+                Interlocked.Increment(ref _activeWorkers);
                 try
                 {
                     PrefetchOne(path, deadline);
                 }
                 finally
                 {
-                    _inFlight = false;
+                    Interlocked.Decrement(ref _activeWorkers);
                 }
             }
         }
         finally
         {
-            // 队列已空且无读到一半的文件时，Dispose 只是收尾，不算中断工作
-            if (reason == StopReason.Cancelled && !_inFlight && _pending.IsEmpty && _pendingDirs.IsEmpty) reason = StopReason.Done;
-            var reasonText = reason switch
+            if (reason == StopReason.Cancelled && Volatile.Read(ref _activeWorkers) == 0 &&
+                _priorityPending.IsEmpty && _pending.IsEmpty && _pendingDirs.IsEmpty)
+                reason = StopReason.Done;
+            if (reason != StopReason.Done)
+                Interlocked.CompareExchange(ref _stopReason, (int)reason, (int)StopReason.Done);
+            if (Interlocked.Decrement(ref _runningWorkers) == 0)
             {
-                StopReason.Cancelled => "取消",
-                StopReason.TimedOut => "超时",
-                StopReason.BudgetExhausted => "预算用尽",
-                _ => "完成",
-            };
-            _log?.Invoke($"[Prefetch] 预读 {_filesRead} 个文件，{BytesRead / 1048576.0:F1} MB，跳过 {_filesSkipped} 个，用时 {Environment.TickCount64 - started} ms（{reasonText}）");
-            _completion.TrySetResult();
+                var finalReason = (StopReason)Volatile.Read(ref _stopReason);
+                var reasonText = finalReason switch
+                {
+                    StopReason.Cancelled => "取消",
+                    StopReason.TimedOut => "超时",
+                    StopReason.BudgetExhausted => "预算用尽",
+                    _ => "完成",
+                };
+                _log?.Invoke($"[Prefetch] 预读 {_filesRead} 个文件，{BytesRead / 1048576.0:F1} MB，跳过 {_filesSkipped} 个，用时 {Environment.TickCount64 - started} ms（{reasonText}）");
+                _completion.TrySetResult();
+            }
         }
     }
 
@@ -192,11 +254,16 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
             lock (_gate)
             {
                 if (_disposed || _cancel.IsCancellationRequested) return;
+                var added = false;
                 foreach (var file in discovered)
                 {
                     if (_seen.Add(file))
+                    {
                         _pending.Enqueue(file);
+                        added = true;
+                    }
                 }
+                if (added) Monitor.PulseAll(_gate);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -215,13 +282,46 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
             var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
             try
             {
+                var fileRemaining = stream.CanSeek ? Math.Max(0L, stream.Length - stream.Position) : buffer.Length;
                 while (true)
                 {
-                    if (_cancel.IsCancellationRequested || Environment.TickCount64 >= deadline
-                            || Interlocked.Read(ref _bytesRead) >= _byteBudget) return;
-                    var read = stream.Read(buffer, 0, buffer.Length);
+                    if (_cancel.IsCancellationRequested || Environment.TickCount64 >= deadline) return;
+                    var requestBytes = fileRemaining > 0 ? (int)Math.Min(buffer.Length, fileRemaining) : buffer.Length;
+                    var toRead = TryReserveBudget(requestBytes);
+                    if (toRead <= 0)
+                    {
+                        if (Interlocked.Read(ref _bytesRead) >= _byteBudget) return;
+                        lock (_gate)
+                        {
+                            if (!_cancel.IsCancellationRequested && Interlocked.Read(ref _bytesRead) < _byteBudget &&
+                                Interlocked.Read(ref _bytesReserved) >= _byteBudget)
+                                Monitor.Wait(_gate, 10);
+                        }
+                        continue;
+                    }
+                    var read = 0;
+                    try
+                    {
+                        read = stream.Read(buffer, 0, toRead);
+                    }
+                    finally
+                    {
+                        var unused = toRead - Math.Max(0, read);
+                        if (unused > 0)
+                        {
+                            var prev = Interlocked.Add(ref _bytesReserved, -unused) + unused;
+                            if (prev >= _byteBudget)
+                                lock (_gate) Monitor.PulseAll(_gate);
+                        }
+                    }
                     if (read <= 0) break;
-                    Interlocked.Add(ref _bytesRead, read);
+                    if (fileRemaining > 0) fileRemaining = Math.Max(0, fileRemaining - read);
+                    if (Interlocked.Add(ref _bytesRead, read) >= _byteBudget)
+                    {
+                        _budgetExhausted = true;
+                        lock (_gate) Monitor.PulseAll(_gate);
+                        return;
+                    }
                 }
                 Interlocked.Increment(ref _filesRead);
             }
@@ -233,6 +333,19 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             Interlocked.Increment(ref _filesSkipped);
+        }
+    }
+
+    private int TryReserveBudget(int maxBytes)
+    {
+        while (true)
+        {
+            var current = Interlocked.Read(ref _bytesReserved);
+            var remaining = _byteBudget - current;
+            if (remaining <= 0) return 0;
+            var take = (int)Math.Min(maxBytes, remaining);
+            if (Interlocked.CompareExchange(ref _bytesReserved, current + take, current) == current)
+                return take;
         }
     }
 
@@ -271,7 +384,7 @@ public sealed partial class LaunchFilePrefetcher : IDisposable
             _disposed = true;
             _cancel.Cancel();
             Monitor.PulseAll(_gate);
-            if (_worker is null) _completion.TrySetResult();
+            if (_workers is null) _completion.TrySetResult();
         }
         _cancel.Dispose();
     }

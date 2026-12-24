@@ -23,7 +23,10 @@ with tempfile.TemporaryDirectory(prefix='pcl-moon-loader-tests-', dir=scratch) a
     work = Path(temp)
     classes = work / 'classes'
     classes.mkdir()
-    subprocess.run([str(javac), '-encoding', 'UTF-8', '-d', str(classes), *map(str, sorted(sources.rglob('*.java')))], check=True)
+    subprocess.run([str(javac), '-encoding', 'UTF-8',
+        '--add-exports', 'java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED',
+        '--add-exports', 'java.base/jdk.internal.org.objectweb.asm.tree=ALL-UNNAMED',
+        '-d', str(classes), *map(str, sorted(sources.rglob('*.java')))], check=True)
     fixture = work / 'boundary-agent.jar'
     with zipfile.ZipFile(fixture, 'w', zipfile.ZIP_DEFLATED) as jar:
         jar.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\nPremain-Class: AgentBoundaryTest\nCan-Retransform-Classes: true\n\n')
@@ -52,9 +55,13 @@ with tempfile.TemporaryDirectory(prefix='pcl-moon-loader-tests-', dir=scratch) a
     run('AgentBoundaryTest', 'agent-order', ['-Dpclmoon.startup.metrics=true'], pre_agent=True)
     run('TimeoutTest', 'timer', ['-Dpclmoon.startup.durationMs=1000'])
     # Second run must reuse the same content-named helper beside the agent, not create another.
-    run('ForgeDirectReadTest', 'gating', ['-Dpclmoon.startup.metrics=true', '-Xverify:all'],
+    asm_exports = ['--add-exports', 'java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED',
+                   '--add-exports', 'java.base/jdk.internal.org.objectweb.asm.tree=ALL-UNNAMED']
+    run('ForgeDirectReadTest', 'gating', [*asm_exports, '-Dpclmoon.startup.metrics=true', '-Xverify:all'],
         extra_args=[str(agent)])
-    run('ForgeDirectReadTest', 'gating-again', ['-Dpclmoon.startup.metrics=true', '-Xverify:all'],
+    run('ForgeDirectReadTest', 'gating-again', [*asm_exports, '-Dpclmoon.startup.metrics=true', '-Xverify:all'],
+        extra_args=[str(agent)])
+    run('ForgeDirectReadTest', 'jdk-lookup-off', [*asm_exports, '-Dpclmoon.startup.jdkLookup.disabled=true', '-Dpclmoon.startup.metrics=true', '-Xverify:all'],
         extra_args=[str(agent)])
     run('ForgeFastReadTest', 'direct-read', ['-Dpclmoon.startup.metrics=true', '-Xverify:all'])
     run('ForgeFastReadTest', 'metrics-off', ['-Xverify:all'])
@@ -74,4 +81,4 @@ with tempfile.TemporaryDirectory(prefix='pcl-moon-loader-tests-', dir=scratch) a
             if not item.filename.startswith('native/'): output.writestr(item, source.read(item))
     agent = missing
     run('MmcssTest', 'missing-native', ['-Xverify:all'], extra_args=['off'], mmcss=True)
-print('PASS: all 21 startup-agent regression modes')
+print('PASS: all 22 startup-agent regression modes')

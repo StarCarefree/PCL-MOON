@@ -67,4 +67,39 @@ public sealed class StartupAccelerationPolicyTest
         Assert.AreEqual(expected, StartupAccelerationPolicy.ShouldInject(java, true,
             "-Xmx4G", hasForge));
     }
+
+    [TestMethod]
+    [DataRow(21, "-Xshare:dump -Xmx4G", false)]
+    [DataRow(21, "-XX:SharedArchiveFile=app.jsa -Xmx4G", false)]
+    [DataRow(21, "-XX:SharedArchiveFile=\"C:/a b/app.jsa\" -Xmx4G", false)]
+    [DataRow(21, "-XX:ArchiveClassesAtExit=app.jsa -Xmx4G", false)]
+    [DataRow(21, "-XX:+AutoCreateSharedArchive -Xmx4G", false)]
+    [DataRow(21, "-XX:+DumpSharedSpaces -Xmx4G", false)]
+    [DataRow(21, "-XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=app.jsa -XX:+AllowArchivingWithJavaAgent", true)]
+    [DataRow(21, "-XX:+AutoCreateSharedArchive -XX:+AllowArchivingWithJavaAgent -XX:-AllowArchivingWithJavaAgent", false)]
+    [DataRow(21, "-Dnote=\"-XX:+AutoCreateSharedArchive\"", true)]
+    public void CdsConflictBlocksInjectionUnlessExplicitlyAllowed(int java, string arguments, bool expected)
+    {
+        Assert.AreEqual(expected, StartupAccelerationPolicy.ShouldInject(java, true, arguments, hasForge: true));
+    }
+
+    [TestMethod]
+    [DataRow(17, true, false, "-Xmx4G", true, "")]
+    [DataRow(17, false, true, "-Xmx4G", false, "")]
+    [DataRow(21, false, true, "-Xmx4G", true, "")]
+    [DataRow(21, true, true, "-Xmx4G", true, "")]
+    [DataRow(21, true, false, "-Xmx4G", true, "-Dpclmoon.startup.jdkLookup.disabled=true")]
+    [DataRow(21, true, false, "-Dpclmoon.startup.jdkLookup.disabled=false", true, "")]
+    [DataRow(21, false, false, "-Xmx4G", true, "-Dpclmoon.startup.jdkLookup.disabled=true -Dpclmoon.startup.forgeFastRead.disabled=true")]
+    [DataRow(21, false, false, "-Dpclmoon.startup.jdkLookup.disabled=false", true, "-Dpclmoon.startup.forgeFastRead.disabled=true")]
+    [DataRow(21, false, false, "-Dpclmoon.startup.forgeFastRead.disabled=false", true, "-Dpclmoon.startup.jdkLookup.disabled=true")]
+    [DataRow(21, false, false, "-Dpclmoon.startup.jdkLookup.disabled=false -Dpclmoon.startup.forgeFastRead.disabled=false", true, "")]
+    public void EvaluateRoutesArgumentsByJavaAndLoader(
+        int java, bool hasForgeLike, bool hasFabricLike, string arguments,
+        bool expectedInject, string expectedExtra)
+    {
+        var decision = StartupAccelerationPolicy.Evaluate(java, true, arguments, hasForgeLike, hasFabricLike);
+        Assert.AreEqual(expectedInject, decision.ShouldInject);
+        Assert.AreEqual(expectedExtra, decision.ExtraJvmArguments);
+    }
 }

@@ -152,4 +152,53 @@ public sealed class LaunchFilePrefetcherTest
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [TestMethod]
+    public async Task PriorityFilesAcceptNonJarAndConsumeBeforeNormalQueue()
+    {
+        var dir = NewDir();
+        try
+        {
+            var jvmDll = Path.Combine(dir, "jvm.dll");
+            var modules = Path.Combine(dir, "modules");
+            var modJar = Path.Combine(dir, "mod.jar");
+            File.WriteAllBytes(jvmDll, new byte[128 * 1024]);
+            File.WriteAllBytes(modules, new byte[256 * 1024]);
+            File.WriteAllBytes(modJar, new byte[512 * 1024]);
+
+            // 预算容纳两个优先级文件再多 1 KiB（确保第二个文件能触发 EOF 计数，而 mod.jar 只读 1 KiB 不计入完成数）
+            const long budget = 128 * 1024 + 256 * 1024 + 1024;
+            using var prefetcher = new LaunchFilePrefetcher(budget, TimeSpan.FromSeconds(5), null, maxConcurrency: 1);
+            prefetcher.EnqueuePriorityFiles(new[] { jvmDll, jvmDll.ToUpperInvariant(), modules, Path.Combine(dir, "missing.jsa") });
+            prefetcher.Enqueue(new[] { modJar });
+            await prefetcher.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.AreEqual(budget, prefetcher.BytesRead);
+            Assert.AreEqual(2, prefetcher.FilesRead);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [TestMethod]
+    public async Task MultiConcurrencyStrictlyEnforcesBudget()
+    {
+        var dir = NewDir();
+        try
+        {
+            var files = new string[8];
+            for (var i = 0; i < files.Length; i++)
+            {
+                files[i] = Path.Combine(dir, $"lib{i}.jar");
+                File.WriteAllBytes(files[i], new byte[512 * 1024 + i * 13]);
+            }
+
+            const long budget = 1500 * 1024;
+            using var prefetcher = new LaunchFilePrefetcher(budget, TimeSpan.FromSeconds(10), null, maxConcurrency: 2);
+            prefetcher.Enqueue(files);
+            await prefetcher.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.AreEqual(budget, prefetcher.BytesRead);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

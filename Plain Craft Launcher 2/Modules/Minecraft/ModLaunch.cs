@@ -1331,6 +1331,7 @@ public static partial class ModLaunch
                 return;
             if (mcLaunchJavaSelected is not null)
             {
+                LaunchPrefetch.EnqueueJavaRuntime(_launchSession.Value?.Prefetcher, mcLaunchJavaSelected.Installation.JavaFolder);
                 McLaunchLog("选择的 Java：" + mcLaunchJavaSelected);
                 return;
             }
@@ -1421,6 +1422,7 @@ public static partial class ModLaunch
                 return;
             if (mcLaunchJavaSelected is not null)
             {
+                LaunchPrefetch.EnqueueJavaRuntime(_launchSession.Value?.Prefetcher, mcLaunchJavaSelected.Installation.JavaFolder);
                 McLaunchLog("选择的 Java：" + mcLaunchJavaSelected);
             }
             else
@@ -2861,13 +2863,14 @@ public static partial class ModLaunch
         startInfo.RedirectStandardError = true;
         startInfo.CreateNoWindow = noJavaw;
         startInfo.Arguments = mcLaunchArgument;
-        StartupAgentLaunch.Prepare(startInfo, mcLaunchJavaSelected.Installation.MajorVersion,
-            mcLaunchJavaSelected.Installation.Is64Bit, LaunchingInstance.Info.HasForge);
         FrameGenerationLaunch.Prepare(startInfo, mcLaunchJavaSelected.Installation.MajorVersion,
             mcLaunchJavaSelected.Installation.Is64Bit, LaunchingInstance.PathInstance);
         AppCdsLaunch.Prepare(startInfo, mcLaunchJavaSelected.Installation.MajorVersion,
             mcLaunchJavaSelected.Installation.Is64Bit, mcLaunchJavaSelected.Installation.JavaExePath,
             LaunchingInstance.PathInstance);
+        StartupAgentLaunch.Prepare(startInfo, mcLaunchJavaSelected.Installation.MajorVersion,
+            mcLaunchJavaSelected.Installation.Is64Bit, LaunchingInstance.Info.HasForgelike,
+            LaunchingInstance.Info.HasFabric || LaunchingInstance.Info.HasQuilt || LaunchingInstance.Info.HasLegacyFabric);
         _launchSession.Value?.Presentation?.PrepareProcess(startInfo, LaunchingInstance.Info.HasFabric || LaunchingInstance.Info.HasQuilt);
         var gameLink = GameLinkLaunch.Prepare(startInfo, LaunchingInstance);
         gameProcess.StartInfo = startInfo;

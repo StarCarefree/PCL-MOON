@@ -44,6 +44,29 @@ public sealed class AppCdsPolicyTest
     }
 
     [TestMethod]
+    [DataRow("-Dpclmoon.startup.enabled=true -Xmx4G", false, "已显式启用启动加速 Agent")]
+    [DataRow("-Dmooncl.startup.enabled=TRUE -Xmx4G", false, "已显式启用启动加速 Agent")]
+    [DataRow("\"-Dpclmoon.startup.enabled=true\" -Xmx4G", false, "已显式启用启动加速 Agent")]
+    [DataRow("-Dpclmoon.startup.enabled=\"true\" -Xmx4G", false, "已显式启用启动加速 Agent")]
+    [DataRow("-Dpclmoon.startup.enabled=true -Dpclmoon.startup.enabled=false -Xmx4G", true, "满足条件")]
+    [DataRow("-Dpclmoon.startup.enabled=true -Dpclmoon.startup.disabled=true -Xmx4G", true, "满足条件")]
+    [DataRow("-Dmooncl.startup.enabled=true -Dpclmoon.startup.disabled=true -Xmx4G", true, "满足条件")]
+    [DataRow("-Dnote=\"example -Dpclmoon.startup.enabled=true\" -Xmx4G", true, "满足条件")]
+    public void EvaluateYieldsWhenStartupAgentExplicitlyEnabled(string arguments, bool expected, string expectedReason)
+    {
+        var decision = AppCdsPolicy.Evaluate(true, 21, true, true, ValidArchive, arguments);
+        Assert.AreEqual(expected, decision.Enabled, decision.Reason);
+        Assert.AreEqual(expectedReason, decision.Reason);
+    }
+
+    [TestMethod]
+    public void EvaluateDoesNotYieldOnUnsupportedStartupAgentJavaVersion()
+    {
+        var decision = AppCdsPolicy.Evaluate(true, 22, true, true, ValidArchive, "-Dpclmoon.startup.enabled=true -Xmx4G");
+        Assert.IsTrue(decision.Enabled, decision.Reason);
+    }
+
+    [TestMethod]
     public void BuildArgumentsFormatsSharedArchiveFlags()
     {
         var built = AppCdsPolicy.BuildArguments(ValidArchive);

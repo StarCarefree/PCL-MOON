@@ -11,10 +11,10 @@
 ## 按运行环境选择路径
 
 - **Java 17：Forge 专用试验路径。** 不初始化 `NegativeCache`、不开放 JDK 加载器内部包，也不安装 `URLClassPath` / `ZipFile` 查找补丁。Forge 层和 MMCSS 均关闭时不提取或追加 bootstrap helper。
-- **Java 21：保守 JAR 位索引、整条类路径缺失判断。** 单 JAR 累计 4 次缺失后才枚举，构建不持有全局缓存锁；整条类路径累计 4 次未被缓存拦截的失败后，复用条目哈希构建聚合索引，不再次枚举 JAR。条目哈希共享 2 MiB 预算，预算不足或并发构建时回退原查找/逐名称缺失缓存。动态目录、Manifest 扩展路径、自定义 handler 等仍绕过或失效；追加路径/关闭前后递增 generation，在途旧结果不得重新登记。
-- **Forge 原始字节正缓存：已移除。** 真实实例中 128 个已登记来源全部旁路、命中为 0，不值得保留资格检查与失效逻辑；现在只剩下面的哈希限定直接读取。
-- **Forge 直接读取：** 仅在 `securejarhandler 2.1.10` 的 `ModuleClassLoader.class` SHA-256 与已检查版本完全一致时，将 `getClassBytes` 的 Optional/Stream 包装替换为直接 open/readAllBytes/close。缺失返回空数组，读取/关闭异常和 suppressed 关系保留；后续 Access Transformer、Mixin、签名和 defineClass 仍执行。其他版本/已有字节码修改不启用此替换。
-- 直接读取路径已在真实 Forge 中确认执行；只有 `metrics=true` 时才创建并更新读取计数器。
+- **Java 21：按加载器分流。** Fabric-like 完整启用保守 JAR 位索引与整条类路径缺失缓存；Forge-like（含 NeoForge/Cleanroom）默认追加 `-Dpclmoon.startup.jdkLookup.disabled=true` 仅走 Forge 轻量路径；Vanilla 默认仅启用 MMCSS。`AppCDS` 在用户未显式开启本 Agent 时优先于自动注入，二者互斥避让（带 `-XX:+AllowArchivingWithJavaAgent` 时除外）。
+- **Java 21 查找索引规格：** `MAX_JARS=1024`、`MAX_HASH_SLOTS=2097152`、单次 `buildClassIndex` 条目上限 `1500000`；单 JAR `Index.bits` 覆盖全部条目与 MR 别名，`Index.hashes` 仅存 `.class` / `.class/` 及其 MR 别名；聚合位图上限 `512 KiB`（`4194304` bits）。`addURL`/`closeLoaders`/`getClassPath()` 按实例失效，干净加载器不受其他加载器变更影响。
+- **Forge 直接读取：** 基于已核验官方整类 SHA-256 白名单（`securejarhandler` 1.0.3 / 1.0.8 / 2.1.4 / 2.1.10 / 3.0.8）与严格的 `closeHandler` + `getClassBytes` 规范化指令及 `bsmArgs` 结构白名单校验，将 `getClassBytes` 替换为直接 `open/readAllBytes/close`。未知第三方调用或自造类保持原逻辑；后续 Access Transformer、Mixin、签名和 defineClass 仍执行。
+- **启动减税：** `build.py` 在编译期生成 `BuildMeta`（`bootstrap-helper.jar` 与双架构 `mmcss.dll` 的 SHA-256 tag 与精确长度），`premain` 跳过同步 JCA `MessageDigest` 与全量 `Files.readAllBytes`；`mmcss.dll` 推迟到渲染线程首次调用 `Mmcss.load()` 时检查/提取与加载；已加载类扫描合并为单次 `getAllLoadedClasses()`。
 
 ## Windows MMCSS（MinecraftMMCSS 集成）
 
@@ -48,12 +48,13 @@ python -X utf8 tools/startup-agent/test_real_glfw.py --libraries '<Minecraft 根
 ## 关闭与诊断
 
 ```text
--Dpclmoon.startup.disabled=true                 # 禁用整个 Agent
--Dpclmoon.startup.forgeCache.disabled=true      # 禁用 Forge 读取优化层（保留兼容旧参数名）
--Dpclmoon.startup.forgeFastRead.disabled=true   # 同样禁用哈希限定的直接读取替换（任一为 true 即不装）
--Dpclmoon.startup.classpathCache.disabled=true  # 禁用 Java 21 整条类路径缓存
--Dpclmoon.startup.metrics=true                  # 开启诊断计数，默认关闭
--Dpclmoon.startup.durationMs=60000               # Java 21 JDK 查找缓存窗口；Java 17 仅为 metrics 打印时间，限制在 1000..120000 ms
+-Dpclmoon.startup.disabled=true                   # 禁用整个 Agent
+-Dpclmoon.startup.jdkLookup.disabled=true          # Java 21 关闭 JDK URLClassPath 查找补丁，走 Forge 轻量路径
+-Dpclmoon.startup.forgeCache.disabled=true         # 禁用 Forge 读取优化层（保留兼容旧参数名）
+-Dpclmoon.startup.forgeFastRead.disabled=true      # 禁用 getClassBytes 直接读取替换
+-Dpclmoon.startup.classpathCache.disabled=true     # 禁用 Java 21 整条类路径缓存
+-Dpclmoon.startup.metrics=true                     # 开启诊断计数，默认关闭
+-Dpclmoon.startup.durationMs=60000                 # Java 21 JDK 查找缓存窗口；轻量路径仅为 metrics 打印时间，限制在 1000..120000 ms
 ```
 
 删除关闭参数即可恢复默认开启；`-Dpclmoon.startup.enabled=false` 也可关闭启动器自动注入，旧版 `mooncl.startup` 参数仍兼容。提取资源失败不追加 Agent；未知类/方法形态不修改原字节码。Agent 成功安装后保留转换器，供后续正常重转换重新应用钩子。bootstrap helper 按内容哈希命名（`pcl-moon-startup-helper-<sha256前16位>.jar`）写到 Agent JAR 同目录，跨启动复用、不写 %TEMP%。

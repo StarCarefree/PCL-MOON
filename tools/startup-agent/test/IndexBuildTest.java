@@ -66,7 +66,8 @@ public final class IndexBuildTest {
         check(index(jar) == null, "Sparse misses must not enumerate the JAR");
         miss(jar, 1);
         check(index(jar) != null && counter("indexBuilds") == before + 1, "Fourth miss must build once");
-        check((Integer) value("reservedHashSlots") == budgetBefore + jar.size() * 2, "Hash budget mismatch");
+        // 64 base .class entries + 1 versioned .class entry + 1 MR alias = 66 hash slots.
+        check((Integer) value("reservedHashSlots") == budgetBefore + jar.size() + 1, "Hash budget mismatch");
         jar.close();
         check(!indexes().containsKey(jar), "Closed JAR retained");
         check((Integer) value("reservedHashSlots") == budgetBefore, "Close did not release hash budget");
@@ -87,6 +88,27 @@ public final class IndexBuildTest {
             check((Long) cache.getMethod("classMissHits").invoke(null) == hits + 1, "Aggregate did not skip new miss");
             check(loader.getResource("present/Type7.class") != null, "Aggregate hid a real resource");
         }
+
+        // 仅 .class 哈希计入预算；含 MR .class 别名超出 entries 时局部扩容并补扣差额。
+        Path mrPath = Path.of(args[0]).resolve("mr-overflow.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(mrPath))) {
+            out.putNextEntry(new JarEntry("res/data.bin"));
+            out.write(1);
+            out.closeEntry();
+            for (int i = 0; i < 4; i++) {
+                out.putNextEntry(new JarEntry("META-INF/versions/21/mr/Type" + i + ".class"));
+                out.write(i);
+                out.closeEntry();
+            }
+        }
+        budgetBefore = (Integer) value("reservedHashSlots");
+        try (JarFile mrJar = new JarFile(mrPath.toFile())) {
+            miss(mrJar, 4);
+            check(index(mrJar) != null, "MR overflow JAR failed to build index");
+            check((Integer) value("reservedHashSlots") == budgetBefore + 8, "Exact .class hash slot accounting mismatch");
+            check(get(mrJar, "res/data.bin") != null, "Non-class entry lost");
+        }
+        check((Integer) value("reservedHashSlots") == budgetBefore, "MR overflow close leaked hash budget");
 
         // 模拟预算耗尽；原查找仍必须能找到资源，不能发布部分索引。
         Field budget = field(cache, "reservedHashSlots");

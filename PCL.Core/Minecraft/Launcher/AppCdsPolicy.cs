@@ -72,6 +72,8 @@ public static class AppCdsPolicy
             if (ConflictPrefixes.Any(prefix => token.StartsWith(prefix, StringComparison.Ordinal)))
                 return new(false, "已存在 CDS/AOT 相关参数");
         }
+        if (javaMajor is 17 or 21 && StartupAccelerationPolicy.IsExplicitlyEnabled(arguments))
+            return new(false, "已显式启用启动加速 Agent");
         return new(true, "满足条件");
     }
 

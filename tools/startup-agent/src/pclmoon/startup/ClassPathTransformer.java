@@ -35,11 +35,18 @@ final class ClassPathTransformer implements ClassFileTransformer {
         for (MethodNode method : node.methods) {
             if (classpath && ((method.name.equals("addURL") && method.desc.equals("(Ljava/net/URL;)V")) ||
                     (method.name.equals("closeLoaders") && method.desc.equals("()Ljava/util/List;")))) {
-                method.instructions.insert(call("invalidateClasspaths", "()V"));
+                InsnList enter = new InsnList();
+                enter.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                enter.add(call("invalidateClasspath", "(Ljava/lang/Object;)V"));
+                method.instructions.insert(enter);
                 for (AbstractInsnNode instruction : method.instructions.toArray()) {
                     int opcode = instruction.getOpcode();
-                    if (opcode == Opcodes.RETURN || opcode == Opcodes.ARETURN || opcode == Opcodes.ATHROW)
-                        method.instructions.insertBefore(instruction, call("invalidateClasspaths", "()V"));
+                    if (opcode == Opcodes.RETURN || opcode == Opcodes.ARETURN || opcode == Opcodes.ATHROW) {
+                        InsnList exit = new InsnList();
+                        exit.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                        exit.add(call("invalidateClasspath", "(Ljava/lang/Object;)V"));
+                        method.instructions.insertBefore(instruction, exit);
+                    }
                 }
                 mutations++;
             }
@@ -48,7 +55,9 @@ final class ClassPathTransformer implements ClassFileTransformer {
                     if (instruction.getOpcode() == Opcodes.ARETURN) {
                         InsnList observe = new InsnList();
                         observe.add(new InsnNode(Opcodes.DUP));
-                        observe.add(call("manifestClassPath", "([Ljava/net/URL;)V"));
+                        observe.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                        observe.add(new InsnNode(Opcodes.SWAP));
+                        observe.add(call("manifestClassPath", "(Ljava/lang/Object;[Ljava/net/URL;)V"));
                         method.instructions.insertBefore(instruction, observe);
                     }
                 }

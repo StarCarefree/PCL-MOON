@@ -60,6 +60,16 @@ public sealed class FrameGenerationPolicyTest
     }
 
     [TestMethod]
+    [DataRow("-XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=\"D:/a.jsa\"", false)]
+    [DataRow("-XX:ArchiveClassesAtExit=D:/a.jsa", false)]
+    [DataRow("-Xshare:dump", false)]
+    [DataRow("@options.txt", false)]
+    [DataRow("-XX:+AutoCreateSharedArchive -XX:+AllowArchivingWithJavaAgent -XX:-AllowArchivingWithJavaAgent", false)]
+    [DataRow("-XX:+AutoCreateSharedArchive -XX:+AllowArchivingWithJavaAgent", true)]
+    public void CdsArchivingConflictBlocksInjectionUnlessExplicitlyAllowed(string args, bool expected)
+        => Assert.AreEqual(expected, FrameGenerationPolicy.ShouldInject(true, false, 21, true, args));
+
+    [TestMethod]
     public void ProfileIdentityIsInstanceBasedAndStableOnWindows()
     {
         var first = FrameGenerationPolicy.ProfileKey("D:/Game/versions/测试实例");

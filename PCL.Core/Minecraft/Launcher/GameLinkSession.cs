@@ -51,6 +51,8 @@ public sealed class GameLinkSession : IDisposable
     {
         if (!File.Exists(agentJar)) throw new FileNotFoundException("联机 Agent 文件不存在", agentJar);
         var existing = info.Arguments ?? "";
+        if (StartupAccelerationPolicy.HasCdsArchivingConflict(existing))
+            throw new InvalidOperationException("检测到 CDS 归档参数，跳过联机 Agent 注入以避免 JVM 退出");
         if (!existing.Contains("-javaagent:\"" + agentJar + "\"", StringComparison.OrdinalIgnoreCase))
             info.Arguments = "-javaagent:\"" + agentJar + "\" " + existing;
         info.Environment["PCL_MOON_LINK_PORT"] = ((IPEndPoint)_listener.LocalEndpoint).Port.ToString(System.Globalization.CultureInfo.InvariantCulture);

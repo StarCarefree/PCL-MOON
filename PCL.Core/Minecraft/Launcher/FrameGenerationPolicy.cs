@@ -20,6 +20,7 @@ public static class FrameGenerationPolicy
         if (tokens.Any(token => token.Equals("-Dpclmoon.framegen.disabled=true", StringComparison.OrdinalIgnoreCase) ||
                                 (token.StartsWith("-javaagent:", StringComparison.OrdinalIgnoreCase) &&
                                  token.Contains("framegen", StringComparison.OrdinalIgnoreCase)))) return false;
+        if (StartupAccelerationPolicy.HasCdsArchivingConflict(arguments)) return false;
         return true;
     }
 

@@ -1,18 +1,21 @@
 package pclmoon.startup;
 
-import java.util.Enumeration;
-import java.util.Map;
-import java.util.IdentityHashMap;
-import java.util.Collections;
-import java.util.WeakHashMap;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -21,9 +24,14 @@ import java.util.jar.JarFile;
 
 /** Bootstrap-only, conservative JAR membership index. False positives use the original lookup. */
 public final class NegativeCache {
-    private static final int MAX_JARS = 256;
+    private static final int MAX_JARS = 1024;
     private static final int INDEX_AFTER_MISSES = 4;
-    private static final int MAX_HASH_SLOTS = 524288;
+    private static final int MAX_HASH_SLOTS = 2097152;
+    private static final int MAX_AGGREGATE_ENTRIES = 1500000;
+    private static final long MAX_JAR_BITS = 2097152L;
+    private static final long MAX_AGGREGATE_BITS = 4194304L;
+    private static final String DEFAULT_JAR_HANDLER = "sun.net.www.protocol.jar.Handler";
+    private static final int[] EMPTY_HASHES = new int[0];
     private static final Object LOCK = new Object();
     private static volatile Map<JarFile, IndexState> indexes = Collections.emptyMap();
     private static int reservedHashSlots;
@@ -37,10 +45,12 @@ public final class NegativeCache {
         && !Boolean.getBoolean("pclmoon.startup.classpathCache.disabled");
     private static final Object CLASS_LOCK = new Object();
     private static final AtomicLong generation = new AtomicLong();
+    private static final Map<Object, Long> ownerVersions = new WeakHashMap<>();
+    private static final Map<Object, Boolean> manifestLoaders = new WeakHashMap<>();
     private static final LongAdder classHits = new LongAdder();
     private static volatile Map<Object, ClassLookup> classpaths = Collections.emptyMap();
     private static volatile boolean classpathEnabled;
-    private static volatile boolean manifestExpanded;
+    private static volatile ClassPathReflect reflect;
     private static final ThreadLocal<Boolean> registering = new ThreadLocal<>();
 
     private NegativeCache() { }
@@ -94,8 +104,8 @@ public final class NegativeCache {
         if (!state.building.compareAndSet(false, true)) return null;
         try {
             int entries = jar.size();
-            if (entries < 0 || entries > MAX_HASH_SLOTS / 2) return null;
-            int slots = entries * 2;
+            if (entries < 0 || entries > MAX_HASH_SLOTS) return null;
+            int slots = entries;
             synchronized (LOCK) {
                 if (!enabled || indexes.get(jar) != state || slots > MAX_HASH_SLOTS - reservedHashSlots) return null;
                 reservedHashSlots += slots;
@@ -105,6 +115,10 @@ public final class NegativeCache {
             Index built = new Index(jar, entries, slots);
             synchronized (LOCK) {
                 if (!enabled || indexes.get(jar) != state) return null;
+                int delta = built.hashCount - state.hashSlots;
+                if (delta > MAX_HASH_SLOTS - reservedHashSlots) return null;
+                reservedHashSlots += delta;
+                state.hashSlots = built.hashCount;
                 state.index = built;
                 if (METRICS) {
                     indexBuilds.increment();
@@ -155,7 +169,59 @@ public final class NegativeCache {
                 + "; " + ForgeDirectRead.summary() : ""));
     }
 
-    public static void activateClasspaths() { classpathEnabled = CLASS_LOOKUPS && !manifestExpanded; }
+    public static void activateClasspaths() { classpathEnabled = CLASS_LOOKUPS; }
+
+    private static ClassPathReflect reflect(Class<?> ownerType, Class<?> loaderType) throws ReflectiveOperationException {
+        ClassPathReflect cached = reflect;
+        if (cached != null) return cached;
+        synchronized (CLASS_LOCK) {
+            cached = reflect;
+            if (cached != null) return cached;
+            if (ownerType == null) return null;
+            Method getURLs = ownerType.getMethod("getURLs");
+            Field jarHandler = ownerType.getDeclaredField("jarHandler");
+            jarHandler.setAccessible(true);
+            Field loaders = ownerType.getDeclaredField("loaders");
+            loaders.setAccessible(true);
+            Method getJarFile = loaderType == null ? null : loaderType.getDeclaredMethod("getJarFile");
+            if (getJarFile != null) getJarFile.setAccessible(true);
+            cached = new ClassPathReflect(getURLs, jarHandler, loaders, getJarFile);
+            if (getJarFile != null) reflect = cached;
+            return cached;
+        }
+    }
+
+    private static Method getJarFileMethod(ClassPathReflect r, Class<?> loaderType) throws ReflectiveOperationException {
+        if (r.getJarFile != null) return r.getJarFile;
+        Method getJarFile = loaderType.getDeclaredMethod("getJarFile");
+        getJarFile.setAccessible(true);
+        synchronized (CLASS_LOCK) {
+            if (reflect == null || reflect.getJarFile == null) {
+                reflect = new ClassPathReflect(r.getURLs, r.jarHandler, r.loaders, getJarFile);
+            }
+            return reflect.getJarFile;
+        }
+    }
+
+    private static long ownerVersionLocked(Object owner) {
+        Long value = ownerVersions.get(owner);
+        return value == null ? 0L : value;
+    }
+
+    private static boolean isManifestLoader(Object loader) {
+        synchronized (CLASS_LOCK) {
+            return manifestLoaders.containsKey(loader);
+        }
+    }
+
+    private static boolean hasManifestClassPath(JarFile jar) throws java.io.IOException {
+        var manifest = jar.getManifest();
+        return manifest != null && manifest.getMainAttributes().getValue("Class-Path") != null;
+    }
+
+    private static boolean isCurrent(ClassLookup lookup) {
+        return lookup.valid && lookup.globalVersion == generation.get();
+    }
 
     /** Only called after all mutation hooks have been verified. */
     @SuppressWarnings("removal")
@@ -170,11 +236,17 @@ public final class NegativeCache {
             // Match the JDK's owner -> metadata lock order. Never hold CLASS_LOCK while
             // inspecting an owner/JarFile; a JDK getLoader call can hold owner and invalidate.
             synchronized (owner) {
-                long version = generation.get();
-                URL[] urls = (URL[]) owner.getClass().getMethod("getURLs").invoke(owner);
-                var handler = owner.getClass().getDeclaredField("jarHandler");
-                handler.setAccessible(true);
-                boolean eligible = urls.length > 0 && handler.get(owner) == null;
+                long globalVersion;
+                long ownerVersion;
+                synchronized (CLASS_LOCK) {
+                    globalVersion = generation.get();
+                    ownerVersion = ownerVersionLocked(owner);
+                }
+                ClassPathReflect r = reflect(owner.getClass(), null);
+                URL[] urls = (URL[]) r.getURLs.invoke(owner);
+                Object jarHandler = r.jarHandler.get(owner);
+                boolean eligible = urls.length > 0 && (jarHandler == null
+                        || jarHandler.getClass().getName().equals(DEFAULT_JAR_HANDLER));
                 for (URL url : urls) {
                     if (!"file".equals(url.getProtocol()) || !url.getHost().isEmpty() || url.getQuery() != null
                             || url.getRef() != null || !url.getPath().endsWith(".jar")
@@ -182,25 +254,21 @@ public final class NegativeCache {
                 }
                 // Already-open loaders may have expanded a manifest BEFORE this agent's hook
                 // was installed. Check their actual JarFiles, not just getURLs()'s initial paths.
-                var loaders = owner.getClass().getDeclaredField("loaders");
-                loaders.setAccessible(true);
-                for (Object loader : (java.util.List<?>) loaders.get(owner)) {
+                for (Object loader : (List<?>) r.loaders.get(owner)) {
                     if (!eligible) break;
-                    if (!loader.getClass().getName().equals("jdk.internal.loader.URLClassPath$JarLoader")) {
+                    if (!loader.getClass().getName().equals("jdk.internal.loader.URLClassPath$JarLoader")
+                            || isManifestLoader(loader)) {
                         eligible = false; break;
                     }
-                    var getJar = loader.getClass().getDeclaredMethod("getJarFile");
-                    getJar.setAccessible(true);
-                    JarFile jar = (JarFile) getJar.invoke(loader);
-                    var manifest = jar.getManifest();
-                    if (manifest != null && manifest.getMainAttributes().getValue("Class-Path") != null)
-                        eligible = false;
+                    JarFile jar = (JarFile) getJarFileMethod(r, loader.getClass()).invoke(loader);
+                    if (hasManifestClassPath(jar)) eligible = false;
                 }
                 synchronized (CLASS_LOCK) {
-                    if (!enabled || !classpathEnabled || version != generation.get() || classpaths.size() >= 16) return null;
+                    if (!enabled || !classpathEnabled || globalVersion != generation.get()
+                            || ownerVersion != ownerVersionLocked(owner) || classpaths.size() >= 16) return null;
                     lookup = classpaths.get(owner);
                     if (lookup != null) return lookup;
-                    lookup = new ClassLookup(owner, version, eligible);
+                    lookup = new ClassLookup(owner, globalVersion, eligible);
                     Map<Object, ClassLookup> next = new IdentityHashMap<>(classpaths);
                     next.put(owner, lookup);
                     classpaths = next;
@@ -215,8 +283,7 @@ public final class NegativeCache {
     }
 
     public static boolean isClassMissing(ClassLookup lookup, String name) {
-        if (lookup == null || !enabled || !classpathEnabled || !lookup.eligible
-                || lookup.version != generation.get()) return false;
+        if (lookup == null || !enabled || !classpathEnabled || !lookup.eligible || !isCurrent(lookup)) return false;
         Index aggregate = lookup.aggregate;
         boolean missing = aggregate != null && !aggregate.mightContain(name) || lookup.misses.contains(name);
         if (missing && METRICS) classHits.increment();
@@ -225,9 +292,11 @@ public final class NegativeCache {
 
     public static void observeClassLookup(Object result, ClassLookup lookup, String name) {
         if (result != null || lookup == null || !lookup.eligible || !enabled || !classpathEnabled
-                || lookup.version != generation.get()) return;
+                || !isCurrent(lookup)) return;
         if (lookup.observations.incrementAndGet() >= INDEX_AFTER_MISSES
                 && lookup.building.compareAndSet(false, true)) buildClassIndex(lookup);
+        Index agg = lookup.aggregate;
+        if (agg != null && !agg.mightContain(name)) return;
         if (lookup.size.incrementAndGet() > 4096) { lookup.size.decrementAndGet(); return; }
         if (!lookup.misses.add(name)) lookup.size.decrementAndGet();
     }
@@ -235,107 +304,150 @@ public final class NegativeCache {
     private static void buildClassIndex(ClassLookup lookup) {
         try {
             synchronized (lookup.owner) {
-                if (!enabled || !classpathEnabled || lookup.version != generation.get()) return;
-                URL[] urls = (URL[]) lookup.owner.getClass().getMethod("getURLs").invoke(lookup.owner);
-                var field = lookup.owner.getClass().getDeclaredField("loaders");
-                field.setAccessible(true);
-                List<?> loaders = (List<?>) field.get(lookup.owner);
+                if (!enabled || !classpathEnabled || !isCurrent(lookup)) return;
+                ClassPathReflect r = reflect(lookup.owner.getClass(), null);
+                URL[] urls = (URL[]) r.getURLs.invoke(lookup.owner);
+                List<?> loaders = (List<?>) r.loaders.get(lookup.owner);
                 // A null original lookup normally opens the full path. Missing/corrupt/skipped
                 // JARs or duplicate URLs are deliberately not summarized into an aggregate.
                 if (loaders.size() != urls.length || loaders.size() > MAX_JARS) return;
-                List<JarFile> jars = new ArrayList<>();
+                List<JarFile> jars = new ArrayList<>(loaders.size());
                 long count = 0;
                 for (Object loader : loaders) {
-                    if (!loader.getClass().getName().equals("jdk.internal.loader.URLClassPath$JarLoader")) return;
-                    var getJar = loader.getClass().getDeclaredMethod("getJarFile");
-                    getJar.setAccessible(true);
-                    JarFile jar = (JarFile) getJar.invoke(loader);
+                    if (!loader.getClass().getName().equals("jdk.internal.loader.URLClassPath$JarLoader")
+                            || isManifestLoader(loader)) return;
+                    JarFile jar = (JarFile) getJarFileMethod(r, loader.getClass()).invoke(loader);
                     if (jar.getClass() != JarFile.class) return;
-                    var manifest = jar.getManifest();
-                    if (manifest != null && manifest.getMainAttributes().getValue("Class-Path") != null) return;
+                    if (hasManifestClassPath(jar)) return;
                     count += jar.size();
-                    if (count > 262144) return;
+                    if (count > MAX_AGGREGATE_ENTRIES) return;
                     jars.add(jar);
                 }
-                Index aggregate = new Index(count);
+                List<Index> jarIndexes = new ArrayList<>(jars.size());
+                long classHashes = 0;
                 for (JarFile jar : jars) {
-                    if (!enabled || !classpathEnabled || lookup.version != generation.get()) return;
+                    if (!enabled || !classpathEnabled || !isCurrent(lookup)) return;
                     IndexState state = indexes.get(jar);
                     if (state == null) state = registerIndex(jar);
                     Index index = state == null ? null : buildIndex(jar, state);
                     // 并发构建或预算不足时保留逐名称缺失缓存，不为聚合重复枚举。
                     if (index == null) return;
+                    jarIndexes.add(index);
+                    classHashes += index.hashCount;
+                }
+                Index aggregate = new Index(classHashes, MAX_AGGREGATE_BITS);
+                for (Index index : jarIndexes) {
                     for (int i = 0; i < index.hashCount; i++) aggregate.add(index.hashes[i]);
                 }
-                if (enabled && classpathEnabled && lookup.version == generation.get()) lookup.aggregate = aggregate;
+                if (enabled && classpathEnabled && isCurrent(lookup)) lookup.aggregate = aggregate;
             }
         } catch (ReflectiveOperationException | java.io.IOException | RuntimeException unavailable) {
             // A failed optional summary must never substitute for an original class lookup.
         }
     }
 
-    /** Any addURL/close invalidates even in-flight observations, across all classpaths. */
+    /** Invalidates a single URLClassPath instance without affecting unrelated classloaders. */
+    public static void invalidateClasspath(Object owner) {
+        if (owner == null) return;
+        synchronized (CLASS_LOCK) {
+            ownerVersions.put(owner, ownerVersionLocked(owner) + 1L);
+            ClassLookup existing = classpaths.get(owner);
+            if (existing != null) {
+                existing.valid = false;
+                Map<Object, ClassLookup> next = new IdentityHashMap<>(classpaths);
+                next.remove(owner);
+                classpaths = next;
+            }
+        }
+    }
+
+    /** Invalidates all classpaths (used by stop() and error fallback). */
     public static void invalidateClasspaths() {
         synchronized (CLASS_LOCK) {
             generation.incrementAndGet();
+            for (ClassLookup existing : classpaths.values()) existing.valid = false;
             classpaths = Collections.emptyMap();
         }
     }
 
-    public static void manifestClassPath(URL[] urls) {
+    public static void manifestClassPath(Object jarLoader, URL[] urls) {
         if (urls != null && urls.length > 0) {
-            manifestExpanded = true;
-            classpathEnabled = false; // A manifest can introduce a live directory not visible in getURLs().
-            invalidateClasspaths();
+            synchronized (CLASS_LOCK) {
+                if (jarLoader != null) manifestLoaders.put(jarLoader, Boolean.TRUE);
+                generation.incrementAndGet();
+                for (ClassLookup existing : classpaths.values()) existing.valid = false;
+                classpaths = Collections.emptyMap();
+            }
         }
     }
 
     public static long classMissHits() { return classHits.sum(); }
+
+    private static final class ClassPathReflect {
+        final Method getURLs;
+        final Field jarHandler;
+        final Field loaders;
+        final Method getJarFile;
+        ClassPathReflect(Method getURLs, Field jarHandler, Field loaders, Method getJarFile) {
+            this.getURLs = getURLs;
+            this.jarHandler = jarHandler;
+            this.loaders = loaders;
+            this.getJarFile = getJarFile;
+        }
+    }
 
     public static final class ClassLookup {
         final Object owner;
         final AtomicBoolean building = new AtomicBoolean();
         final AtomicInteger observations = new AtomicInteger();
         volatile Index aggregate;
-        final long version;
+        volatile boolean valid = true;
+        final long globalVersion;
         final boolean eligible;
         final Set<String> misses = ConcurrentHashMap.newKeySet();
         final AtomicInteger size = new AtomicInteger();
-        ClassLookup(Object owner, long version, boolean eligible) {
-            this.owner = owner; this.version = version; this.eligible = eligible;
+        ClassLookup(Object owner, long globalVersion, boolean eligible) {
+            this.owner = owner; this.globalVersion = globalVersion; this.eligible = eligible;
         }
     }
 
     private static final class Index {
-        // 位图每份最多 256 KiB；单 JAR 哈希数组共享 2 MiB 总预算，供聚合索引复用。
         final long[] bits;
         final int mask;
         int[] hashes;
         int hashCount;
-        Index(long count) {
+        Index(long count, long maxBits) {
             int bitCount = 1024;
-            while (bitCount < Math.min(2097152L, Math.max(1024L, count * 16L))) bitCount <<= 1;
+            while (bitCount < Math.min(maxBits, Math.max(1024L, count * 16L))) bitCount <<= 1;
             bits = new long[bitCount >>> 6];
             mask = bitCount - 1;
         }
         Index(JarFile jar, int count, int slots) {
-            this(count);
-            hashes = new int[slots];
+            this(count, MAX_JAR_BITS);
+            hashes = slots == 0 ? EMPTY_HASHES : new int[slots];
             Enumeration<JarEntry> entries = jar.entries();
             while (entries.hasMoreElements()) {
                 String name = entries.nextElement().getName();
-                remember(name.hashCode());
+                recordEntry(name);
                 // 保守纳入所有 MR 别名，实际版本选择和签名检查仍交给 JarFile。
                 String prefix = "META-INF/versions/";
                 if (name.startsWith(prefix)) {
                     int slash = name.indexOf('/', prefix.length());
-                    if (slash > 0 && slash + 1 < name.length()) remember(name.substring(slash + 1).hashCode());
+                    if (slash > 0 && slash + 1 < name.length()) recordEntry(name.substring(slash + 1));
                 }
             }
+            if (hashCount == 0) hashes = EMPTY_HASHES;
+            else if (hashCount < hashes.length) hashes = Arrays.copyOf(hashes, hashCount);
         }
-        private void remember(int hash) {
-            hashes[hashCount++] = hash;
+        private void recordEntry(String name) {
+            int hash = name.hashCode();
             add(hash);
+            if (name.endsWith(".class") || name.endsWith(".class/")) {
+                if (hashCount == hashes.length) {
+                    hashes = hashes.length == 0 ? new int[16] : Arrays.copyOf(hashes, hashes.length * 2);
+                }
+                hashes[hashCount++] = hash;
+            }
         }
         void add(int hash) {
             int bit = (hash ^ (hash >>> 16)) & mask;

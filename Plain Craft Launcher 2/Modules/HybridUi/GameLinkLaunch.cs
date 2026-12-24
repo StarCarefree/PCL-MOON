@@ -11,6 +11,11 @@ internal static class GameLinkLaunch
 {
     internal static GameLinkSession? Prepare(ProcessStartInfo info, McInstance instance)
     {
+        if (StartupAccelerationPolicy.HasCdsArchivingConflict(info.Arguments))
+        {
+            ModBase.Log("[GameLink] 检测到 CDS 归档参数，已跳过联机 Agent 注入以避免 JVM 退出");
+            return null;
+        }
         GameLinkSession? session = null;
         try
         {
