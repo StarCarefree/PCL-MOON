@@ -1,10 +1,10 @@
 {
   "name": "PCL-MOON",
   "version": {
-    "base": "2.18.1",
+    "base": "2.18.2",
     "upstream": "2.12.1",
     "suffix": "",
-    "code": 544
+    "code": 545
   },
   "licenses": [
     {
