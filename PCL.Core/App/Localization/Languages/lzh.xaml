@@ -4014,4 +4014,7 @@ PCL-MOON 即将自动重启……</sys:String>
 后续可随时在「设置 → 个性化」中自由切换。</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.TryNow">立即试试</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.KeepDark">保持深色</sys:String>
+    <sys:String x:Key="SystemTemp.VersionDirectoryNotAllowed">版本目录不能建在系统临时目录中，请更换路径。</sys:String>
+    <sys:String x:Key="SystemTemp.InstallerNotAllowed">安装包不能放在系统临时目录中，请更换路径。</sys:String>
+    <sys:String x:Key="Launch.Home.AccountRequiredHint">登录/添加 账号后才能启动游戏！</sys:String>
 </ResourceDictionary>
