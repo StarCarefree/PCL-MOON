@@ -29,6 +29,26 @@ public sealed class GameLinkMappingsTest
         }
         finally { Directory.Delete(cache, true); }
     }
+
+    [TestMethod]
+    public async Task VerifiedRuntimeCacheCanBeUsedWithoutNetwork()
+    {
+        var cache = Path.Combine(Path.GetTempPath(), "pcl-moon-runtime-mappings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(cache);
+        try
+        {
+            const string version = "test-runtime-version";
+            const string kind = "forge";
+            var bytes = Encoding.UTF8.GetBytes("tsrg2 left right\n");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var path = Path.Combine(cache, hash + ".runtime");
+            File.WriteAllBytes(path, bytes);
+            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(kind + ":" + version)));
+            File.WriteAllText(Path.Combine(cache, key + ".runtime.ref"), hash);
+            Assert.AreEqual(path, await GameLinkMappings.PrepareRuntimeAsync(version, kind, cache));
+        }
+        finally { Directory.Delete(cache, true); }
+    }
     [TestMethod]
     public async Task OfficialAndLoaderMappingDownloadsAreVerifiedWhenExplicitlyEnabled()
     {

@@ -74,6 +74,7 @@ public partial class FormMain
     private readonly NativeBrowseController _webUi = new();
     internal NativeBrowseController WebUi => _webUi;
     private CancellationTokenSource? _backgroundTrimCts;
+    private CancellationTokenSource? _postLaunchTrimCts;
     private long _lastBackgroundCompactTick;
     private MyPageLeft? _emptySubPageLeft;
 
@@ -737,6 +738,9 @@ public partial class FormMain
             _backgroundTrimCts?.Cancel();
             _backgroundTrimCts?.Dispose();
             _backgroundTrimCts = null;
+            _postLaunchTrimCts?.Cancel();
+            _postLaunchTrimCts?.Dispose();
+            _postLaunchTrimCts = null;
             // 清理视频背景
             ReleaseVideoBack();
             IsHitTestVisible = false;
@@ -1586,6 +1590,19 @@ public partial class FormMain
         _webUi.TrimMemory();
     }
 
+    // 游戏拉起稳定或退出后主动做一次温和整理，避免未最小化时已提交 GC Region 长期滞留
+    internal void SchedulePostLaunchMemoryTrim()
+    {
+        _postLaunchTrimCts?.Cancel();
+        _postLaunchTrimCts?.Dispose();
+        _postLaunchTrimCts = null;
+        if (_isClosing) return;
+
+        var cts = new CancellationTokenSource();
+        _postLaunchTrimCts = cts;
+        _ = RunDelayedMemoryTrimAsync(requireBackground: false, delayMs: 8000, cts.Token);
+    }
+
     // 最小化或隐藏后台状态同步与温和内存整理
     private void OnWindowBackgroundStateChanged(bool isBackground)
     {
@@ -1599,16 +1616,22 @@ public partial class FormMain
 
         var cts = new CancellationTokenSource();
         _backgroundTrimCts = cts;
-        var token = cts.Token;
-        _ = Task.Run(async () =>
+        _ = RunDelayedMemoryTrimAsync(requireBackground: true, delayMs: 5000, cts.Token);
+    }
+
+    private Task RunDelayedMemoryTrimAsync(bool requireBackground, int delayMs, CancellationToken token)
+    {
+        return Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(5000, token);
+                await Task.Delay(delayMs, token);
                 if (token.IsCancellationRequested || _isClosing || ModLaunch.isLaunching) return;
                 var trimPlan = Dispatcher.Invoke(() =>
                 {
-                    if (_isClosing || ModLaunch.isLaunching || (WindowState != WindowState.Minimized && !Hidden))
+                    if (_isClosing || ModLaunch.isLaunching)
+                        return (ShouldCompact: false, CanTrimCompCache: false);
+                    if (requireBackground && WindowState != WindowState.Minimized && !Hidden)
                         return (ShouldCompact: false, CanTrimCompCache: false);
                     var now = Environment.TickCount64;
                     if (_lastBackgroundCompactTick != 0 && now - _lastBackgroundCompactTick < 60_000)
@@ -1625,7 +1648,7 @@ public partial class FormMain
                     ModComp.compFilesCache.Clear();
                     ModComp.compProjectCache.TrimTo(128);
                 }
-                // 后台非阻塞 GC 不支持 LOH 压实，窗口隐藏后执行阻塞压缩配合 ConserveMemory 归还空闲 Region
+                // 后台非阻塞 GC 不支持 LOH 压实，执行阻塞压缩配合 ConserveMemory 归还空闲 Region
                 GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
                 GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
                 GC.WaitForPendingFinalizers();

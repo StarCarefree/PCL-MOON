@@ -16,7 +16,8 @@ namespace PCL.Core.Minecraft.Launcher;
 /// </summary>
 public sealed partial class LaunchFilePrefetcher : IDisposable
 {
-    private const int BufferSize = 1024 * 1024;
+    // 低于 85 KB LOH 阈值，避免 ArrayPool 共享池长期滞留 LOH 大数组
+    private const int BufferSize = 64 * 1024;
 
     private readonly long _byteBudget;
     private readonly TimeSpan _maxDuration;

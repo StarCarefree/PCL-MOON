@@ -25,7 +25,7 @@ public static class GameLinkMappings
             if (cachedHash.Length == 40 && cachedHash.All(Uri.IsHexDigit))
             {
                 var cachedPath = Path.Combine(cache, cachedHash + ".txt");
-                if (File.Exists(cachedPath) && Convert.ToHexString(SHA1.HashData(await File.ReadAllBytesAsync(cachedPath, cancellationToken).ConfigureAwait(false))).Equals(cachedHash, StringComparison.OrdinalIgnoreCase))
+                if (File.Exists(cachedPath) && await VerifyFileSha1Async(cachedPath, cachedHash, cancellationToken).ConfigureAwait(false))
                     return cachedPath;
             }
         }
@@ -46,8 +46,7 @@ public static class GameLinkMappings
         var path = Path.Combine(cache, hash + ".txt");
         if (File.Exists(path))
         {
-            var cached = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
-            if (Convert.ToHexString(SHA1.HashData(cached)).Equals(hash, StringComparison.OrdinalIgnoreCase))
+            if (await VerifyFileSha1Async(path, hash, token).ConfigureAwait(false))
             {
                 await File.WriteAllTextAsync(index, hash, token).ConfigureAwait(false);
                 return path;
@@ -78,7 +77,7 @@ public static class GameLinkMappings
             if (hash.Length == 64 && hash.All(Uri.IsHexDigit))
             {
                 var candidate = Path.Combine(cache, hash + ".runtime");
-                if (File.Exists(candidate) && Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(candidate, cancellationToken).ConfigureAwait(false))).Equals(hash, StringComparison.OrdinalIgnoreCase))
+                if (File.Exists(candidate) && await VerifyFileSha256Async(candidate, hash, cancellationToken).ConfigureAwait(false))
                     return candidate;
             }
         }
@@ -118,6 +117,21 @@ public static class GameLinkMappings
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
         return path;
+    }
+
+    private static async Task<bool> VerifyFileSha1Async(string path, string expectedHash, CancellationToken token)
+    {
+        // 流式计算避免把 ~10MB 混淆映射整块读入 LOH
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var actual = await SHA1.HashDataAsync(stream, token).ConfigureAwait(false);
+        return Convert.ToHexString(actual).Equals(expectedHash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<bool> VerifyFileSha256Async(string path, string expectedHash, CancellationToken token)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var actual = await SHA256.HashDataAsync(stream, token).ConfigureAwait(false);
+        return Convert.ToHexString(actual).Equals(expectedHash, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void Verify(byte[] bytes, string hash)

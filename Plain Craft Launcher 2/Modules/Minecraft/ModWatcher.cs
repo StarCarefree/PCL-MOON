@@ -13,8 +13,26 @@ public static class ModWatcher
 {
     // 对全体的监视
     public static List<Watcher> mcWatcherList = new();
+    private static readonly object WatcherListLock = new();
     private static bool isWatcherRunning;
     public static bool hasRunningMinecraft;
+
+    private static void PruneFinishedWatchers()
+    {
+        lock (WatcherListLock)
+        {
+            var active = new List<Watcher>(mcWatcherList.Count);
+            foreach (var watch in mcWatcherList)
+            {
+                // 仍有其它游戏运行时保留崩溃/取消记录，避免影响全部退出时的自动关闭判定
+                if (watch.State == Watcher.MinecraftState.Ended ||
+                    (!hasRunningMinecraft && watch.State is Watcher.MinecraftState.Crashed or Watcher.MinecraftState.Canceled))
+                    continue;
+                active.Add(watch);
+            }
+            mcWatcherList = active;
+        }
+    }
 
     private static void WatcherStateChanged()
     {
@@ -197,7 +215,9 @@ public static class ModWatcher
         /// <summary>
         ///     游戏的所有日志输出，只有处理实时日志的情况下才会记录。
         /// </summary>
-        public List<string> fullLog = new();
+        private const int MaxFullLogLines = 8000;
+
+        private readonly Queue<string> fullLog = new();
 
         private readonly object fullLogLock = new();
 
@@ -255,17 +275,20 @@ public static class ModWatcher
                 WatcherLog("要求窗口标题：" + windowTitle);
 
             // 更改列表
-            var newWatcherList = new List<Watcher>();
-            foreach (var Watch in mcWatcherList)
+            lock (WatcherListLock)
             {
-                if (Watch.State == MinecraftState.Crashed || Watch.State == MinecraftState.Ended ||
-                    Watch.State == MinecraftState.Canceled)
-                    continue;
-                newWatcherList.Add(Watch);
-            }
+                var newWatcherList = new List<Watcher>();
+                foreach (var Watch in mcWatcherList)
+                {
+                    if (Watch.State == MinecraftState.Crashed || Watch.State == MinecraftState.Ended ||
+                        Watch.State == MinecraftState.Canceled)
+                        continue;
+                    newWatcherList.Add(Watch);
+                }
 
-            newWatcherList.Add(this);
-            mcWatcherList = newWatcherList;
+                newWatcherList.Add(this);
+                mcWatcherList = newWatcherList;
+            }
             WatcherStateChanged();
 
             // 初始化进程与日志读取
@@ -326,6 +349,21 @@ public static class ModWatcher
                     return;
                 field = value;
                 WatcherStateChanged();
+                if (value == MinecraftState.Running)
+                {
+                    ModBase.RunInUi(() => ModMain.frmMain?.SchedulePostLaunchMemoryTrim());
+                }
+                else if (value is MinecraftState.Ended or MinecraftState.Crashed or MinecraftState.Canceled)
+                {
+                    PruneFinishedWatchers();
+                    if (!realTime)
+                    {
+                        lock (fullLogLock) fullLog.Clear();
+                        lock (waitingLogLock) waitingLog.Clear();
+                    }
+                    if (value == MinecraftState.Ended)
+                        ModBase.RunInUi(() => ModMain.frmMain?.SchedulePostLaunchMemoryTrim());
+                }
             }
         } = MinecraftState.Loading;
 
@@ -348,7 +386,11 @@ public static class ModWatcher
             }
 
             if (e.Data is not null)
-                lock (fullLogLock) fullLog.Add(e.Data);
+                lock (fullLogLock)
+                {
+                    if (fullLog.Count >= MaxFullLogLines) fullLog.Dequeue();
+                    fullLog.Enqueue(e.Data);
+                }
             if (realTime)
             {
                 LogRealTime(e.Data, ref lastLevel);
