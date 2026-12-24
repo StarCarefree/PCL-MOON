@@ -10,6 +10,7 @@ using PCL.Core.App;
 using PCL.Core.App.Essentials;
 using PCL.Core.App.IoC;
 using PCL.Core.App.Localization;
+using PCL.Core.IO;
 using PCL.Core.Logging;
 using PCL.Core.UI;
 using PCL.Core.UI.Controls;
@@ -128,7 +129,7 @@ public partial class Application
             problemList.Add(Lang.Text("Application.EnvironmentWarning.WindowsVersion"));
         if (SystemInfo.Is32BitSystem)
             problemList.Add(Lang.Text("Application.EnvironmentWarning.System32Bit"));
-        if (ModBase.exePath.Contains(Path.GetTempPath()) || ModBase.exePath.Contains(@"AppData\Local\Temp\"))
+        if (Directories.IsSystemTempPath(ModBase.exePath))
             problemList.Add(Lang.Text("Application.EnvironmentWarning.TempFolder"));
         if (ModBase.exePath.ContainsF("wechat_files", true) || ModBase.exePath.ContainsF("WeChat Files", true) ||
             ModBase.exePath.ContainsF("Tencent Files", true))

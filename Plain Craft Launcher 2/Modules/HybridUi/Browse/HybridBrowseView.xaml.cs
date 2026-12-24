@@ -13,6 +13,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using PCL.Core.App;
+using PCL.Core.IO;
 using PCL.Core.Minecraft.Launcher;
 
 namespace PCL;
@@ -417,7 +418,14 @@ public partial class HybridBrowseView : UserControl
         ConnectionText.Text = busy ? _library.CurrentPhase : "已连接本地启动器";
 
         var dir = ModFolder.mcFolderSelected ?? "";
-        if (string.IsNullOrWhiteSpace(dir))
+        if (Directories.IsSystemTempPath(dir) ||
+            (string.IsNullOrWhiteSpace(dir) && Directories.IsSystemTempPath(ModBase.exePath)))
+        {
+            NoticeBannerText.Text = ModFolder.GetSystemTempBlockedMessage();
+            BtnNoticeConfig.Visibility = Visibility.Visible;
+            NoticeBanner.Visibility = Visibility.Visible;
+        }
+        else if (string.IsNullOrWhiteSpace(dir))
         {
             NoticeBannerText.Text = "尚未选择 Minecraft 游戏目录，浏览可用，下载前请先配置目录。";
             BtnNoticeConfig.Visibility = Visibility.Visible;

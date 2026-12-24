@@ -43,8 +43,9 @@ public partial class PageSelectRight
     // 窗口基础
     private void PageSelectRight_Loaded(object sender, RoutedEventArgs e)
     {
-        ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, ModFolder.mcFolderSelected,
-            ModLoader.LoaderFolderRunType.RunOnUpdated, 1, @"versions\");
+        if (!string.IsNullOrEmpty(ModFolder.mcFolderSelected))
+            ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, ModFolder.mcFolderSelected,
+                ModLoader.LoaderFolderRunType.RunOnUpdated, 1, @"versions\");
         PanBack.ScrollToHome();
         PanVerSearchBox.TextChanged += (a, b) => PanVerSearchBox_TextChanged(a, (TextChangedEventArgs)b);
 
@@ -133,7 +134,8 @@ public partial class PageSelectRight
 
     private void Load_Click(object sender, MouseButtonEventArgs e)
     {
-        if (ModInstanceList.mcInstanceListLoader.State == ModBase.LoadState.Failed)
+        if (ModInstanceList.mcInstanceListLoader.State == ModBase.LoadState.Failed &&
+            !string.IsNullOrEmpty(ModFolder.mcFolderSelected))
             ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, ModFolder.mcFolderSelected,
                 ModLoader.LoaderFolderRunType.ForceRun, 1, @"versions\");
     }

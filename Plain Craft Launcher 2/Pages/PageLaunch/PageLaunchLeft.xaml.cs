@@ -101,6 +101,11 @@ public partial class PageLaunchLeft
                 packInstallPath = Path.Combine(ModBase.exePath, "modpack.zip");
             if (File.Exists(Path.Combine(ModBase.exePath, "modpack.mrpack")))
                 packInstallPath = Path.Combine(ModBase.exePath, "modpack.mrpack");
+            if (packInstallPath is not null && ModFolder.RejectSystemTempPath(ModBase.exePath))
+            {
+                ModBase.Log("[Launch] 启动器位于系统临时目录，已阻止自动安装整合包：" + packInstallPath);
+                packInstallPath = null;
+            }
             if (packInstallPath is not null)
             {
                 ModBase.Log("[Launch] 需自动安装整合包：" + packInstallPath, ModBase.LogLevel.Debug);
@@ -129,7 +134,9 @@ public partial class PageLaunchLeft
                     ModBase.Log("[Launch] Minecraft 文件夹无效，该文件夹已不存在：" + ModFolder.mcFolderSelected,
                         ModBase.LogLevel.Debug);
                 ModFolder.mcFolderListLoader.WaitForExit(isForceRestart: true);
-                States.Game.SelectedFolder = ModFolder.DefaultFolder().Location.Replace(ModBase.exePath, "$");
+                var defaultFolder = ModFolder.DefaultFolder();
+                States.Game.SelectedFolder = defaultFolder is null ? "" : defaultFolder.Location.Replace(ModBase.exePath, "$");
+                ModFolder.mcFolderSelected = defaultFolder?.Location ?? "";
             }
 
             ModBase.Log("[Launch] Minecraft 文件夹：" + ModFolder.mcFolderSelected);
@@ -164,8 +171,13 @@ public partial class PageLaunchLeft
 
             // 确认 Minecraft 版本实例
             var selection = States.Game.SelectedInstance;
-            var instance = selection == "" ? null : new McInstance(selection);
-            if (instance is null || !instance.PathInstance.StartsWithF(ModFolder.mcFolderSelected) ||
+            var instance = string.IsNullOrEmpty(ModFolder.mcFolderSelected) || selection == "" ? null : new McInstance(selection);
+            if (string.IsNullOrEmpty(ModFolder.mcFolderSelected))
+            {
+                instance = null;
+                States.Game.SelectedInstance = "";
+            }
+            else if (instance is null || !instance.PathInstance.StartsWithF(ModFolder.mcFolderSelected) ||
                 !instance.Check())
             {
                 // 无效的实例
@@ -367,7 +379,20 @@ public partial class PageLaunchLeft
         ModMain.frmLaunchLeft.BtnMore.IsEnabled = currentState == 3;
         ModMain.frmLaunchLeft.BtnMore.Visibility = ModMain.frmLaunchLeft.BtnInstance.Visibility;
         ModMain.frmLaunchLeft.BtnMore.ToolTip = currentState == 3 ? null : Lang.Text("Launch.Home.Instance.NotFound");
+        UpdateAccountHint();
     }
+
+    private void UpdateAccountHint()
+    {
+        if (LabAccountHint is null) return;
+        var needAccount = !LauncherLibrary.VersionUpdating &&
+                          _launchButtonAction == LaunchButtonAction.Launch &&
+                          ProfileService.Current is null;
+        LabAccountHint.Visibility = needAccount ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void LabAccountHint_Click(object sender, MouseButtonEventArgs e) =>
+        ModMain.frmMain?.ShowHybridAccount();
 
     // 取消按钮
     private void BtnCancel_Click(object sender, MouseButtonEventArgs e) => CancelLaunch();
@@ -545,6 +570,7 @@ public partial class PageLaunchLeft
         _updateChrome = true;
         BtnLaunch.Text = Lang.Text("Hybrid.Updating");
         BtnLaunch.IsEnabled = false;
+        UpdateAccountHint();
         var progress = LauncherLibrary.VersionUpdateProgress;
         var indeterminate = progress <= 0;
         LabVersion.Text = indeterminate
@@ -896,6 +922,7 @@ public partial class PageLaunchLeft
             if (_launchButtonAction != LaunchButtonAction.Download)
                 BtnLaunch.IsEnabled = false;
         }
+        UpdateAccountHint();
 
         // 同类型账号切换也必须刷新身份与皮肤；宿主可能已从首页移入账号窗口。
         if (pageCurrent != type || type == PageType.ProfileSkin)

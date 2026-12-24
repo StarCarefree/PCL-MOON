@@ -3982,4 +3982,7 @@ PCL-MOON 即将自动重启……</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.Message">システムがライトモードに設定されています。PCL-MOON にライトテーマ「霜月清暉」が追加されました。今すぐ試してみますか？&#xA;&#xA;あとから「設定 → パーソナライズ」でいつでも切り替えられます。</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.TryNow">今すぐ試す</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.KeepDark">ダークのまま</sys:String>
+    <sys:String x:Key="SystemTemp.VersionDirectoryNotAllowed">バージョンディレクトリはシステム一時フォルダに作成できません。別のパスを選択してください。</sys:String>
+    <sys:String x:Key="SystemTemp.InstallerNotAllowed">インストーラーはシステム一時フォルダに保存できません。別のパスを選択してください。</sys:String>
+    <sys:String x:Key="Launch.Home.AccountRequiredHint">アカウントにログイン／追加すると起動できます！</sys:String>
 </ResourceDictionary>

@@ -75,6 +75,9 @@ public static partial class KernelInterop
     [LibraryImport("kernel32.dll")]
     internal static partial uint GetACP();
 
+    [LibraryImport("kernel32.dll", EntryPoint = "GetLongPathNameW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    private static partial uint _GetLongPathName(string lpszShortPath, [Out] char[] lpszLongPath, uint cchBuffer);
+
     // ReSharper restore InconsistentNaming, UnusedMember.Local
 
     private static void _ThrowLastWin32Error(int? errorCode = null) => throw new Win32Exception(errorCode ?? Marshal.GetLastWin32Error());
@@ -269,4 +272,19 @@ public static partial class KernelInterop
     /// </summary>
     /// <returns>代表终端窗口的 HWND，若当前进程无关联的终端窗口，则该值为 <see cref="nint.Zero"/></returns>
     public static nint GetConsoleWindow() => _GetConsoleWindow();
+
+    internal static string TryGetLongPathName(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return path;
+        var buffer = new char[Math.Max(260, path.Length + 64)];
+        var len = _GetLongPathName(path, buffer, (uint)buffer.Length);
+        if (len == 0) return path;
+        if (len >= buffer.Length)
+        {
+            buffer = new char[len + 1];
+            len = _GetLongPathName(path, buffer, (uint)buffer.Length);
+            if (len == 0 || len >= buffer.Length) return path;
+        }
+        return new string(buffer, 0, (int)len);
+    }
 }

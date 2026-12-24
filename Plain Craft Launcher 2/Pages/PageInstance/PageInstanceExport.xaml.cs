@@ -829,6 +829,9 @@ public partial class PageInstanceExport : IRefreshable
         string packPath = null;
         if (!string.IsNullOrWhiteSpace(configPackPath) && !configPackPath.EndsWithF(@"\") &&
             !configPackPath.EndsWithF("/"))
+        {
+            if (ModFolder.RejectSystemTempPath(configPackPath, isInstaller: true))
+                return;
             try
             {
                 Directory.CreateDirectory(ModBase.GetPathFromFullPath(configPackPath));
@@ -844,6 +847,7 @@ public partial class PageInstanceExport : IRefreshable
                         Lang.Text("Common.Action.Cancel")) == 2)
                     return;
             }
+        }
 
         if (packPath is null)
         {
@@ -859,6 +863,8 @@ public partial class PageInstanceExport : IRefreshable
         }
 
         if (string.IsNullOrEmpty(packPath))
+            return;
+        if (ModFolder.RejectSystemTempPath(packPath, isInstaller: true))
             return;
 
         // 缓存所需参数

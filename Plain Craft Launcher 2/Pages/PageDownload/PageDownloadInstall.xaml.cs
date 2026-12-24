@@ -102,7 +102,7 @@ public partial class PageDownloadInstall
         ModDownload.dlLegacyFabricListLoader.Start();
 
         // 重载预览
-        TextSelectName.ValidateRules = [new FolderNameValidator(ModFolder.mcFolderSelected + "versions")];
+        TextSelectName.ValidateRules = [new FolderNameValidator(string.IsNullOrEmpty(ModFolder.mcFolderSelected) ? null : System.IO.Path.Combine(ModFolder.mcFolderSelected, "versions"))];
         TextSelectName.Validate();
         ReloadSelected();
 
@@ -2343,6 +2343,9 @@ public partial class PageDownloadInstall
 
     private void BtnStart_Click()
     {
+        if (!ModFolder.ValidateSelectedFolderForVersion(out _))
+            return;
+
         // 确认版本隔离
         if (_selectedLoaderType is not null &&
             (Config.Launch.IndieSolutionV2 == 0 ||

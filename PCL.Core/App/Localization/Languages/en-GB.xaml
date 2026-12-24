@@ -3991,4 +3991,7 @@ Please add the PCL-MOON folder to the exclusion list, or manually replace the cu
     <sys:String x:Key="Main.LightThemePrompt.Message">Your system is currently using light mode. PCL-MOON now includes the "Frost Moon" light theme — would you like to try it now?&#xA;&#xA;You can switch back anytime in Settings → Personalisation.</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.TryNow">Try Light Theme</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.KeepDark">Keep Dark</sys:String>
+    <sys:String x:Key="SystemTemp.VersionDirectoryNotAllowed">Version directory cannot be in the system temp folder. Choose another path.</sys:String>
+    <sys:String x:Key="SystemTemp.InstallerNotAllowed">Installer cannot be saved in the system temp folder. Choose another path.</sys:String>
+    <sys:String x:Key="Launch.Home.AccountRequiredHint">Sign in or add an account to launch!</sys:String>
 </ResourceDictionary>

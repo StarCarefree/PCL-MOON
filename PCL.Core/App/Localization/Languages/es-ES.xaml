@@ -34,4 +34,7 @@
     <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">Eliminar el archivo en caché local tras descargar e importar correctamente</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">La carpeta de Quark Drive {0} reutiliza archivos existentes sin duplicados (la plataforma abierta no admite eliminación en la nube).</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">Abrir Quark Drive</sys:String>
+    <sys:String x:Key="SystemTemp.VersionDirectoryNotAllowed">El directorio de versión no puede estar en la carpeta temporal del sistema. Elija otra ruta.</sys:String>
+    <sys:String x:Key="SystemTemp.InstallerNotAllowed">El instalador no puede guardarse en la carpeta temporal del sistema. Elija otra ruta.</sys:String>
+    <sys:String x:Key="Launch.Home.AccountRequiredHint">¡Inicia sesión o añade una cuenta para jugar!</sys:String>
 </ResourceDictionary>

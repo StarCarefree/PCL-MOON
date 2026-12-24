@@ -200,6 +200,9 @@ public static class ModModpack
                 }
             } while (false);
 
+            if (packType is 0 or 1 or 2 or 3 or 4 && !ModFolder.ValidateSelectedFolderForVersion(out _))
+                throw new ModBase.CancelledException();
+
             // 仅同步读取本地轻量线索，在线介绍查找推迟到安装任务启动后后台执行。
             PackClues? clues = null;
             if (resolvedIdentity is null && packType is 0 or 1 or 2 or 3 or 4)
@@ -1126,6 +1129,8 @@ public static class ModModpack
         var targetFolder = SystemDialogs.SelectFolder(Lang.Text("Minecraft.Download.Modpack.SelectTargetFolder.Title"));
         if (string.IsNullOrEmpty(targetFolder))
             throw new ModBase.CancelledException();
+        if (ModFolder.RejectSystemTempPath(targetFolder))
+            throw new ModBase.CancelledException();
         if (Directory.GetFileSystemEntries(targetFolder).Length > 0)
         {
             HintService.Hint(Lang.Text("Minecraft.Download.Modpack.TargetFolderMustBeEmpty"), HintType.Error);
@@ -1233,6 +1238,8 @@ public static class ModModpack
             Lang.Text("Common.Action.Install"), Lang.Text("Common.Action.Continue"), forceWait: true);
         var targetFolder = SystemDialogs.SelectFolder(Lang.Text("Minecraft.Download.Modpack.SelectTargetFolder.Title"));
         if (string.IsNullOrEmpty(targetFolder))
+            throw new ModBase.CancelledException();
+        if (ModFolder.RejectSystemTempPath(targetFolder))
             throw new ModBase.CancelledException();
         if (targetFolder.Contains("!") || targetFolder.Contains(";"))
         {

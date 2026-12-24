@@ -268,6 +268,7 @@ public partial class HybridAccountOverlay
             return;
         ProfileUi.RemoveProfile(profile);
         ReloadAccounts(false);
+        ModMain.frmLaunchLeft?.RefreshPage(false);
         if (ProfileService.Current is null) ShowMethods();
         Closed?.Invoke(this, EventArgs.Empty);
     }

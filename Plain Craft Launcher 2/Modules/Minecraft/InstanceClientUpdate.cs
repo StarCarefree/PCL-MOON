@@ -18,6 +18,8 @@ internal static class InstanceClientUpdate
             HintService.Hint("这个版本正在启动，请稍后再更新。", HintType.Error);
             return;
         }
+        if (!ModFolder.ValidateSelectedFolderForVersion(out _))
+            return;
         var shared = ModFolder.mcFolderSelected;
         var file = archive ?? SystemDialogs.SelectFile("整合包 (*.zip;*.mrpack)|*.zip;*.mrpack", "选择新的客户端整合包");
         if (string.IsNullOrEmpty(file)) return;

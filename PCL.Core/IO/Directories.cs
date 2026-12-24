@@ -9,6 +9,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Logging;
+using Utils.OS;
 
 public static class Directories {
     /// <summary>
@@ -131,6 +132,110 @@ public static class Directories {
     private static bool IsSystemProtectedFolder(string path) {
         return path.EndsWith(":\\System Volume Information", StringComparison.OrdinalIgnoreCase) ||
                path.EndsWith(":\\$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsSystemTempPath(string? path) =>
+        IsSystemTempPath(path, GetSystemTempDirectories());
+
+    internal static bool IsSystemTempPath(
+        string? path,
+        IEnumerable<string> tempRoots,
+        Func<string, string>? longPathResolver = null) {
+        var candidate = NormalizePathForTempCheck(path);
+        if (candidate is null) return false;
+
+        var resolver = longPathResolver ?? KernelInterop.TryGetLongPathName;
+        var longCandidate = NormalizePathForTempCheck(ResolveLongPath(candidate, resolver)) ?? candidate;
+
+        if (HasWellKnownTempSegment(candidate) || HasWellKnownTempSegment(longCandidate))
+            return true;
+
+        foreach (var rawRoot in tempRoots) {
+            var root = NormalizePathForTempCheck(rawRoot);
+            if (root is null || IsDriveRoot(root)) continue;
+            if (IsSameOrSubPath(candidate, root) || IsSameOrSubPath(longCandidate, root))
+                return true;
+
+            var longRoot = NormalizePathForTempCheck(ResolveLongPath(root, resolver));
+            if (longRoot is not null && !IsDriveRoot(longRoot) &&
+                (IsSameOrSubPath(candidate, longRoot) || IsSameOrSubPath(longCandidate, longRoot)))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<string> GetSystemTempDirectories() {
+        yield return Path.GetTempPath();
+        var envTemp = Environment.GetEnvironmentVariable("TEMP");
+        if (!string.IsNullOrWhiteSpace(envTemp)) yield return envTemp;
+        var envTmp = Environment.GetEnvironmentVariable("TMP");
+        if (!string.IsNullOrWhiteSpace(envTmp)) yield return envTmp;
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(localAppData)) yield return Path.Combine(localAppData, "Temp");
+        var windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (!string.IsNullOrWhiteSpace(windowsDir)) yield return Path.Combine(windowsDir, "Temp");
+    }
+
+    private static string? NormalizePathForTempCheck(string? path) {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try {
+            var full = Path.GetFullPath(path.Trim());
+            var root = Path.GetPathRoot(full);
+            if (!string.IsNullOrEmpty(root) &&
+                string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+                return root;
+            return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        } catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) {
+            return null;
+        }
+    }
+
+    private static bool IsDriveRoot(string normalizedPath) {
+        var root = Path.GetPathRoot(normalizedPath);
+        return !string.IsNullOrEmpty(root) &&
+               string.Equals(
+                   normalizedPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                   root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                   StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSameOrSubPath(string candidate, string root) =>
+        string.Equals(candidate, root, StringComparison.OrdinalIgnoreCase) ||
+        candidate.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasWellKnownTempSegment(string normalizedPath) {
+        const string segment = @"\AppData\Local\Temp";
+        return normalizedPath.EndsWith(segment, StringComparison.OrdinalIgnoreCase) ||
+               normalizedPath.Contains(segment + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ResolveLongPath(string fullPath, Func<string, string> longPathResolver) {
+        // 目标路径尚未创建时沿父目录向上回溯到最近存在的祖先，避免 8.3 短路径绕过匹配。
+        var direct = longPathResolver(fullPath);
+        if (!string.Equals(direct, fullPath, StringComparison.OrdinalIgnoreCase))
+            return direct;
+        if (Directory.Exists(fullPath) || File.Exists(fullPath))
+            return direct;
+
+        var trailing = new Stack<string>();
+        var current = fullPath;
+        while (!string.IsNullOrEmpty(current)) {
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+                return fullPath;
+            trailing.Push(Path.GetFileName(current));
+            current = parent;
+            var resolved = longPathResolver(current);
+            if (!string.Equals(resolved, current, StringComparison.OrdinalIgnoreCase) ||
+                Directory.Exists(current) || File.Exists(current)) {
+                while (trailing.Count > 0)
+                    resolved = Path.Combine(resolved, trailing.Pop());
+                return resolved;
+            }
+        }
+
+        return fullPath;
     }
 
     /// <summary>

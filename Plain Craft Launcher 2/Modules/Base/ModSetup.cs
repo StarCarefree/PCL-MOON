@@ -181,7 +181,8 @@ public class ModSetup
     public static void LaunchInstanceSelect(string value)
     {
         ModBase.Log("[Setup] 当前选择的 Minecraft 版本：" + value);
-        ModBase.WriteIni(ModFolder.mcFolderSelected + "PCL.ini", "Version", value);
+        if (!string.IsNullOrEmpty(ModFolder.mcFolderSelected))
+            ModBase.WriteIni(ModFolder.mcFolderSelected + "PCL.ini", "Version", value);
     }
 
     public static void LaunchFolderSelect(string value)

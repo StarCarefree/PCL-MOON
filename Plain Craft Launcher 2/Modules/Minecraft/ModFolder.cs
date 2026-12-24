@@ -6,6 +6,8 @@ using System.IO;
 using System.Text;
 using PCL.Core.App;
 using PCL.Core.App.Localization;
+using PCL.Core.IO;
+using PCL.Core.UI;
 using PCL.Core.Utils;
 using PCL.Core.Utils.Exts;
 
@@ -26,10 +28,43 @@ public static class ModFolder
     /// <summary>
     ///     没有有效选择时的默认文件夹：优先启动器同目录的 .minecraft，其次同目录下的其他 MC 文件夹，否则取列表第一个。
     /// </summary>
-    public static McFolder DefaultFolder() =>
-        mcFolderList.FirstOrDefault(f => string.Equals(f.Location, ModBase.exePath + @".minecraft\", StringComparison.OrdinalIgnoreCase))
-        ?? mcFolderList.FirstOrDefault(f => f.Location?.StartsWith(ModBase.exePath, StringComparison.OrdinalIgnoreCase) == true)
-        ?? mcFolderList[0];
+    public static McFolder? DefaultFolder() =>
+        mcFolderList.FirstOrDefault(f => !Directories.IsSystemTempPath(f.Location) && string.Equals(f.Location, ModBase.exePath + @".minecraft\", StringComparison.OrdinalIgnoreCase))
+        ?? mcFolderList.FirstOrDefault(f => !Directories.IsSystemTempPath(f.Location) && f.Location?.StartsWith(ModBase.exePath, StringComparison.OrdinalIgnoreCase) == true)
+        ?? mcFolderList.FirstOrDefault(f => !Directories.IsSystemTempPath(f.Location))
+        ?? mcFolderList.FirstOrDefault();
+
+    public static string GetSystemTempBlockedMessage(bool isInstaller = false) =>
+        Lang.Text(isInstaller ? "SystemTemp.InstallerNotAllowed" : "SystemTemp.VersionDirectoryNotAllowed");
+
+    public static bool RejectSystemTempPath(string? path, bool isInstaller = false, bool showHint = true)
+    {
+        if (!Directories.IsSystemTempPath(path)) return false;
+        if (showHint)
+            HintService.Hint(GetSystemTempBlockedMessage(isInstaller), HintType.Error);
+        return true;
+    }
+
+    public static bool ValidateSelectedFolderForVersion(out string error, bool showHint = true)
+    {
+        if (Directories.IsSystemTempPath(mcFolderSelected) ||
+            (string.IsNullOrEmpty(mcFolderSelected) && Directories.IsSystemTempPath(ModBase.exePath)))
+        {
+            error = GetSystemTempBlockedMessage();
+            if (showHint) HintService.Hint(error, HintType.Error);
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(mcFolderSelected))
+        {
+            error = "请先选择 Minecraft 文件夹。";
+            if (showHint) HintService.Hint(error, HintType.Error);
+            return false;
+        }
+
+        error = "";
+        return true;
+    }
 
     public class McFolder // 必须是 Class，否则不是引用类型，在 ForEach 中不会得到刷新
     {
@@ -112,41 +147,45 @@ public static class ModFolder
 
             var currentMcFolderList = new List<McFolder>();
             var originalMcFolderList = new List<McFolder>();
+            var exeInSystemTemp = Directories.IsSystemTempPath(ModBase.exePath);
             // 扫描当前文件夹
-            try
-            {
-                if (Directory.Exists(ModBase.exePath + @"versions\"))
-                    originalMcFolderList.Add(new McFolder
-                        { Name = Lang.Text("Select.Folder.CurrentFolder"), Location = ModBase.exePath, type = McFolder.Types.Original });
-                foreach (var folder in new DirectoryInfo(ModBase.exePath).GetDirectories())
-                    if (Directory.Exists(Path.Combine(folder.FullName, "versions")) || folder.Name == ".minecraft")
-                    {
-                        var newCurrentFolder = new McFolder
-                            { Name = folder.Name, Location = folder.FullName + @"\", type = McFolder.Types.Original };
-                        originalMcFolderList.Add(newCurrentFolder);
-                        currentMcFolderList.Add(newCurrentFolder);
-                    }
-            }
-            catch (Exception ex)
-            {
-                ModBase.Log(ex, "扫描 PCL 所在文件夹中是否有 MC 文件夹失败");
-            }
-
-            // 当前文件夹及其子文件夹都没有 MC 文件夹时，直接创建 .minecraft，避免回退到其他位置的文件夹
-            if (!Directory.Exists(ModBase.exePath + @"versions\") && !currentMcFolderList.Any())
+            if (!exeInSystemTemp)
             {
                 try
                 {
-                    Directory.CreateDirectory(ModBase.exePath + @".minecraft\versions\");
-                    var createdFolder = new McFolder
-                        { Name = ".minecraft", Location = ModBase.exePath + @".minecraft\", type = McFolder.Types.Original };
-                    originalMcFolderList.Add(createdFolder);
-                    currentMcFolderList.Add(createdFolder);
-                    ModBase.Log("[Minecraft] 当前文件夹中没有 MC 文件夹，已创建 .minecraft");
+                    if (Directory.Exists(ModBase.exePath + @"versions\"))
+                        originalMcFolderList.Add(new McFolder
+                            { Name = Lang.Text("Select.Folder.CurrentFolder"), Location = ModBase.exePath, type = McFolder.Types.Original });
+                    foreach (var folder in new DirectoryInfo(ModBase.exePath).GetDirectories())
+                        if (Directory.Exists(Path.Combine(folder.FullName, "versions")) || folder.Name == ".minecraft")
+                        {
+                            var newCurrentFolder = new McFolder
+                                { Name = folder.Name, Location = folder.FullName + @"\", type = McFolder.Types.Original };
+                            originalMcFolderList.Add(newCurrentFolder);
+                            currentMcFolderList.Add(newCurrentFolder);
+                        }
                 }
                 catch (Exception ex)
                 {
-                    ModBase.Log(ex, "在 PCL 所在文件夹中创建 .minecraft 失败");
+                    ModBase.Log(ex, "扫描 PCL 所在文件夹中是否有 MC 文件夹失败");
+                }
+
+                // 当前文件夹及其子文件夹都没有 MC 文件夹时，直接创建 .minecraft，避免回退到其他位置的文件夹
+                if (!Directory.Exists(ModBase.exePath + @"versions\") && !currentMcFolderList.Any())
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(ModBase.exePath + @".minecraft\versions\");
+                        var createdFolder = new McFolder
+                            { Name = ".minecraft", Location = ModBase.exePath + @".minecraft\", type = McFolder.Types.Original };
+                        originalMcFolderList.Add(createdFolder);
+                        currentMcFolderList.Add(createdFolder);
+                        ModBase.Log("[Minecraft] 当前文件夹中没有 MC 文件夹，已创建 .minecraft");
+                    }
+                    catch (Exception ex)
+                    {
+                        ModBase.Log(ex, "在 PCL 所在文件夹中创建 .minecraft 失败");
+                    }
                 }
             }
 
@@ -191,8 +230,8 @@ public static class ModFolder
 
             #endregion
 
-            // 若没有可用文件夹，则创建 .minecraft
-            if (!cacheMcFolderList.Any())
+            // 若没有可用文件夹，则创建 .minecraft（禁止在系统临时目录中自动创建）
+            if (!cacheMcFolderList.Any() && !exeInSystemTemp)
             {
                 Directory.CreateDirectory(ModBase.exePath + @".minecraft\versions\");
                 cacheMcFolderList.Add(new McFolder

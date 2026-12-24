@@ -816,6 +816,8 @@ public partial class HybridBrowseView
     private async Task BeginQuarkDownloadEntryAsync(QuarkDownloadTarget target)
     {
         if (_library is null) return;
+        if (!ModFolder.ValidateSelectedFolderForVersion(out _))
+            return;
         if (_library.IsTaskBusy)
         {
             HintService.Hint("已有整合包任务在进行，请稍候。", HintType.Info);

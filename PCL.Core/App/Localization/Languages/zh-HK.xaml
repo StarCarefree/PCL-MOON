@@ -3982,4 +3982,7 @@ PCL-MOON 即将自动重启……</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.Message">偵測到你的系統目前為淺色模式。PCL-MOON 現已上線「霜月清暉」淺色主題，要不要現在試試？&#xA;&#xA;之後可隨時於「設定 → 個人化」中自由切換。</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.TryNow">立即試試</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.KeepDark">保持深色</sys:String>
+    <sys:String x:Key="SystemTemp.VersionDirectoryNotAllowed">版本目錄不能建在系統暫存目錄中，請更換路徑。</sys:String>
+    <sys:String x:Key="SystemTemp.InstallerNotAllowed">安裝包不能放在系統暫存目錄中，請更換路徑。</sys:String>
+    <sys:String x:Key="Launch.Home.AccountRequiredHint">登入/新增 帳號後才能啟動遊戲！</sys:String>
 </ResourceDictionary>

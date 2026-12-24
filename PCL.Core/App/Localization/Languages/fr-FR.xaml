@@ -3982,4 +3982,7 @@ PCL-MOON 即将自动重启……</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.Message">Votre système utilise actuellement le mode clair. PCL-MOON propose désormais le thème clair « Frost Moon » : souhaitez-vous l'essayer maintenant ?&#xA;&#xA;Vous pourrez changer à tout moment dans Paramètres → Personnalisation.</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.TryNow">Essayer maintenant</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.KeepDark">Garder le thème sombre</sys:String>
+    <sys:String x:Key="SystemTemp.VersionDirectoryNotAllowed">Le dossier de version ne peut pas être dans le dossier temporaire système. Choisissez un autre chemin.</sys:String>
+    <sys:String x:Key="SystemTemp.InstallerNotAllowed">L'installateur ne peut pas être enregistré dans le dossier temporaire système. Choisissez un autre chemin.</sys:String>
+    <sys:String x:Key="Launch.Home.AccountRequiredHint">Connectez ou ajoutez un compte pour lancer le jeu !</sys:String>
 </ResourceDictionary>

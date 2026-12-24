@@ -273,8 +273,12 @@ public partial class PageSelectLeft : IRefreshable
                 }
 
             if (ModFolder.mcFolderList.Count == 0)
-                throw new ArgumentNullException("没有可用的 Minecraft 文件夹");
-            var defaultFolder = ModFolder.DefaultFolder();
+            {
+                States.Game.SelectedFolder = "";
+                ModFolder.mcFolderSelected = "";
+                return;
+            }
+            var defaultFolder = ModFolder.DefaultFolder()!;
             States.Game.SelectedFolder = defaultFolder.Location.Replace(ModBase.exePath, "$");
             ((MyListItem)ModMain.frmSelectLeft.PanList.Children[ModFolder.mcFolderList.IndexOf(defaultFolder) + 1]).Checked = true;
         }
@@ -284,11 +288,12 @@ public partial class PageSelectLeft : IRefreshable
         }
         finally
         {
-            ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader,
-                ModFolder.mcFolderSelected,
-                ModLoader.LoaderFolderRunType.RunOnUpdated,
-                1,
-                "versions\\");
+            if (!string.IsNullOrEmpty(ModFolder.mcFolderSelected))
+                ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader,
+                    ModFolder.mcFolderSelected,
+                    ModLoader.LoaderFolderRunType.RunOnUpdated,
+                    1,
+                    "versions\\");
         }
     }
 
@@ -356,6 +361,8 @@ public partial class PageSelectLeft : IRefreshable
             newFolder = SystemDialogs.SelectFolder();
             if (string.IsNullOrEmpty(newFolder))
                 return;
+            if (ModFolder.RejectSystemTempPath(newFolder))
+                return;
             if (newFolder.Contains('!') || newFolder.Contains(';'))
             {
                 HintService.Hint(Lang.Text("Select.Folder.InvalidPathChars"), HintType.Error);
@@ -410,6 +417,11 @@ public partial class PageSelectLeft : IRefreshable
             try
             {
                 if (!folderPath.EndsWith(@"\")) folderPath += @"\";
+                if (ModFolder.RejectSystemTempPath(folderPath, showHint: showHint))
+                {
+                    if (!showHint) throw new InvalidOperationException(ModFolder.GetSystemTempBlockedMessage());
+                    return;
+                }
                 if (!ModBase.CheckPermission(folderPath))
                 {
                     if (!showHint) throw new Exception("PCL 没有访问文件夹的权限：" + folderPath);
@@ -419,11 +431,18 @@ public partial class PageSelectLeft : IRefreshable
 
                 if (!ModBase.CheckPermission(folderPath + @"versions\"))
                     foreach (var Folder in new DirectoryInfo(folderPath).GetDirectories())
-                        if (ModBase.CheckPermission(Path.Combine(Folder.FullName, "versions")))
+                        if (!PCL.Core.IO.Directories.IsSystemTempPath(Folder.FullName) &&
+                            ModBase.CheckPermission(Path.Combine(Folder.FullName, "versions")))
                         {
                             folderPath = Folder.FullName + @"\";
                             break;
                         }
+
+                if (ModFolder.RejectSystemTempPath(folderPath, showHint: showHint))
+                {
+                    if (!showHint) throw new InvalidOperationException(ModFolder.GetSystemTempBlockedMessage());
+                    return;
+                }
 
                 var folders = new List<string>(States.Game.Folders.Split("|"));
                 var isAdded = false;
@@ -489,6 +508,9 @@ public partial class PageSelectLeft : IRefreshable
             HintService.Hint(Lang.Text("Select.Folder.CannotCreateWhileDownloading"), HintType.Error);
             return;
         }
+
+        if (ModFolder.RejectSystemTempPath(ModBase.exePath))
+            return;
 
         if (!Directory.Exists(ModBase.exePath + @".minecraft\"))
         {

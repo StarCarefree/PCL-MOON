@@ -1104,7 +1104,8 @@ internal sealed class LauncherLibrary : IDisposable
 
     private async Task<McInstance> DownloadVanillaAsync(string minecraft)
     {
-        if (string.IsNullOrEmpty(ModFolder.mcFolderSelected)) throw new InvalidOperationException("请先选择 Minecraft 文件夹。");
+        if (!ModFolder.ValidateSelectedFolderForVersion(out var folderError, showHint: false))
+            throw new InvalidOperationException(folderError);
         _phase = "下载原版 " + minecraft;
         PublishWork();
         var loader = await Task.Run(() =>
@@ -1334,6 +1335,8 @@ internal sealed class LauncherLibrary : IDisposable
 
     private async Task InstallAsync(PackDefinition pack, bool quark, CancellationToken token, QuarkShareFile? shareFile = null, string? customInstanceName = null)
     {
+        if (!ModFolder.ValidateSelectedFolderForVersion(out var folderError, showHint: false))
+            throw new InvalidOperationException(folderError);
         var folder = ModFolder.mcFolderSelected;
         if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) throw new InvalidOperationException("请先在底部选择游戏目录。");
         var versions = Path.Combine(folder, "versions");
@@ -1546,6 +1549,8 @@ internal sealed class LauncherLibrary : IDisposable
     internal async Task<bool> InstallBrowseQuarkAsync(int wikiId, string name, string shareUrl, string sharePath, QuarkShareFile? shareFile = null, string? customInstanceName = null)
     {
         if (_disposed || _work is not null) throw new InvalidOperationException("已有任务在进行，请稍候。");
+        if (!ModFolder.ValidateSelectedFolderForVersion(out var folderError, showHint: false))
+            throw new InvalidOperationException(folderError);
         if (ModWatcher.hasRunningMinecraft || ModLaunch.isLaunching) throw new InvalidOperationException("请先关闭游戏，再下载整合包。");
         if (wikiId is < 1 or > 10000000 || !QuarkClientLaunch.IsShareUrl(shareUrl)) throw new InvalidDataException("夸克分享无效，没有转存。");
         var file = sharePath.Split('/')[^1];

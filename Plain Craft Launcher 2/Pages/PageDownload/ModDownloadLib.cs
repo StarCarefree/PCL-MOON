@@ -72,6 +72,8 @@ public static class ModDownloadLib
     {
         try
         {
+            if (!ModFolder.ValidateSelectedFolderForVersion(out _))
+                return null;
             var versionFolder = Path.Combine(ModFolder.mcFolderSelected, "versions", id);
 
             // 重复任务检查
@@ -140,6 +142,8 @@ public static class ModDownloadLib
         {
             var versionFolder = SystemDialogs.SelectFolder();
             if (!versionFolder.Contains(@"\"))
+                return;
+            if (ModFolder.RejectSystemTempPath(versionFolder))
                 return;
             versionFolder = Path.Combine(versionFolder, id);
 
@@ -437,6 +441,8 @@ public static class ModDownloadLib
             var versionFolder = SystemDialogs.SelectFolder();
             if (!versionFolder.Contains(@"\"))
                 return;
+            if (ModFolder.RejectSystemTempPath(versionFolder))
+                return;
             versionFolder = Path.Combine(versionFolder, id);
 
             // 重复任务检查
@@ -545,6 +551,8 @@ public static class ModDownloadLib
             var versionFolder = SystemDialogs.SelectFolder();
             if (!versionFolder.Contains(@"\"))
                 return;
+            if (ModFolder.RejectSystemTempPath(versionFolder))
+                return;
             versionFolder = Path.Combine(versionFolder, id);
 
             // 重复任务检查
@@ -613,6 +621,8 @@ public static class ModDownloadLib
     {
         try
         {
+            if (!ModFolder.ValidateSelectedFolderForVersion(out _))
+                return;
             var id = downloadInfo.NameVersion;
             var versionFolder = Path.Combine(ModFolder.mcFolderSelected, "versions", id);
             var isNewVersion = McVersionComparer.CompareVersionGe(downloadInfo.Inherit, "1.14");
@@ -678,6 +688,8 @@ public static class ModDownloadLib
             var id = downloadInfo.NameVersion;
             var target = SystemDialogs.SelectSaveFile(Lang.Text("Download.Version.SelectSaveLocation"), downloadInfo.NameFile, "OptiFine Jar (*.jar)|*.jar");
             if (!target.Contains(@"\"))
+                return;
+            if (ModFolder.RejectSystemTempPath(target, isInstaller: true))
                 return;
 
             // 重复任务检查
@@ -1299,6 +1311,8 @@ public static class ModDownloadLib
     {
         try
         {
+            if (!ModFolder.ValidateSelectedFolderForVersion(out _))
+                return;
             var id = downloadInfo.Inherit;
             var target = Path.Combine(ModBase.pathTemp, "Download", id + "-Liteloader.jar");
             var versionName = downloadInfo.Inherit + "-LiteLoader";
@@ -1360,6 +1374,8 @@ public static class ModDownloadLib
             var target = SystemDialogs.SelectSaveFile(Lang.Text("Download.Version.SelectSaveLocation"), downloadInfo.FileName.Replace("-SNAPSHOT", ""),
                 Lang.Text("Minecraft.Download.Stage.ForgelikeInstallerFilter", "LiteLoader", "jar"));
             if (!target.Contains(@"\"))
+                return;
+            if (ModFolder.RejectSystemTempPath(target, isInstaller: true))
                 return;
 
             // 重复任务检查
@@ -1632,6 +1648,8 @@ public static class ModDownloadLib
                 Lang.Text("Minecraft.Download.Stage.ForgelikeInstallerFilter", info.LoaderName, info.FileExtension));
             var displayName = $"{info.LoaderName} {info.Inherit} - {info.VersionName}";
             if (!target.Contains(@"\"))
+                return;
+            if (ModFolder.RejectSystemTempPath(target, isInstaller: true))
                 return;
 
             // 重复任务检查
@@ -2871,6 +2889,8 @@ public static class ModDownloadLib
             var target = SystemDialogs.SelectSaveFile(Lang.Text("Download.Version.SelectSaveLocation"), fileName, Lang.Text("Download.Version.Installer.Fabric.Filter"));
             if (!target.Contains(@"\"))
                 return;
+            if (ModFolder.RejectSystemTempPath(target, isInstaller: true))
+                return;
 
             // 重复任务检查
             foreach (var OngoingLoader in ModLoader.loaderTaskbar.ToList())
@@ -2996,6 +3016,8 @@ public static class ModDownloadLib
             var version = ModBase.GetFileNameFromPath(downloadInfo["version"].ToString());
             var target = SystemDialogs.SelectSaveFile(Lang.Text("Download.Version.SelectSaveLocation"), fileName, Lang.Text("Download.Version.Installer.LegacyFabric.Filter"));
             if (!target.Contains(@"\"))
+                return;
+            if (ModFolder.RejectSystemTempPath(target, isInstaller: true))
                 return;
 
             // 重复任务检查
@@ -3221,6 +3243,8 @@ public static class ModDownloadLib
             var target = SystemDialogs.SelectSaveFile(Lang.Text("Download.Version.SelectSaveLocation"), fileName, Lang.Text("Download.Version.Installer.LabyMod.Filter"));
             if (!target.Contains(@"\"))
                 return;
+            if (ModFolder.RejectSystemTempPath(target, isInstaller: true))
+                return;
 
             // 重复任务检查
             foreach (var OngoingLoader in ModLoader.loaderTaskbar.ToList())
@@ -3268,6 +3292,8 @@ public static class ModDownloadLib
             var fileName = "LabyMod4SnapshotInstaller.jar";
             var target = SystemDialogs.SelectSaveFile(Lang.Text("Download.Version.SelectSaveLocation"), fileName, Lang.Text("Download.Version.Installer.LabyMod.Filter"));
             if (!target.Contains(@"\"))
+                return;
+            if (ModFolder.RejectSystemTempPath(target, isInstaller: true))
                 return;
 
             // 重复任务检查
@@ -3810,6 +3836,9 @@ public static class ModDownloadLib
     {
         try
         {
+            if (ModFolder.RejectSystemTempPath(request.targetInstanceFolder) ||
+                !ModFolder.ValidateSelectedFolderForVersion(out _))
+                return false;
             var subLoaders = McInstallLoader(request, ignoreDump: type != mcInstallDefaultType);
             if (subLoaders is null)
                 return false;

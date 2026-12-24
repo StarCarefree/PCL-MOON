@@ -69,6 +69,9 @@ public partial class PageDownloadCompDetail
     {
         try
         {
+            if (!ModFolder.ValidateSelectedFolderForVersion(out _))
+                return;
+
             // 获取基本信息
             var file = (ModComp.CompFile)sender.Tag;
             var loaderName =

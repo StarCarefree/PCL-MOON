@@ -40,7 +40,7 @@
             </Style>
         </ResourceDictionary>
     </local:MyPageLeft.Resources>
-    <Border x:Name="LaunchDock" Margin="14,4,24,24" Padding="20,18" Background="{DynamicResource Hybrid.Surface}" BorderBrush="{DynamicResource LaunchDock.Border}" BorderThickness="1" CornerRadius="10">
+    <Border x:Name="LaunchDock" Margin="14,4,24,24" Padding="20,14" Background="{DynamicResource Hybrid.Surface}" BorderBrush="{DynamicResource LaunchDock.Border}" BorderThickness="1" CornerRadius="10">
         <Grid>
             <Grid Name="PanInput" RenderTransformOrigin="0.5,0.5">
                 <Grid.RenderTransform><ScaleTransform /></Grid.RenderTransform>
@@ -50,22 +50,33 @@
                     <TextBlock x:Name="LabVersion" Text="{DynamicResource Launch.Home.VersionList.Loading}" Foreground="{DynamicResource Hybrid.Text}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,7,0,5" />
                     <TextBlock Text="选择你的世界，开始下一段冒险。" Foreground="{DynamicResource Hybrid.Muted}" FontSize="11" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
-                <Grid Grid.Column="2" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="AprilScaleTrans" /><TranslateTransform x:Name="AprilPosTrans" /></TransformGroup></Grid.RenderTransform>
-                    <local:MyButton x:Name="BtnLaunch" Height="70" HorizontalAlignment="Stretch" Text="{DynamicResource Launch.Home.Button.Loading}" ColorType="Highlight" AutomationProperties.AutomationId="Native.StartGame" Click="BtnLaunch_Click" UseHoverScale="True" Padding="30,0,30,0" IsEnabled="False">
-                        <local:MyButton.Resources>
-                            <SolidColorBrush x:Key="ColorBrush2" Color="#FFB942" />
-                            <SolidColorBrush x:Key="ColorBrush3" Color="#FFB942" />
-                            <SolidColorBrush x:Key="ColorBrushHalfWhite" Color="#FFB942" />
-                            <SolidColorBrush x:Key="ColorBrush1" Color="#16181B" />
-                            <SolidColorBrush x:Key="ColorBrush7" Color="#FFCE70" />
-                        </local:MyButton.Resources>
-                    </local:MyButton>
-                    <Border CornerRadius="6" ClipToBounds="True" IsHitTestVisible="False">
-                        <Border x:Name="LaunchUpdateFill" Height="70" Width="72" HorizontalAlignment="Left" VerticalAlignment="Center" Background="#8A5A10" Opacity="0.42" IsHitTestVisible="False" Visibility="Collapsed">
-                            <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
+                <Grid Grid.Column="2" VerticalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="AprilScaleTrans" /><TranslateTransform x:Name="AprilPosTrans" /></TransformGroup></Grid.RenderTransform>
+                        <local:MyButton x:Name="BtnLaunch" Height="70" HorizontalAlignment="Stretch" Text="{DynamicResource Launch.Home.Button.Loading}" ColorType="Highlight" AutomationProperties.AutomationId="Native.StartGame" Click="BtnLaunch_Click" UseHoverScale="True" Padding="30,0,30,0" IsEnabled="False">
+                            <local:MyButton.Resources>
+                                <SolidColorBrush x:Key="ColorBrush2" Color="#FFB942" />
+                                <SolidColorBrush x:Key="ColorBrush3" Color="#FFB942" />
+                                <SolidColorBrush x:Key="ColorBrushHalfWhite" Color="#FFB942" />
+                                <SolidColorBrush x:Key="ColorBrush1" Color="#16181B" />
+                                <SolidColorBrush x:Key="ColorBrush7" Color="#FFCE70" />
+                            </local:MyButton.Resources>
+                        </local:MyButton>
+                        <Border CornerRadius="6" ClipToBounds="True" IsHitTestVisible="False">
+                            <Border x:Name="LaunchUpdateFill" Height="70" Width="72" HorizontalAlignment="Left" VerticalAlignment="Center" Background="#8A5A10" Opacity="0.42" IsHitTestVisible="False" Visibility="Collapsed">
+                                <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
+                            </Border>
                         </Border>
-                    </Border>
+                    </Grid>
+                    <TextBlock x:Name="LabAccountHint" Grid.Row="1" Margin="0,6,0,0" HorizontalAlignment="Center"
+                               Text="{DynamicResource Launch.Home.AccountRequiredHint}"
+                               Foreground="{DynamicResource Hybrid.Accent}" FontSize="11" FontWeight="Medium"
+                               TextTrimming="CharacterEllipsis" Cursor="Hand" Visibility="Collapsed"
+                               MouseLeftButtonUp="LabAccountHint_Click" />
                 </Grid>
                 <Button x:Name="BtnShutdown" Grid.Column="3" Width="70" Height="70" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"
                         Style="{StaticResource Launch.ShutdownButton}" Click="BtnShutdown_Click"
