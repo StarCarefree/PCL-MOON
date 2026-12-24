@@ -220,22 +220,31 @@ public partial class PageLaunchRight
             row.Children.Add(image);
         }
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var title = DashboardText(instance.Name, 13);
-        title.FontWeight = FontWeights.SemiBold;
-        title.TextWrapping = TextWrapping.NoWrap;
-        title.TextTrimming = TextTrimming.CharacterEllipsis;
-        text.Children.Add(title);
-        if (!string.IsNullOrWhiteSpace(detail))
-        {
-            var line = DashboardText(detail, 11, true);
-            line.TextWrapping = TextWrapping.NoWrap;
-            line.TextTrimming = TextTrimming.CharacterEllipsis;
-            line.Margin = new Thickness(0, 2, 0, 0);
-            text.Children.Add(line);
-        }
         Grid.SetColumn(text, 1);
         row.Children.Add(text);
         var button = DashboardButton(row, () => SelectDashboardInstance(instance));
+        var hoverBinding = new System.Windows.Data.Binding(nameof(UIElement.IsMouseOver)) { Source = button };
+        var title = new HoverMarqueeText
+        {
+            Text = instance.Name,
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = DashboardBrush("Hybrid.Text")
+        };
+        title.SetBinding(HoverMarqueeText.IsActiveProperty, hoverBinding);
+        text.Children.Add(title);
+        if (!string.IsNullOrWhiteSpace(detail))
+        {
+            var line = new HoverMarqueeText
+            {
+                Text = detail,
+                FontSize = 11,
+                Foreground = DashboardBrush("Hybrid.Muted"),
+                Margin = new Thickness(0, 2, 0, 0)
+            };
+            line.SetBinding(HoverMarqueeText.IsActiveProperty, hoverBinding);
+            text.Children.Add(line);
+        }
         button.Height = double.NaN;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Padding = new Thickness(10, 0, 10, 0);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -36,7 +37,9 @@ public sealed class HoverMarqueeText : FrameworkElement
     private DispatcherTimer? _delayTimer;
     private double _fullTextWidth;
     private double _viewportWidth;
+    private bool _isTruncatedInMeasure;
     private bool _isMarqueeMode;
+    private bool _isRewinding;
     private int _generation;
 
     public string Text
@@ -94,11 +97,18 @@ public sealed class HoverMarqueeText : FrameworkElement
         AddVisualChild(_textBlock);
         AddLogicalChild(_textBlock);
 
-        Loaded += (_, _) => SyncTextProperties();
+        Loaded += (_, _) =>
+        {
+            SyncTextProperties();
+            EnsureActiveScheduled();
+        };
         Unloaded += (_, _) => HardReset();
         IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible) HardReset();
+            if (!IsVisible)
+                HardReset();
+            else
+                EnsureActiveScheduled();
         };
         SizeChanged += (_, e) =>
         {
@@ -108,6 +118,12 @@ public sealed class HoverMarqueeText : FrameworkElement
                 if (IsActive) ScheduleStart();
             }
         };
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        InvalidateMeasure();
     }
 
     protected override void OnInitialized(EventArgs e)
@@ -159,7 +175,7 @@ public sealed class HoverMarqueeText : FrameworkElement
             control.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
             {
                 if (gen == control._generation && control.IsActive)
-                    control.ScheduleStart();
+                    control.EnsureActiveScheduled();
             });
         }
     }
@@ -177,11 +193,23 @@ public sealed class HoverMarqueeText : FrameworkElement
     {
         // 测量期间不切换 TextTrimming，避免触发二次脏标记循环
         _textBlock.Measure(new Size(double.PositiveInfinity, availableSize.Height));
-        _fullTextWidth = _textBlock.DesiredSize.Width;
+        var measuredUnconstrained = _textBlock.DesiredSize.Width;
         var height = _textBlock.DesiredSize.Height;
 
+        _isTruncatedInMeasure = false;
         if (!_isMarqueeMode && !double.IsInfinity(availableSize.Width))
+        {
             _textBlock.Measure(availableSize);
+            var constrainedWidth = _textBlock.DesiredSize.Width;
+            if (measuredUnconstrained > availableSize.Width + 0.05 ||
+                (measuredUnconstrained > 0 && constrainedWidth < measuredUnconstrained - 0.05))
+                _isTruncatedInMeasure = true;
+        }
+
+        // UseLayoutRounding 可能将 DesiredSize 向下舍入最多 0.5px，临界宽度用 FormattedText 校验真实字宽
+        _fullTextWidth = !double.IsInfinity(availableSize.Width) && Math.Abs(measuredUnconstrained - availableSize.Width) <= 2.0
+            ? Math.Max(measuredUnconstrained, MeasureExactTextWidth())
+            : measuredUnconstrained;
 
         var width = double.IsInfinity(availableSize.Width)
             ? _fullTextWidth
@@ -193,21 +221,58 @@ public sealed class HoverMarqueeText : FrameworkElement
     {
         _viewportWidth = finalSize.Width;
         var arrangeWidth = _isMarqueeMode
-            ? Math.Max(finalSize.Width, _fullTextWidth)
+            ? Math.Max(finalSize.Width, Math.Ceiling(_fullTextWidth) + 2)
             : finalSize.Width;
         _textBlock.Arrange(new Rect(0, 0, arrangeWidth, finalSize.Height));
+        EnsureActiveScheduled();
         return finalSize;
     }
 
-    private bool IsOverflowing => _viewportWidth > 0 && _fullTextWidth > _viewportWidth + 1.5;
+    private double MeasureExactTextWidth()
+    {
+        var text = _textBlock.Text;
+        if (string.IsNullOrEmpty(text)) return 0;
+
+        CultureInfo culture;
+        try { culture = _textBlock.Language?.GetSpecificCulture() ?? CultureInfo.CurrentCulture; }
+        catch (CultureNotFoundException) { culture = CultureInfo.CurrentCulture; }
+
+        var dpi = VisualTreeHelper.GetDpi(_textBlock);
+        var pixelsPerDip = dpi.PixelsPerDip > 0 ? dpi.PixelsPerDip : 1.0;
+        var typeface = new Typeface(_textBlock.FontFamily, _textBlock.FontStyle, _textBlock.FontWeight, _textBlock.FontStretch);
+        var formatted = new FormattedText(
+            text,
+            culture,
+            _textBlock.FlowDirection,
+            typeface,
+            _textBlock.FontSize,
+            Brushes.Transparent,
+            null,
+            TextOptions.GetTextFormattingMode(_textBlock),
+            pixelsPerDip);
+        return formatted.WidthIncludingTrailingWhitespace;
+    }
+
+    private bool IsDelayPending => _delayTimer is { IsEnabled: true };
+
+    private bool IsOverflowing =>
+        _viewportWidth > 0 && (_fullTextWidth > _viewportWidth + 0.05 || _isTruncatedInMeasure);
+
+    private void EnsureActiveScheduled()
+    {
+        if (!IsActive || !IsLoaded || !IsVisible || !IsOverflowing) return;
+        if ((_isMarqueeMode && !_isRewinding) || IsDelayPending) return;
+        ScheduleStart();
+    }
 
     private void ScheduleStart()
     {
         CancelTimer();
         if (!IsLoaded || !IsVisible || !IsOverflowing) return;
 
+        _isRewinding = false;
         var gen = ++_generation;
-        _delayTimer ??= new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        _delayTimer ??= new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
         {
             Interval = TimeSpan.FromMilliseconds(350)
         };
@@ -219,20 +284,27 @@ public sealed class HoverMarqueeText : FrameworkElement
 
     private void OnDelayTimerTick(object? sender, EventArgs e)
     {
+        var tag = _delayTimer?.Tag;
         CancelTimer();
-        if (_delayTimer?.Tag is not int gen || gen != _generation) return;
+        if (tag is not int gen || gen != _generation) return;
         if (!IsActive || !IsLoaded || !IsVisible || !IsOverflowing) return;
         StartMarquee(gen);
     }
 
     private void StartMarquee(int gen)
     {
+        var exactWidth = MeasureExactTextWidth();
+        if (exactWidth > _fullTextWidth)
+            _fullTextWidth = exactWidth;
+        if (!IsOverflowing) return;
+
+        _isRewinding = false;
         _isMarqueeMode = true;
         _textBlock.TextTrimming = TextTrimming.None;
         InvalidateMeasure();
         InvalidateArrange();
 
-        var distance = Math.Ceiling(_fullTextWidth - _viewportWidth) + 6;
+        var distance = Math.Ceiling(Math.Max(_fullTextWidth - _viewportWidth, 0)) + 6;
         var forwardSec = Math.Clamp(distance / 36.0, 0.9, 8.0);
         var pauseEndSec = 1.0;
         var backSec = Math.Clamp(distance / 52.0, 0.5, 4.0);
@@ -269,6 +341,7 @@ public sealed class HoverMarqueeText : FrameworkElement
             return;
         }
 
+        _isRewinding = true;
         var rewind = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
@@ -285,6 +358,7 @@ public sealed class HoverMarqueeText : FrameworkElement
     {
         CancelTimer();
         _generation++;
+        _isRewinding = false;
         if (_isMarqueeMode || Math.Abs(_translate.X) > 0.01)
             ApplyHardResetState();
     }
@@ -294,6 +368,7 @@ public sealed class HoverMarqueeText : FrameworkElement
         _translate.BeginAnimation(TranslateTransform.XProperty, null);
         _translate.X = 0;
         _isMarqueeMode = false;
+        _isRewinding = false;
         _textBlock.TextTrimming = TextTrimming.CharacterEllipsis;
         InvalidateMeasure();
         InvalidateArrange();
@@ -304,5 +379,6 @@ public sealed class HoverMarqueeText : FrameworkElement
         if (_delayTimer is null) return;
         _delayTimer.Stop();
         _delayTimer.Tick -= OnDelayTimerTick;
+        _delayTimer.Tag = null;
     }
 }
