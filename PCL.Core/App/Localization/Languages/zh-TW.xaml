@@ -472,7 +472,7 @@
     <sys:String x:Key="Download.Comp.Detail.DownloadFile">下載檔案</sys:String>
     <sys:String x:Key="Download.Comp.Detail.DownloadModpackFile">下載模組包檔案</sys:String>
     <sys:String x:Key="Download.Comp.Detail.DownloadResource">{0}下載：{1}</sys:String>
-    <sys:String x:Key="Download.Comp.Detail.DownloadWorldFile">下載世界檔案</sys:String>
+    <sys:String x:Key="Download.Comp.Detail.DownloadWorldFile">下载地图文件</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Favorite">新增至我的最愛</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Favorites.Add">已將 {0} 新增到 {1} 中</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Favorites.BulkAdd">已將 {0} 個資源新增到 {1} 中！</sys:String>
@@ -483,7 +483,7 @@
     <sys:String x:Key="Download.Comp.Detail.Favorites.UnfavoriteContextMenu">從 {0} 中移除</sys:String>
     <sys:String x:Key="Download.Comp.Detail.FindingApplicableInstance">正在查詢適合的遊戲實例……</sys:String>
     <sys:String x:Key="Download.Comp.Detail.InputInstanceName">輸入實例名稱</sys:String>
-    <sys:String x:Key="Download.Comp.Detail.InstallWorld">安裝世界</sys:String>
+    <sys:String x:Key="Download.Comp.Detail.InstallWorld">安装地图</sys:String>
     <sys:String x:Key="Download.Comp.Detail.InstanceFilter">實例篩選：</sys:String>
     <sys:String x:Key="Download.Comp.Detail.KnownButton">我知道了</sys:String>
     <sys:String x:Key="Download.Comp.Detail.LoaderFilter">模組載入器篩選：</sys:String>
@@ -494,7 +494,7 @@
     <sys:String x:Key="Download.Comp.Detail.PrepareModpackInstall">準備安裝模組包</sys:String>
     <sys:String x:Key="Download.Comp.Detail.ResourceFile.Filter">{0}檔案</sys:String>
     <sys:String x:Key="Download.Comp.Detail.SelectSaveLocation">選擇儲存位置</sys:String>
-    <sys:String x:Key="Download.Comp.Detail.SelectWorldInstallLocation">選擇世界安裝位置 (saves 資料夾)</sys:String>
+    <sys:String x:Key="Download.Comp.Detail.SelectWorldInstallLocation">选择地图安装位置 (saves 文件夹)</sys:String>
     <sys:String x:Key="Download.Comp.Detail.SelectedVersion">所選版本：{0}{1}</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Task.Cancelled">已取消模組包安裝：{0}</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Task.Failed">模組包安裝失敗。
@@ -509,8 +509,8 @@
     <sys:String x:Key="Download.Comp.Detail.VersionGroup.Other">其他</sys:String>
     <sys:String x:Key="Download.Comp.Detail.VersionGroup.Snapshot">快照</sys:String>
     <sys:String x:Key="Download.Comp.Detail.VersionRecognitionDelayHint">目前版本資訊尚未更新，可能無法立即辨識最新的 Minecraft 版本。請稍候數日後再試。</sys:String>
-    <sys:String x:Key="Download.Comp.Detail.WorldDownload">世界下載</sys:String>
-    <sys:String x:Key="Download.Comp.Detail.WorldFile.Filter">世界檔案|*.zip</sys:String>
+    <sys:String x:Key="Download.Comp.Detail.WorldDownload">地图下载</sys:String>
+    <sys:String x:Key="Download.Comp.Detail.WorldFile.Filter">地图文件|*.zip</sys:String>
 
     <!-- Download.Comp.Detail.CompItem -->
 
@@ -643,7 +643,7 @@
     <sys:String x:Key="Download.Comp.List.Loading.Schematic">正在取得 投影原理圖 清單</sys:String>
     <sys:String x:Key="Download.Comp.List.Loading.Shader">正在取得 光影包 清單</sys:String>
     <sys:String x:Key="Download.Comp.List.Loading.Unknown">正在取得 未知 清單</sys:String>
-    <sys:String x:Key="Download.Comp.List.Loading.World">正在取得 世界 清單</sys:String>
+    <sys:String x:Key="Download.Comp.List.Loading.World">正在获取 地图 列表</sys:String>
 
     <!-- Download.Comp.List.Search -->
 
@@ -655,7 +655,7 @@
     <sys:String x:Key="Download.Comp.List.Search.Schematic">搜尋 投影原理圖</sys:String>
     <sys:String x:Key="Download.Comp.List.Search.Shader">搜尋 光影包</sys:String>
     <sys:String x:Key="Download.Comp.List.Search.Unknown">搜尋 未知</sys:String>
-    <sys:String x:Key="Download.Comp.List.Search.World">搜尋 世界</sys:String>
+    <sys:String x:Key="Download.Comp.List.Search.World">搜索 地图</sys:String>
 
     <!-- Download.Comp.QuickDownload -->
 
@@ -685,7 +685,7 @@
     <sys:String x:Key="Download.Comp.Type.Schematic">投影原理圖</sys:String>
     <sys:String x:Key="Download.Comp.Type.Shader">光影包</sys:String>
     <sys:String x:Key="Download.Comp.Type.Unknown">未知</sys:String>
-    <sys:String x:Key="Download.Comp.Type.World">世界</sys:String>
+    <sys:String x:Key="Download.Comp.Type.World">地图</sys:String>
 
     <!-- Download.Install -->
 
@@ -750,7 +750,7 @@
     <sys:String x:Key="Download.Left.Optifine">OptiFine</sys:String>
     <sys:String x:Key="Download.Left.ResourcePack">資源包</sys:String>
     <sys:String x:Key="Download.Left.Shader">光影包</sys:String>
-    <sys:String x:Key="Download.Left.World">世界</sys:String>
+    <sys:String x:Key="Download.Left.World">地图</sys:String>
 
     <!-- Download.Source -->
 
