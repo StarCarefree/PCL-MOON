@@ -98,17 +98,75 @@ internal sealed class BrowseDataService : IDisposable
 
     public async Task<McmodPage> GetMcmodPageAsync(
         int page, string minecraft, string loader, int category, string resourceType, string sort, CancellationToken ct = default)
+        => (await GetMcmodPageWithFallbackAsync(page, minecraft, loader, category, resourceType, sort, ct)).Page;
+
+    public async Task<(McmodPage Page, string? Notice)> GetMcmodPageWithFallbackAsync(
+        int page, string minecraft, string loader, int category, string resourceType, string sort, CancellationToken ct = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, ct);
-        var result = await McmodModpackService.SharedCatalog.GetPageAsync(page, linked.Token, minecraft, loader, category, resourceType, sort);
-        if (result.Categories.Count > 0) _mcmodCategories[resourceType] = result.Categories;
-        return result;
+        try
+        {
+            var result = await McmodModpackService.SharedCatalog.GetPageAsync(page, linked.Token, minecraft, loader, category, resourceType, sort);
+            if (result.Categories.Count > 0) _mcmodCategories[resourceType] = result.Categories;
+            if (resourceType == "modpack") McmodModpackService.RememberListSummaries(result.Items);
+            return (result, null);
+        }
+        catch (OperationCanceledException) when (linked.Token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (resourceType == "modpack")
+            {
+                var (cached, totalPages) = McmodModpackService.ListCachedPacks(page, 24, minecraft, loader, category, sort);
+                if (cached.Count > 0)
+                    return (new McmodPage(page, totalPages, cached), $"{ex.Message} 当前已自动展示本地缓存条目。");
+            }
+            throw;
+        }
     }
 
     public async Task<McmodPage> SearchMcmodModpacksAsync(string query, int page = 1, CancellationToken ct = default)
+        => (await SearchMcmodModpacksWithFallbackAsync(query, page, ct)).Page;
+
+    public async Task<(McmodPage Page, string? Notice)> SearchMcmodModpacksWithFallbackAsync(string query, int page = 1, CancellationToken ct = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, ct);
-        return await McmodModpackService.SharedCatalog.SearchModpacksPageAsync(query, page, linked.Token);
+        try
+        {
+            var result = await McmodModpackService.SharedCatalog.SearchModpacksPageAsync(query, page, linked.Token);
+            McmodModpackService.RememberListSummaries(result.Items);
+            if (page == 1)
+            {
+                var cached = McmodModpackService.SearchCachedPacks(query, 15);
+                if (cached.Count > 0)
+                {
+                    var merged = result.Items.ToList();
+                    var seen = new HashSet<int>(merged.Select(p => p.WikiId));
+                    foreach (var item in cached)
+                    {
+                        if (seen.Add(item.WikiId)) merged.Add(item);
+                    }
+                    return (result with { Items = merged }, null);
+                }
+            }
+            return (result, null);
+        }
+        catch (OperationCanceledException) when (linked.Token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (page == 1)
+            {
+                var cached = McmodModpackService.SearchCachedPacks(query, 30);
+                if (cached.Count > 0)
+                    return (new McmodPage(1, 1, cached), $"{ex.Message} 当前已自动展示本地缓存条目。");
+            }
+            throw;
+        }
     }
 
     public async Task<McmodPack> GetMcmodDetailAsync(int wikiId, string resourceType, CancellationToken ct = default)

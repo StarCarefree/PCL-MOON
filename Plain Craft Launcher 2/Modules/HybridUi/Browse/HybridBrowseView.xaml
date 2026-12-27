@@ -39,9 +39,6 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="PasswordBox">
                             <Grid>
-                                <Border x:Name="FocusRing" Margin="-4" CornerRadius="10"
-                                        BorderBrush="{DynamicResource Browse.FocusRing}" BorderThickness="2"
-                                        Opacity="0" IsHitTestVisible="False" SnapsToDevicePixels="True" />
                                 <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                         BorderBrush="{TemplateBinding BorderBrush}"
                                         BorderThickness="{TemplateBinding BorderThickness}"
@@ -50,14 +47,35 @@
                                                   Focusable="False"
                                                   HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
                                 </Border>
+                                <Border x:Name="FocusRing" Margin="0" CornerRadius="7"
+                                        BorderBrush="{DynamicResource Browse.FocusRing}" BorderThickness="2"
+                                        Opacity="0" IsHitTestVisible="False" SnapsToDevicePixels="True" UseLayoutRounding="True" />
                             </Grid>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Browse.BtnHoverBorder}" />
                                 </Trigger>
                                 <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Browse.LineStrong}" />
-                                    <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
+                                    <Trigger.EnterActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="FocusRing" Storyboard.TargetProperty="Opacity"
+                                                                 To="1" Duration="0:0:0.12">
+                                                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                                </DoubleAnimation>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </Trigger.EnterActions>
+                                    <Trigger.ExitActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetName="FocusRing" Storyboard.TargetProperty="Opacity"
+                                                                 To="0" Duration="0:0:0.12">
+                                                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                                </DoubleAnimation>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </Trigger.ExitActions>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -227,7 +245,7 @@
                         Background="{DynamicResource Browse.Raised}"
                         BorderBrush="{DynamicResource Browse.Gold}" BorderThickness="3,0,0,0">
                     <DockPanel>
-                        <Button x:Name="BtnNoticeConfig" DockPanel.Dock="Right" Content="配置目录地址"
+                        <Button x:Name="BtnNoticeConfig" DockPanel.Dock="Right" Content="选择游戏目录"
                                 Style="{StaticResource Browse.Btn}" Height="28" Padding="10,0"
                                 Margin="12,0,0,0" Visibility="Collapsed" Click="BtnNoticeConfig_Click" />
                         <TextBlock x:Name="NoticeBannerText" FontSize="12.5" TextWrapping="Wrap"
@@ -321,10 +339,6 @@
                             <TextBlock Text="资源来源" FontSize="12" VerticalAlignment="Center" Margin="0,0,14,0"
                                        Foreground="{DynamicResource Browse.Muted}" />
                             <WrapPanel x:Name="SourceChipsPanel" Grid.Column="1" VerticalAlignment="Center">
-                                <CheckBox x:Name="ChkSourceMcl" Content="MCL 整合包" IsChecked="False"
-                                          Style="{StaticResource Browse.SourceChip}"
-                                          ToolTip="MCL 整合包 · 远端 index.json"
-                                          Checked="SourceFilter_Changed" Unchecked="SourceFilter_Changed" />
                                 <CheckBox x:Name="ChkSourceCf" Content="CurseForge" IsChecked="True"
                                           Style="{StaticResource Browse.SourceChip}"
                                           Checked="SourceFilter_Changed" Unchecked="SourceFilter_Changed" />
@@ -390,6 +404,21 @@
                                     Visibility="Collapsed" Click="BtnRetryCategories_Click" />
                         </StackPanel>
                     </StackPanel>
+                </Border>
+
+                <!-- 首屏来源告警/兜底提示条 -->
+                <Border x:Name="SourceAlertBanner" Visibility="Collapsed" Margin="0,0,0,12"
+                        CornerRadius="7" Padding="12,8"
+                        Background="{DynamicResource Browse.Raised}"
+                        BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1">
+                    <DockPanel>
+                        <Border x:Name="SourceAlertAccent" DockPanel.Dock="Left" Width="3" CornerRadius="1.5"
+                                Margin="0,2,10,2" Background="{DynamicResource Browse.Gold}" />
+                        <StackPanel x:Name="SourceAlertActions" DockPanel.Dock="Right" Orientation="Horizontal"
+                                    VerticalAlignment="Center" Margin="10,0,0,0" />
+                        <TextBlock x:Name="SourceAlertText" FontSize="12" TextWrapping="Wrap"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource Browse.Ink}" />
+                    </DockPanel>
                 </Border>
 
                 <!-- 3. 来源发现（全资源类型可用 · 六层纯矢量几何风景 Hero） -->
@@ -534,7 +563,7 @@
                                                 Background="{DynamicResource Browse.BadgeCatalogBg}"
                                                 BorderBrush="{DynamicResource Browse.LineStrong}"
                                                 BorderThickness="1">
-                                            <TextBlock x:Name="BannerSourceText" Text="MCL 预设" FontSize="11"
+                                            <TextBlock x:Name="BannerSourceText" Text="来源发现" FontSize="11"
                                                        FontWeight="SemiBold" Foreground="{DynamicResource Browse.BadgeCatalogFg}" />
                                         </Border>
                                         <Border x:Name="BannerStateBadge" CornerRadius="4" Padding="8,3" Margin="8,0,0,0"
@@ -1106,33 +1135,17 @@
                     </StackPanel>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
-                        <StackPanel>
+                        <StackPanel Margin="0,0,2,2">
                             <TextBlock Text="SERVICE CONFIG" FontSize="10.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Browse.Gold}" />
                             <TextBlock Text="服务配置" FontSize="18" FontWeight="Bold"
                                        Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,6" />
-                            <TextBlock Text="配置公开目录索引、夸克解析服务及网盘账号；凭据仅通过 Windows DPAPI 加密存储于本机，留空目录地址将自动启用默认 Gitee 源。"
+                            <TextBlock Text="配置夸克解析服务及网盘账号；凭据仅通过 Windows DPAPI 加密存储于本机。"
                                        FontSize="12" TextWrapping="Wrap" LineHeight="19"
                                        Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,14" />
 
-                            <DockPanel Margin="0,0,0,4">
-                                <Button DockPanel.Dock="Right" Content="使用默认 Gitee 源"
-                                        Style="{StaticResource Browse.Btn}" Height="26" Padding="10,0" FontSize="11.5"
-                                        Click="BtnUseDefaultCatalog_Click" />
-                                <TextBlock Text="预设目录源 URL（每行一个，最多 8 个）" FontSize="12" FontWeight="SemiBold"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource Browse.InkMeta}" />
-                            </DockPanel>
-                            <TextBox x:Name="ServicesCatalogBox" Style="{StaticResource Browse.Input}"
-                                     AcceptsReturn="True" Height="82" VerticalContentAlignment="Top" Padding="10,8"
-                                     TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                                     TextChanged="ServicesInput_TextChanged" />
-                            <TextBlock x:Name="ServicesDefaultStatus" FontSize="11.5"
-                                       Foreground="{DynamicResource Browse.Ok}" Margin="0,5,0,0" />
-                            <TextBlock x:Name="ServicesCatalogSourceStatus" FontSize="11.5" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource Browse.Faint}" Margin="0,2,0,12" />
-
                             <TextBlock Text="夸克解析服务地址（可选，留空走官方开放平台）" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Browse.InkMeta}" Margin="0,0,0,4" />
+                                       Foreground="{DynamicResource Browse.InkMeta}" Margin="0,0,0,6" />
                             <TextBox x:Name="ServicesQuarkUrlBox" Style="{StaticResource Browse.Input}"
                                      Margin="0,0,0,6" TextChanged="ServicesInput_TextChanged" />
                             <TextBlock x:Name="ServicesUrlWarning" FontSize="11.5" TextWrapping="Wrap"

@@ -472,20 +472,6 @@ internal sealed partial class PackUpdateDownloadWindow : Window
                 found.AddRange(batch.Items);
                 if (!string.IsNullOrWhiteSpace(batch.Error)) errors.Add(batch.Error);
             }
-            if (mode is 0 or 3)
-            {
-                foreach (var preset in GetSharedLibrary().CatalogPacks
-                    .Where(p => !string.IsNullOrWhiteSpace(p.ShareUrl) && p.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    .Take(5))
-                {
-                    if (TryParseNetdiskInput(preset.ShareUrl, preset.Description, preset.Name, out _))
-                    {
-                        var mcmodFake = new McmodPack { WikiId = 0, Name = preset.Name, Description = preset.Description, Links = [new McmodLink("预设网盘", preset.ShareUrl, preset.Description)] };
-                        found.Add(new SourceChoice($"预设包 · {preset.Name}（网盘直下）", McmodPack: mcmodFake, WebsiteUrl: preset.ShareUrl));
-                    }
-                }
-            }
-
             _lastSearchWarning = string.Join("；", errors);
             if (found.Count == 0)
             {

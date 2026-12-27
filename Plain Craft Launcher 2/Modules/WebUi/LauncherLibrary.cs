@@ -153,11 +153,10 @@ internal sealed class LauncherLibrary : IDisposable
     internal Task RunCancelAsync(FormMain form) =>
         HandleAsync(new JsonObject { ["operation"] = "cancel" }, form);
 
-    internal Task SaveServicesConfigAsync(string[] catalogUrls, string quarkServiceUrl, FormMain form) =>
+    internal Task SaveServicesConfigAsync(string quarkServiceUrl, FormMain form) =>
         HandleAsync(new JsonObject
         {
             ["operation"] = "configure",
-            ["catalogUrls"] = new JsonArray(catalogUrls.Select(u => (JsonNode?)JsonValue.Create(u)).ToArray()),
             ["quarkServiceUrl"] = quarkServiceUrl
         }, form);
 
@@ -184,14 +183,7 @@ internal sealed class LauncherLibrary : IDisposable
         ModBase.RunInUi(() => handler.Invoke());
     }
 
-    internal async Task EnsureCatalogRequestedAsync(FormMain form)
-    {
-        if (_disposed || _initialCatalogRequested || _work is not null) return;
-        if (string.IsNullOrEmpty(ModFolder.mcFolderSelected)) return;
-        _initialCatalogRequested = true;
-        _nextRefresh = DateTime.UtcNow.AddMinutes(5);
-        await HandleAsync(new JsonObject { ["operation"] = "refresh" }, form);
-    }
+    internal Task EnsureCatalogRequestedAsync(FormMain form) => Task.CompletedTask;
 
     internal IReadOnlyList<ServerInstanceOption> GetServerInstanceOptions()
     {
@@ -735,8 +727,7 @@ internal sealed class LauncherLibrary : IDisposable
                 }
             }
             if (File.Exists(settingsToRead)) _settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(settingsToRead)) ?? new();
-            var urls = PackCatalogSources.Normalize(_settings.CatalogUrls, _settings.CatalogUrl);
-            _settings = new Settings(urls.FirstOrDefault() ?? "", _settings.QuarkServiceUrl ?? "", urls, _settings.DeleteQuarkSavedAfterDownload);
+            _settings = new Settings("", _settings.QuarkServiceUrl ?? "", [], _settings.DeleteQuarkSavedAfterDownload);
             lock (SettingsLock)
             {
                 _deleteSettingLoaded = true;
@@ -1138,41 +1129,19 @@ internal sealed class LauncherLibrary : IDisposable
         if (operation is "quarkList" or "quarkDownload") { await HandlePresetQuarkAsync(message, operation); return; }
         if (operation == "configure")
         {
-            string[]? sources = null;
-            if (message.TryGetPropertyValue("catalogUrls", out var sourceNode))
-            {
-                if (sourceNode is not JsonArray sourceArray) throw new InvalidDataException("目录源必须是地址数组。");
-                sources = sourceArray.Select(item => item?.GetValue<string>() ?? "").ToArray();
-            }
-            var urls = PackCatalogSources.Normalize(sources, message["catalogUrl"]?.GetValue<string>() ?? "");
             var quark = message["quarkServiceUrl"]?.GetValue<string>()?.Trim() ?? "";
             if (quark.Length > 0) PackCatalog.HttpUri(quark);
-            var settings = new Settings(urls.FirstOrDefault() ?? "", quark, urls, DeleteQuarkSavedAfterDownload);
+            var settings = new Settings("", quark, [], DeleteQuarkSavedAfterDownload);
             Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
             File.WriteAllText(_settingsPath + ".tmp", JsonSerializer.Serialize(settings));
             File.Move(_settingsPath + ".tmp", _settingsPath, true); _settings = settings;
-            if (urls.Length == 0) { _packs = [PackCatalog.BuiltIn]; _servers = []; _catalogSource = ""; }
+            RaiseCatalogChanged();
+            return;
         }
-        if (operation is "refresh" or "configure" or "checkUpdates")
+        if (operation is "refresh" or "checkUpdates")
         {
             await RunAsync(async token =>
             {
-                if (operation != "checkUpdates")
-                {
-                     // No configured source means the shipped Gitee default, never "no catalog."
-                    var sources = PackCatalogSources.Effective(_settings.CatalogUrls);
-                    _phase = "获取预设目录";
-                    var result = await _catalogClient.FetchAsync(sources, token,
-                        (index, count, _) => _phase = $"获取预设目录源 {index}/{count}");
-                    var packs = result.Packs.ToList();
-                    if (packs.All(p => p.Id != PackCatalog.StarRailId)) packs.Insert(0, PackCatalog.BuiltIn);
-                    _packs = packs;
-                    _servers = result.Servers.ToList();
-                    _catalogSource = result.SourceUrl;
-                    _phase = result.NotModified ? "预设目录未改变（304）" : "预设目录已刷新";
-                    if (!_packs.Any(p => p.Id == _selected) && !_selected.StartsWith("instance:")) _selected = _packs[0].Id;
-                    RaiseCatalogChanged();
-                }
                 await CheckInstalledAsync(token, operation == "checkUpdates");
                 RaiseCatalogChanged();
             }, operation == "checkUpdates" ? "library" : "catalog");

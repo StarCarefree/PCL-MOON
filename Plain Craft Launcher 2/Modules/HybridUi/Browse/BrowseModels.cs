@@ -445,6 +445,7 @@ internal sealed class SourceLoadState
 {
     public bool Loading { get; set; }
     public string Error { get; set; } = "";
+    public string Notice { get; set; } = "";
     public int Page { get; set; } = 1;
     public int TotalPages { get; set; } = 1;
     public List<BrowseItem> Items { get; set; } = [];

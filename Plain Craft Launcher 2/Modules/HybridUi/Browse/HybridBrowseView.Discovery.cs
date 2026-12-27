@@ -27,19 +27,6 @@ public partial class HybridBrowseView
         _ => "整合包"
     };
 
-    private void RebuildPresets()
-    {
-        if (_library is null) return;
-        var list = new List<BrowseItem>();
-        foreach (var pack in _library.CatalogPacks)
-        {
-            var installed = _library.TryGetInstalled(pack.Id, out _, out var installedVer);
-            var hasUpdate = _library.TryGetUpdate(pack.Id, out var plan);
-            list.Add(BrowseItem.FromPackDefinition(pack, installed, hasUpdate, installedVer, hasUpdate ? plan.Url : ""));
-        }
-        _presetItems = list;
-    }
-
     private void RebuildDiscoveryPool()
     {
         _discoveryPool = _mergedItems.Take(DiscoveryLimit).ToList();

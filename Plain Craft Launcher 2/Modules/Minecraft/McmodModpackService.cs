@@ -59,6 +59,74 @@ internal static class McmodModpackService
 
     private static string CachePath => Path.Combine(ModBase.pathTemp, "Cache", "McmodModpackDetails.v2.json");
 
+    public static void RememberListSummaries(IEnumerable<McmodPack> packs)
+    {
+        if (packs is null) return;
+        var now = DateTimeOffset.UtcNow;
+        var nowUnix = now.ToUnixTimeSeconds();
+        var changed = false;
+        lock (CacheLock)
+        {
+            EnsureDiskLoadedLocked();
+            foreach (var pack in packs)
+            {
+                if (pack is null || pack.WikiId <= 0 || pack.ResourceType != "modpack") continue;
+                var compacted = CompactPack(pack);
+                if (_diskCache!.TryGetValue(pack.WikiId, out var existing)
+                    && now - DateTimeOffset.FromUnixTimeSeconds(existing.SavedAtUnixSeconds) < DiskTtl)
+                {
+                    if (existing.Pack.Links.Length > 0)
+                    {
+                        if (string.IsNullOrWhiteSpace(existing.Pack.Icon) && !string.IsNullOrWhiteSpace(compacted.Icon))
+                        {
+                            _diskCache[pack.WikiId] = existing with { Pack = existing.Pack with { Icon = compacted.Icon } };
+                            changed = true;
+                        }
+                        continue;
+                    }
+                    if (!string.IsNullOrWhiteSpace(existing.Pack.Icon) && string.IsNullOrWhiteSpace(compacted.Icon))
+                        compacted = compacted with { Icon = existing.Pack.Icon };
+                }
+                _diskCache[pack.WikiId] = new CachedEntry(nowUnix, compacted);
+                changed = true;
+            }
+            if (changed)
+            {
+                _diskDirty = true;
+                _flushTimer ??= new Timer(static _ => FlushDiskCache(), null, Timeout.Infinite, Timeout.Infinite);
+                _flushTimer.Change(FlushDebounceMs, Timeout.Infinite);
+            }
+        }
+    }
+
+    public static (IReadOnlyList<McmodPack> Items, int TotalPages) ListCachedPacks(
+        int page, int pageSize = 24, string minecraft = "", string loader = "", int category = 0, string sort = "")
+    {
+        if (page < 1) page = 1;
+        if (pageSize < 1) pageSize = 24;
+        var now = DateTimeOffset.UtcNow;
+        var hasFilter = !string.IsNullOrWhiteSpace(minecraft) || !string.IsNullOrWhiteSpace(loader) || category > 0;
+        var entries = new List<CachedEntry>();
+        lock (CacheLock)
+        {
+            EnsureDiskLoadedLocked();
+            foreach (var entry in _diskCache!.Values)
+            {
+                if (entry?.Pack is null) continue;
+                if (now - DateTimeOffset.FromUnixTimeSeconds(entry.SavedAtUnixSeconds) >= DiskTtl) continue;
+                if (hasFilter && !McmodDownloadFilter.MatchesFilters(entry.Pack, minecraft, loader, category)) continue;
+                entries.Add(entry);
+            }
+        }
+        var ordered = sort is "createtime" or "newest" or "lastedittime" or "updated"
+            ? entries.OrderByDescending(e => e.SavedAtUnixSeconds).ThenByDescending(e => e.Pack.Views)
+            : entries.OrderByDescending(e => e.Pack.Views).ThenByDescending(e => e.SavedAtUnixSeconds);
+        var list = ordered.Select(e => e.Pack).ToList();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(list.Count / (double)pageSize));
+        var slice = list.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
+        return (slice, totalPages);
+    }
+
     public static IReadOnlyList<McmodPack> SearchCachedPacks(string query, int maxResults = 15)
     {
         var keywords = (query ?? "").Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

@@ -1969,11 +1969,7 @@ public partial class HybridBrowseView
     private void BtnServices_Click(object sender, RoutedEventArgs e)
     {
         if (_library is null) return;
-        ServicesCatalogBox.Text = string.Join(Environment.NewLine, _library.CatalogUrls);
         ServicesQuarkUrlBox.Text = _library.QuarkServiceUrl;
-        ServicesCatalogSourceStatus.Text = string.IsNullOrWhiteSpace(_library.CatalogSource)
-            ? "上次成功源：尚未拉取"
-            : "上次成功源：" + _library.CatalogSource;
         SyncQuarkCleanupUi();
         RefreshAllNetdiskAccountsUi(fetchRemote: true);
         ValidateServicesInputs();
@@ -1983,34 +1979,10 @@ public partial class HybridBrowseView
 
     private void ServicesInput_TextChanged(object sender, TextChangedEventArgs e) => ValidateServicesInputs();
 
-    private void BtnUseDefaultCatalog_Click(object sender, RoutedEventArgs e)
-    {
-        ServicesCatalogBox.Text = "";
-        ValidateServicesInputs();
-    }
-
     private void ValidateServicesInputs()
     {
-        var lines = ServicesCatalogBox.Text
-            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToArray();
-
-        if (lines.Length == 0)
-        {
-            ServicesDefaultStatus.Text = "当前启用默认 Gitee 预设目录源";
-            ServicesDefaultStatus.SetResourceReference(TextBlock.ForegroundProperty, "Browse.Ok");
-        }
-        else
-        {
-            ServicesDefaultStatus.Text = $"已填写 {lines.Length} 个自定义目录源（覆盖默认源）";
-            ServicesDefaultStatus.SetResourceReference(TextBlock.ForegroundProperty, "Browse.Muted");
-        }
-
         var errors = new List<string>();
         var warns = new List<string>();
-        if (lines.Length > 8) errors.Add("目录源最多支持 8 行。");
-        foreach (var line in lines) CheckUrlSafety(line, "目录源", errors, warns);
-
         var quark = ServicesQuarkUrlBox.Text.Trim();
         if (quark.Length > 0) CheckUrlSafety(quark, "夸克解析服务", errors, warns);
 
@@ -2059,12 +2031,9 @@ public partial class HybridBrowseView
     private async void BtnSaveServices_Click(object sender, RoutedEventArgs e)
     {
         if (_library is null || _form is null) return;
-        var urls = ServicesCatalogBox.Text
-            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToArray();
         try
         {
-            await _library.SaveServicesConfigAsync(urls, ServicesQuarkUrlBox.Text.Trim(), _form);
+            await _library.SaveServicesConfigAsync(ServicesQuarkUrlBox.Text.Trim(), _form);
             ServicesOverlay.Visibility = Visibility.Collapsed;
             RefreshFromHost();
         }

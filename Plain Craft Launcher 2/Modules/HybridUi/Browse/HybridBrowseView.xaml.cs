@@ -57,14 +57,10 @@ public partial class HybridBrowseView : UserControl
     private string _lastLoadedFilterKey = "";
     private string _lastMcmodPageKey = "";
     private bool _mcmodSearchMode;
-    private bool _platformsSkippedByRule;
-    private string _platformsSkippedReason = "";
-    private string _forcePlatformFilterKey = "";
     private int _requestVersion;
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _assocCts;
 
-    private List<BrowseItem> _presetItems = [];
     private List<BrowseItem> _mergedItems = [];
     private List<BrowseItem> _discoveryPool = [];
     private int _discoveryIndex;
@@ -181,8 +177,6 @@ public partial class HybridBrowseView : UserControl
         _isPresented = true;
         SyncTheme();
         RefreshFromHost();
-        if (_library is not null && _form is not null)
-            _ = _library.EnsureCatalogRequestedAsync(_form);
         StartAmbientTimers();
 
         if (!_initialLoaded)
@@ -226,18 +220,12 @@ public partial class HybridBrowseView : UserControl
     {
         if (_library is null) return;
         var dir = ModFolder.mcFolderSelected ?? "";
-        var taskFp = $"{_library.IsTaskBusy}|{_library.CurrentPhase}|{(int)Math.Round(_library.CurrentProgress * 100)}|{_library.CurrentError}|{_library.CatalogSource}|{dir}";
-        var packsFp = string.Join(";", _library.CatalogPacks.Select(p =>
-        {
-            var inst = _library.TryGetInstalled(p.Id, out _, out var iv) ? iv : "";
-            var upd = _library.TryGetUpdate(p.Id, out _) ? "1" : "0";
-            return $"{p.Id}:{p.Version}:{inst}:{upd}";
-        }));
+        var taskFp = $"{_library.IsTaskBusy}|{_library.CurrentPhase}|{(int)Math.Round(_library.CurrentProgress * 100)}|{_library.CurrentError}|{dir}";
         var ad = _library.ResolveCustomAd();
         var adFp = ad is null
             ? ""
             : $"{ad.Rotate}|{ad.IncludeDefault}|{ad.IntervalSeconds}|{string.Join(",", ad.Items.Select(x => x.Title + "|" + x.Url + "|" + x.Image))}";
-        var dataFp = $"{packsFp}||{adFp}||{dir}";
+        var dataFp = $"{adFp}||{dir}";
 
         if (taskFp == _lastHostTaskFp && dataFp == _lastHostDataFp) return;
         var dataChanged = dataFp != _lastHostDataFp;
@@ -253,7 +241,6 @@ public partial class HybridBrowseView : UserControl
 
         RefreshFooterInfo();
         RefreshSponsors();
-        RebuildPresets();
 
         if (_resourceType == "server")
         {
@@ -261,10 +248,7 @@ public partial class HybridBrowseView : UserControl
             return;
         }
 
-        if (ChkSourceMcl.IsChecked == true)
-            RebuildMergedAndRender();
-        else
-            RenderHeroStage(animated: false);
+        RenderHeroStage(animated: false);
     }
 
     private void OnLibraryCatalogChanged()
@@ -281,7 +265,6 @@ public partial class HybridBrowseView : UserControl
         ChkSourceCf.IsChecked = true;
         ChkSourceMr.IsChecked = true;
         ChkSourceMcmod.IsChecked = false;
-        ChkSourceMcl.IsChecked = false;
         PopulateLoaderItems();
         if (!string.IsNullOrWhiteSpace(minecraftVersion))
         {
@@ -322,6 +305,7 @@ public partial class HybridBrowseView : UserControl
             {
                 st.Items.Clear();
                 st.RetainedItems.Clear();
+                st.Notice = "";
                 st.HasLoaded = false;
             }
             _mcmodDetailChecked.Clear();
@@ -330,9 +314,6 @@ public partial class HybridBrowseView : UserControl
             _lastLoadedFilterKey = "";
             _lastMcmodPageKey = "";
             _mcmodSearchMode = false;
-            _platformsSkippedByRule = false;
-            _platformsSkippedReason = "";
-            _forcePlatformFilterKey = "";
             _lastHostTaskFp = "";
             _lastHostDataFp = "";
             _initialLoaded = false;
@@ -437,12 +418,6 @@ public partial class HybridBrowseView : UserControl
             BtnNoticeConfig.Visibility = Visibility.Visible;
             NoticeBanner.Visibility = Visibility.Visible;
         }
-        else if (string.IsNullOrEmpty(_library.CatalogSource) && _library.CatalogUrls.Length > 0)
-        {
-            NoticeBannerText.Text = "自定义预设目录暂未响应，当前显示内置预设。";
-            BtnNoticeConfig.Visibility = Visibility.Visible;
-            NoticeBanner.Visibility = Visibility.Visible;
-        }
         else
         {
             NoticeBanner.Visibility = Visibility.Collapsed;
@@ -528,13 +503,11 @@ public partial class HybridBrowseView : UserControl
     private void UpdateFilterVisibility()
     {
         var isServer = _resourceType == "server";
-        var canMcl = _resourceType == "modpack";
         var canMcmod = _resourceType is "modpack" or "datapack";
-        var canLoader = BrowseResourceTypes.UsesModLoader(_resourceType);
+        var canLoader = !isServer && BrowseResourceTypes.UsesModLoader(_resourceType);
         var hasPlatform = ChkSourceCf.IsChecked == true || ChkSourceMr.IsChecked == true;
         var hasMcmod = canMcmod && ChkSourceMcmod.IsChecked == true;
 
-        ChkSourceMcl.Visibility = canMcl ? Visibility.Visible : Visibility.Collapsed;
         ChkSourceMcmod.Visibility = canMcmod ? Visibility.Visible : Visibility.Collapsed;
         ChkSourceCf.Visibility = isServer ? Visibility.Collapsed : Visibility.Visible;
         ChkSourceMr.Visibility = isServer ? Visibility.Collapsed : Visibility.Visible;
@@ -738,6 +711,12 @@ public partial class HybridBrowseView : UserControl
     private void SearchBox_CompositionEnd(object sender, TextCompositionEventArgs e)
     {
         _isComposing = false;
+        var hasText = !string.IsNullOrEmpty(SearchBox.Text);
+        SearchPlaceholder.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
+        BtnClearSearch.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
+        if (!IsLoaded || _suppressEvents) return;
+        _searchDebounceTimer.Stop();
+        _searchDebounceTimer.Start();
     }
 
     private void SearchBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
@@ -767,6 +746,10 @@ public partial class HybridBrowseView : UserControl
             e.Handled = true;
             ClearSearchAndReload();
         }
+        else if (e.Key is Key.Back or Key.Delete)
+        {
+            _isComposing = false;
+        }
     }
 
     private void TriggerSearchNow()
@@ -775,7 +758,6 @@ public partial class HybridBrowseView : UserControl
         _isComposing = false;
         var next = SearchBox.Text.Trim();
         var sameQuery = string.Equals(next, _query, StringComparison.Ordinal);
-        if (!sameQuery) _forcePlatformFilterKey = "";
         _query = next;
         if (_resourceType == "server") RenderServers();
         else _ = LoadCurrentAsync(resetPage: true, forceRefresh: sameQuery);
@@ -785,7 +767,6 @@ public partial class HybridBrowseView : UserControl
     {
         var next = SearchBox.Text.Trim();
         if (string.Equals(next, _query, StringComparison.Ordinal)) return;
-        _forcePlatformFilterKey = "";
         _query = next;
         if (_resourceType == "server") RenderServers();
         else _ = LoadCurrentAsync(resetPage: true);
@@ -795,7 +776,6 @@ public partial class HybridBrowseView : UserControl
     {
         _searchDebounceTimer.Stop();
         _isComposing = false;
-        _forcePlatformFilterKey = "";
         _suppressEvents = true;
         SearchBox.Text = "";
         _suppressEvents = false;
@@ -810,8 +790,6 @@ public partial class HybridBrowseView : UserControl
 
     private async void BtnRefresh_Click(object sender, RoutedEventArgs e)
     {
-        if (_library is not null && _form is not null)
-            _ = _library.RunRefreshCatalogAsync(_form);
         await LoadCurrentAsync(resetPage: false, forceRefresh: true);
     }
 
@@ -847,8 +825,6 @@ public partial class HybridBrowseView : UserControl
             if (ChkSourceMclists.IsChecked == true && !_mcListsLoaded) _ = LoadMcListsAsync();
             return;
         }
-        if (sender == ChkSourceMcl && ChkSourceMcl.IsChecked == true && _library is not null && _form is not null)
-            _ = _library.EnsureCatalogRequestedAsync(_form);
         PopulateLoaderItems();
         UpdateFilterVisibility();
         _ = LoadCurrentAsync(resetPage: true);
@@ -865,7 +841,6 @@ public partial class HybridBrowseView : UserControl
         _suppressEvents = true;
         _searchDebounceTimer.Stop();
         _isComposing = false;
-        _forcePlatformFilterKey = "";
         SearchBox.Text = "";
         _query = "";
         ComboMcVersion.SelectedIndex = 0;

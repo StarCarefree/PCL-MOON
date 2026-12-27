@@ -463,30 +463,35 @@
         <Setter Property="Background" Value="{DynamicResource Browse.InputBg}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Browse.LineStrong}" />
         <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Hidden" />
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Hidden" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="UseLayoutRounding" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
                     <Grid>
-                        <Border x:Name="FocusRing" Margin="-4" CornerRadius="10"
-                                BorderBrush="{DynamicResource Browse.FocusRing}" BorderThickness="2"
-                                Opacity="0" IsHitTestVisible="False" SnapsToDevicePixels="True" />
                         <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="7" SnapsToDevicePixels="True" UseLayoutRounding="True">
                             <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           Focusable="False"
-                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}" />
                         </Border>
+                        <Border x:Name="FocusRing" Margin="0" CornerRadius="7"
+                                BorderBrush="{DynamicResource Browse.FocusRing}" BorderThickness="2"
+                                Opacity="0" IsHitTestVisible="False" SnapsToDevicePixels="True" UseLayoutRounding="True" />
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="AcceptsReturn" Value="True">
+                            <Setter TargetName="PART_ContentHost" Property="VerticalAlignment" Value="Stretch" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Browse.BtnHoverBorder}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Browse.LineStrong}" />
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
