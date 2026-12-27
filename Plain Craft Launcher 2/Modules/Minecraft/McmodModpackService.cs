@@ -59,6 +59,41 @@ internal static class McmodModpackService
 
     private static string CachePath => Path.Combine(ModBase.pathTemp, "Cache", "McmodModpackDetails.v2.json");
 
+    public static IReadOnlyList<McmodPack> SearchCachedPacks(string query, int maxResults = 15)
+    {
+        var keywords = (query ?? "").Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (keywords.Length == 0 || maxResults <= 0) return [];
+        var full = string.Join(" ", keywords);
+        var scored = new List<(McmodPack Pack, int Score)>();
+        lock (CacheLock)
+        {
+            EnsureDiskLoadedLocked();
+            foreach (var entry in _diskCache!.Values)
+            {
+                var pack = entry.Pack;
+                if (pack is null) continue;
+                var name = pack.Name ?? "";
+                var ename = pack.EnglishName ?? "";
+                var desc = pack.Description ?? "";
+                if (!keywords.All(k => name.Contains(k, StringComparison.OrdinalIgnoreCase)
+                    || ename.Contains(k, StringComparison.OrdinalIgnoreCase)
+                    || desc.Contains(k, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                var score = name.Equals(full, StringComparison.OrdinalIgnoreCase) ? 100
+                    : name.StartsWith(full, StringComparison.OrdinalIgnoreCase) ? 80
+                    : name.Contains(full, StringComparison.OrdinalIgnoreCase) ? 60
+                    : ename.Contains(full, StringComparison.OrdinalIgnoreCase) ? 40 : 20;
+                scored.Add((pack, score));
+            }
+        }
+        return scored
+            .OrderByDescending(x => x.Score)
+            .ThenByDescending(x => x.Pack.Views)
+            .Select(x => x.Pack)
+            .Take(maxResults)
+            .ToArray();
+    }
+
     public static bool TryGetCachedDetail(int wikiId, out McmodPack detail)
     {
         if (SharedCatalog.TryGetCachedDetail(wikiId, out detail, "modpack"))

@@ -260,4 +260,17 @@ public sealed class McmodCatalogTest
         Assert.AreEqual("123云盘", pack.Links[0].Name);
         Assert.AreEqual("123云盘: 由作者提供的备用下载地址，提取码：i57d", pack.Links[0].Description);
     }
+
+    [TestMethod]
+    public async Task ForbiddenResponseThrowsClearVerificationMessage()
+    {
+        using var http = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)
+        {
+            Content = new StringContent("<html><title>安全验证</title></html>")
+        }));
+        var client = new McmodCatalog(http);
+        var ex = await Assert.ThrowsExactlyAsync<HttpRequestException>(() => client.SearchModpacksPageAsync("宁然一隅"));
+        Assert.AreEqual(HttpStatusCode.Forbidden, ex.StatusCode);
+        StringAssert.Contains(ex.Message, "安全验证");
+    }
 }

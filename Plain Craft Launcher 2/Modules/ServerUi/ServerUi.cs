@@ -54,6 +54,8 @@ internal static class ServerUi
         {
             window.SetResourceReference(FrameworkElement.StyleProperty, "Server.Window");
             window.CommandBindings.Add(new System.Windows.Input.CommandBinding(SystemCommands.CloseWindowCommand, (_, _) => window.Close()));
+            window.SourceInitialized += (_, _) =>
+                PCL.Core.Utils.OS.WindowInterop.TrySetRoundedCorners(new System.Windows.Interop.WindowInteropHelper(window).Handle);
         }
     }
 

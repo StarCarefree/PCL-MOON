@@ -209,6 +209,8 @@ public sealed class McmodCatalog(HttpClient http)
                 _cooldownUntil = DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(retry.TotalSeconds, 60, 300));
                 throw new HttpRequestException("MC百科暂时限流，请稍后再试；已有缓存仍可浏览。", null, HttpStatusCode.TooManyRequests);
             }
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+                throw new HttpRequestException("MC百科触发安全验证（HTTP 403），请在浏览器中打开 MC百科并复制整合包或网盘链接粘贴到此处。", null, HttpStatusCode.Forbidden);
             response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength > MaxHtmlBytes) throw new InvalidDataException("百科页面超过大小上限。");
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);

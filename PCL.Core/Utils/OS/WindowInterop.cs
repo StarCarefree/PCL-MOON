@@ -18,6 +18,9 @@ public static partial class WindowInterop
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmIsCompositionEnabled([MarshalAs(UnmanagedType.Bool)] out bool pfEnabled);
 
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
     // Win32 矩形结构定义
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int left; public int top; public int right; public int bottom; }
@@ -82,6 +85,20 @@ public static partial class WindowInterop
     /// </summary>
     public static void ExtendFrameIntoClientArea(IntPtr hWnd, int margin)
         => ExtendFrameIntoClientArea(hWnd, margin, margin, margin, margin);
+
+    public static void TrySetRoundedCorners(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero) return;
+        try
+        {
+            var preference = 2; // DWMWCP_ROUND
+            _ = DwmSetWindowAttribute(hWnd, 33, ref preference, sizeof(int));
+        }
+        catch
+        {
+            // 非 Windows 11 环境不支持该 DWM 属性，静默忽略
+        }
+    }
 
     /// <summary>
     /// 获取 Win32 窗口矩形定义
