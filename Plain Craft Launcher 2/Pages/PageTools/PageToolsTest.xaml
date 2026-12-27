@@ -97,6 +97,77 @@
                     </Grid>
                 </StackPanel>
             </local:MyCard>
+            <local:MyCard Margin="0,0,0,15" Title="{DynamicResource Tools.Test.NetdiskDownload.Title}">
+                <StackPanel Orientation="Vertical" Margin="25,40,25,20">
+                    <TextBlock Text="{DynamicResource Tools.Test.NetdiskDownload.Description}"
+                               TextWrapping="Wrap" />
+                    <Grid Margin="0,10,0,0">
+                        <Grid.Resources>
+                            <Style TargetType="{x:Type TextBlock}" BasedOn="{StaticResource BasedOnTextBlock}">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="Margin" Value="0,0,25,0" />
+                            </Style>
+                        </Grid.Resources>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Column="0" Grid.Row="0" Text="{DynamicResource Tools.Test.NetdiskDownload.Url}" />
+                        <local:MyTextBox x:Name="TextNetdiskUrl" Grid.Column="1" Grid.Row="0" Grid.ColumnSpan="2"
+                                         HintText="{DynamicResource Tools.Test.NetdiskDownload.UrlHint}"
+                                         TextChanged="TextNetdiskUrl_TextChanged" />
+
+                        <TextBlock x:Name="TextNetdiskHint" Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2"
+                                   Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource ColorBrushGray4}"
+                                   Visibility="Collapsed" />
+
+                        <TextBlock Grid.Column="0" Grid.Row="2"
+                                   Text="{DynamicResource Tools.Test.NetdiskDownload.Passcode}" />
+                        <local:MyTextBox x:Name="TextNetdiskPasscode" Grid.Column="1" Grid.Row="2" Grid.ColumnSpan="2"
+                                         Margin="0,10,0,0" MaxLength="16"
+                                         HintText="{DynamicResource Tools.Test.NetdiskDownload.PasscodeHint}"
+                                         TextChanged="TextNetdiskPasscode_TextChanged" />
+
+                        <TextBlock Grid.Column="0" Grid.Row="3"
+                                   Text="{DynamicResource Tools.Test.CustomDownload.SaveTo}" />
+                        <local:MyTextBox x:Name="TextNetdiskFolder" Grid.Column="1" Grid.Row="3" Margin="0,10,0,0"
+                                         ValidatedTextChanged="TextNetdiskFolder_OnValidatedTextChanged">
+                            <local:MyTextBox.ValidateRules>
+                                <val:FolderPathValidator />
+                            </local:MyTextBox.ValidateRules>
+                        </local:MyTextBox>
+                        <local:MyTextButton Grid.Column="2" Grid.Row="3" Margin="10,10,5,0" VerticalAlignment="Center"
+                                            Text="{DynamicResource Tools.Test.CustomDownload.Select}"
+                                            Click="BtnNetdiskSelectFolder_Click" />
+                    </Grid>
+                    <Grid Margin="0,15,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="35" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition />
+                            <ColumnDefinition />
+                        </Grid.ColumnDefinitions>
+                        <local:MyButton x:Name="BtnNetdiskStart" Grid.Column="0" Width="140"
+                                        Text="{DynamicResource Tools.Test.NetdiskDownload.Start}"
+                                        ColorType="Highlight" Margin="0,0,15,0" HorizontalAlignment="Right"
+                                        Click="BtnNetdiskStart_Click" />
+                        <local:MyButton x:Name="BtnNetdiskOpen" Grid.Column="1" Width="140"
+                                        Text="{DynamicResource Common.Action.OpenFolder}"
+                                        Margin="0,0,15,0" HorizontalAlignment="Left"
+                                        Click="BtnNetdiskOpen_Click" />
+                    </Grid>
+                </StackPanel>
+            </local:MyCard>
             <local:MyCard x:Name="CardSkin" Margin="0,0,0,15" Title="{DynamicResource Tools.Test.Skin.Title}">
                 <StackPanel Margin="25,40,25,15">
                     <Grid x:Name="PanSkinID" Margin="0,14,0,2">

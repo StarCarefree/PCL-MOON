@@ -20,6 +20,50 @@
                 <ResourceDictionary Source="../HybridTheme.xaml" />
                 <ResourceDictionary Source="BrowseTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="Browse.PasswordInput" TargetType="PasswordBox">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Height" Value="36" />
+                <Setter Property="Padding" Value="10,0" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Foreground" Value="{DynamicResource Browse.Ink}" />
+                <Setter Property="CaretBrush" Value="{DynamicResource Browse.Ink}" />
+                <Setter Property="SelectionBrush" Value="{DynamicResource Browse.Gold}" />
+                <Setter Property="SelectionOpacity" Value="0.32" />
+                <Setter Property="Background" Value="{DynamicResource Browse.InputBg}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource Browse.LineStrong}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="SnapsToDevicePixels" Value="True" />
+                <Setter Property="UseLayoutRounding" Value="True" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="PasswordBox">
+                            <Grid>
+                                <Border x:Name="FocusRing" Margin="-4" CornerRadius="10"
+                                        BorderBrush="{DynamicResource Browse.FocusRing}" BorderThickness="2"
+                                        Opacity="0" IsHitTestVisible="False" SnapsToDevicePixels="True" />
+                                <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                        CornerRadius="7" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                                    <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  Focusable="False"
+                                                  HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                                </Border>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Browse.BtnHoverBorder}" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Browse.LineStrong}" />
+                                    <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -917,7 +961,7 @@
             </ContentControl>
         </Grid>
 
-        <!-- Overlay 4: 夸克 / XyeBBS 目录浏览弹窗 (#quark-download，最大 1040px) -->
+        <!-- Overlay 4: 统一网盘 / XyeBBS 目录浏览弹窗 (#quark-download，最大 1040px) -->
         <Grid x:Name="QuarkOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}"
               MouseLeftButtonDown="QuarkOverlay_BackdropClick">
             <ContentControl x:Name="QuarkCard" Style="{StaticResource Browse.ModalCard}"
@@ -934,14 +978,23 @@
                                       StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Button>
                             <StackPanel>
-                                <TextBlock x:Name="QuarkEyebrow" Text="夸克网盘直下" FontSize="11" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Browse.Gold}" />
-                                <TextBlock x:Name="QuarkTitle" Text="夸克网盘版本" FontSize="18" FontWeight="Bold"
-                                           Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,0" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border x:Name="NetdiskProviderBadge" CornerRadius="4" Padding="7,2" Margin="0,0,8,0"
+                                            Background="{DynamicResource Browse.ChipCheckedBg}"
+                                            BorderBrush="{DynamicResource Browse.Gold}" BorderThickness="1"
+                                            VerticalAlignment="Center">
+                                        <TextBlock x:Name="NetdiskProviderBadgeText" Text="夸克网盘" FontSize="10.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Browse.Gold}" />
+                                    </Border>
+                                    <TextBlock x:Name="QuarkEyebrow" Text="夸克网盘直下" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Browse.Gold}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock x:Name="QuarkTitle" Text="网盘版本" FontSize="18" FontWeight="Bold"
+                                           Foreground="{DynamicResource Browse.Ink}" Margin="0,3,0,0" />
                             </StackPanel>
                         </DockPanel>
 
-                        <!-- 夸克绑定账号状态条 -->
+                        <!-- 网盘绑定账号状态条 -->
                         <Border x:Name="QuarkAccountBar" Margin="0,10,0,0" CornerRadius="7" Padding="12,8"
                                 Background="{DynamicResource Browse.Raised2}"
                                 BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1">
@@ -957,10 +1010,39 @@
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Border x:Name="QuarkAccountDot" Width="8" Height="8" CornerRadius="4"
                                             Background="{DynamicResource Browse.Faint}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <TextBlock x:Name="QuarkAccountStatusText" Text="夸克网盘：未授权" FontSize="12"
+                                    <TextBlock x:Name="QuarkAccountStatusText" Text="网盘账号：未登录" FontSize="12"
                                                Foreground="{DynamicResource Browse.Muted}" TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center" />
                                 </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- 百度普通大文件限速温和提示条 -->
+                        <Border x:Name="BaiduSpeedHintBar" Margin="0,8,0,0" CornerRadius="6" Padding="11,7"
+                                Background="{DynamicResource Browse.Raised2}"
+                                BorderBrush="{DynamicResource Browse.Gold}" BorderThickness="3,0,0,0"
+                                Visibility="Collapsed">
+                            <TextBlock Text="提示：百度网盘对超过 300MB 的非视频普通文件可能限速，建议使用会员账号，或优先选择 Modrinth / CurseForge / 夸克 / 123 源。"
+                                       FontSize="11.5" TextWrapping="Wrap" LineHeight="17"
+                                       Foreground="{DynamicResource Browse.Muted}" />
+                        </Border>
+
+                        <!-- 分享提取码输入条（缺码或错码时内联显示） -->
+                        <Border x:Name="NetdiskPasscodeBar" Margin="0,8,0,0" CornerRadius="7" Padding="12,9"
+                                Background="{DynamicResource Browse.Raised2}"
+                                BorderBrush="{DynamicResource Browse.Gold}" BorderThickness="1"
+                                Visibility="Collapsed">
+                            <DockPanel>
+                                <Button x:Name="BtnNetdiskPasscodeConfirm" DockPanel.Dock="Right" Content="确认提取"
+                                        Style="{StaticResource Browse.PrimaryBtn}" Height="34" Padding="14,0" FontSize="12"
+                                        Margin="8,0,0,0" VerticalAlignment="Center"
+                                        Click="BtnNetdiskPasscodeConfirm_Click" />
+                                <TextBox x:Name="NetdiskPasscodeBox" DockPanel.Dock="Right" Style="{StaticResource Browse.Input}"
+                                         Width="148" Height="34" MaxLength="16" Margin="10,0,0,0"
+                                         VerticalAlignment="Center" KeyDown="NetdiskPasscodeBox_KeyDown" />
+                                <TextBlock x:Name="NetdiskPasscodeHintText" Text="该分享需要提取码，请输入后继续："
+                                           FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Browse.Ink}" />
                             </DockPanel>
                         </Border>
 
@@ -980,7 +1062,7 @@
                                             Click="BtnQuarkOpenDrive_Click" />
                                     <CheckBox x:Name="ChkQuarkAutoDelete" Style="{StaticResource Browse.SourceChip}"
                                               HorizontalAlignment="Left" Margin="0"
-                                              Content="下载并导入成功后自动删除网盘转存文件（取消勾选则保留）"
+                                              Content="下载并导入成功后自动清理网盘临时转存文件与本地缓存（取消勾选则保留）"
                                               Checked="ChkQuarkAutoDelete_Changed" Unchecked="ChkQuarkAutoDelete_Changed" />
                                 </DockPanel>
                                 <TextBlock x:Name="QuarkCleanupHintText" FontSize="11.5" TextWrapping="Wrap"
@@ -1002,7 +1084,7 @@
                         </DockPanel>
                     </StackPanel>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="440" Focusable="False" FocusVisualStyle="{x:Null}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="400" Focusable="False" FocusVisualStyle="{x:Null}">
                         <StackPanel x:Name="QuarkListPanel" />
                     </ScrollViewer>
                 </DockPanel>
@@ -1013,92 +1095,148 @@
         <Grid x:Name="ServicesOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}"
               MouseLeftButtonDown="ServicesOverlay_BackdropClick">
             <ContentControl x:Name="ServicesCard" Style="{StaticResource Browse.ModalCard}"
-                    Width="580" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Width="620" MaxHeight="720" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
                     MouseLeftButtonDown="Modal_ConsumeClick">
-                <StackPanel>
-                    <TextBlock Text="SERVICE CONFIG" FontSize="10.5" FontWeight="SemiBold"
-                               Foreground="{DynamicResource Browse.Gold}" />
-                    <TextBlock Text="服务配置" FontSize="18" FontWeight="Bold"
-                               Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,6" />
-                    <TextBlock Text="仅配置公开目录索引与夸克解析服务地址；本页不会读取浏览器 Cookie 或账号令牌，留空目录地址将自动启用默认 Gitee 源。"
-                               FontSize="12" TextWrapping="Wrap" LineHeight="19"
-                               Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,14" />
-
-                    <DockPanel Margin="0,0,0,4">
-                        <Button DockPanel.Dock="Right" Content="使用默认 Gitee 源"
-                                Style="{StaticResource Browse.Btn}" Height="26" Padding="10,0" FontSize="11.5"
-                                Click="BtnUseDefaultCatalog_Click" />
-                        <TextBlock Text="预设目录源 URL（每行一个，最多 8 个）" FontSize="12" FontWeight="SemiBold"
-                                   VerticalAlignment="Center" Foreground="{DynamicResource Browse.InkMeta}" />
-                    </DockPanel>
-                    <TextBox x:Name="ServicesCatalogBox" Style="{StaticResource Browse.Input}"
-                             AcceptsReturn="True" Height="90" VerticalContentAlignment="Top" Padding="10,8"
-                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                             TextChanged="ServicesInput_TextChanged" />
-                    <TextBlock x:Name="ServicesDefaultStatus" FontSize="11.5"
-                               Foreground="{DynamicResource Browse.Ok}" Margin="0,5,0,0" />
-                    <TextBlock x:Name="ServicesCatalogSourceStatus" FontSize="11.5" TextWrapping="Wrap"
-                               Foreground="{DynamicResource Browse.Faint}" Margin="0,2,0,12" />
-
-                    <TextBlock Text="夸克解析服务地址（可选，留空走官方开放平台）" FontSize="12" FontWeight="SemiBold"
-                               Foreground="{DynamicResource Browse.InkMeta}" Margin="0,0,0,4" />
-                    <TextBox x:Name="ServicesQuarkUrlBox" Style="{StaticResource Browse.Input}"
-                             Margin="0,0,0,6" TextChanged="ServicesInput_TextChanged" />
-                    <TextBlock x:Name="ServicesUrlWarning" FontSize="11.5" TextWrapping="Wrap"
-                               Foreground="{DynamicResource Browse.UrlWarn}" Margin="0,0,0,10" Visibility="Collapsed" />
-
-                    <!-- 夸克网盘账号与清理配置卡片 -->
-                    <Border CornerRadius="8" Padding="14,12" Margin="0,2,0,16"
-                            Background="{DynamicResource Browse.Raised2}"
-                            BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1">
-                        <StackPanel>
-                            <DockPanel>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                                    <Button x:Name="BtnAuthorizeQuark" Content="立即授权"
-                                            Style="{StaticResource Browse.PrimaryBtn}" Height="30" Padding="13,0" FontSize="12"
-                                            Click="BtnAuthorizeQuark_Click" />
-                                    <Button x:Name="BtnRevokeQuark" Content="解绑 / 切换"
-                                            Style="{StaticResource Browse.Btn}" Height="30" Padding="11,0" FontSize="12"
-                                            Visibility="Collapsed" Click="BtnRevokeQuark_Click" />
-                                </StackPanel>
-                                <StackPanel VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Border x:Name="ServicesQuarkDot" Width="8" Height="8" CornerRadius="4"
-                                                Background="{DynamicResource Browse.Faint}" VerticalAlignment="Center" Margin="0,0,7,0" />
-                                        <TextBlock Text="夸克网盘账号" FontSize="12.5" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource Browse.Ink}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="ServicesQuarkAuthStatus" Text="未授权" FontSize="11.5"
-                                               Foreground="{DynamicResource Browse.Muted}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                                </StackPanel>
-                            </DockPanel>
-
-                            <Border BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,1,0,0"
-                                    Margin="0,10,0,0" Padding="0,10,0,0">
-                                <StackPanel>
-                                    <CheckBox x:Name="ChkServicesQuarkAutoDelete" Style="{StaticResource Browse.SourceChip}"
-                                              HorizontalAlignment="Left" Margin="0"
-                                              Content="下载并导入成功后自动删除网盘转存文件（取消勾选则保留）"
-                                              Checked="ChkServicesQuarkAutoDelete_Changed" Unchecked="ChkServicesQuarkAutoDelete_Changed" />
-                                    <DockPanel x:Name="ServicesQuarkCleanupHintRow" Margin="0,6,0,0" Visibility="Collapsed">
-                                        <Button x:Name="BtnServicesQuarkOpenDrive" DockPanel.Dock="Right" Content="打开网盘清理 ↗"
-                                                Style="{StaticResource Browse.Btn}" Height="26" Padding="10,0" FontSize="11.5"
-                                                Margin="10,0,0,0" VerticalAlignment="Center" Click="BtnQuarkOpenDrive_Click" />
-                                        <TextBlock x:Name="ServicesQuarkCleanupHintText" FontSize="11.5" TextWrapping="Wrap"
-                                                   VerticalAlignment="Center" Foreground="{DynamicResource Browse.Faint}" />
-                                    </DockPanel>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                    </Border>
-
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
                         <Button Content="取消" Style="{StaticResource Browse.Btn}" Margin="0,0,8,0"
                                 Click="BtnCloseServices_Click" />
                         <Button x:Name="BtnSaveServices" Content="保存并刷新" Style="{StaticResource Browse.PrimaryBtn}"
                                 Click="BtnSaveServices_Click" />
                     </StackPanel>
-                </StackPanel>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
+                        <StackPanel>
+                            <TextBlock Text="SERVICE CONFIG" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Browse.Gold}" />
+                            <TextBlock Text="服务配置" FontSize="18" FontWeight="Bold"
+                                       Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,6" />
+                            <TextBlock Text="配置公开目录索引、夸克解析服务及网盘账号；凭据仅通过 Windows DPAPI 加密存储于本机，留空目录地址将自动启用默认 Gitee 源。"
+                                       FontSize="12" TextWrapping="Wrap" LineHeight="19"
+                                       Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,14" />
+
+                            <DockPanel Margin="0,0,0,4">
+                                <Button DockPanel.Dock="Right" Content="使用默认 Gitee 源"
+                                        Style="{StaticResource Browse.Btn}" Height="26" Padding="10,0" FontSize="11.5"
+                                        Click="BtnUseDefaultCatalog_Click" />
+                                <TextBlock Text="预设目录源 URL（每行一个，最多 8 个）" FontSize="12" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource Browse.InkMeta}" />
+                            </DockPanel>
+                            <TextBox x:Name="ServicesCatalogBox" Style="{StaticResource Browse.Input}"
+                                     AcceptsReturn="True" Height="82" VerticalContentAlignment="Top" Padding="10,8"
+                                     TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                     TextChanged="ServicesInput_TextChanged" />
+                            <TextBlock x:Name="ServicesDefaultStatus" FontSize="11.5"
+                                       Foreground="{DynamicResource Browse.Ok}" Margin="0,5,0,0" />
+                            <TextBlock x:Name="ServicesCatalogSourceStatus" FontSize="11.5" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Browse.Faint}" Margin="0,2,0,12" />
+
+                            <TextBlock Text="夸克解析服务地址（可选，留空走官方开放平台）" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Browse.InkMeta}" Margin="0,0,0,4" />
+                            <TextBox x:Name="ServicesQuarkUrlBox" Style="{StaticResource Browse.Input}"
+                                     Margin="0,0,0,6" TextChanged="ServicesInput_TextChanged" />
+                            <TextBlock x:Name="ServicesUrlWarning" FontSize="11.5" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Browse.UrlWarn}" Margin="0,0,0,10" Visibility="Collapsed" />
+
+                            <!-- 夸克 / 123 / 百度三家网盘账号与统一清理配置卡片 -->
+                            <Border CornerRadius="8" Padding="14,12" Margin="0,2,0,2"
+                                    Background="{DynamicResource Browse.Raised2}"
+                                    BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1">
+                                <StackPanel>
+                                    <!-- 夸克网盘 -->
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                            <Button x:Name="BtnAuthorizeQuark" Content="立即授权"
+                                                    Style="{StaticResource Browse.PrimaryBtn}" Height="28" Padding="12,0" FontSize="11.5"
+                                                    Click="BtnAuthorizeQuark_Click" />
+                                            <Button x:Name="BtnRevokeQuark" Content="解绑 / 切换"
+                                                    Style="{StaticResource Browse.Btn}" Height="28" Padding="10,0" FontSize="11.5"
+                                                    Visibility="Collapsed" Click="BtnRevokeQuark_Click" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border x:Name="ServicesQuarkDot" Width="8" Height="8" CornerRadius="4"
+                                                        Background="{DynamicResource Browse.Faint}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                <TextBlock Text="夸克网盘账号" FontSize="12.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Browse.Ink}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="ServicesQuarkAuthStatus" Text="未授权" FontSize="11.5"
+                                                       Foreground="{DynamicResource Browse.Muted}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+
+                                    <!-- 123 网盘 -->
+                                    <Border BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,1,0,0"
+                                            Margin="0,10,0,0" Padding="0,10,0,0">
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                <Button x:Name="BtnAuthorizePan123" Content="立即登录"
+                                                        Style="{StaticResource Browse.PrimaryBtn}" Height="28" Padding="12,0" FontSize="11.5"
+                                                        Click="BtnAuthorizePan123_Click" />
+                                                <Button x:Name="BtnRevokePan123" Content="解绑 / 切换"
+                                                        Style="{StaticResource Browse.Btn}" Height="28" Padding="10,0" FontSize="11.5"
+                                                        Visibility="Collapsed" Click="BtnRevokePan123_Click" />
+                                            </StackPanel>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border x:Name="ServicesPan123Dot" Width="8" Height="8" CornerRadius="4"
+                                                            Background="{DynamicResource Browse.Faint}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                    <TextBlock Text="123 网盘账号" FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource Browse.Ink}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <TextBlock x:Name="ServicesPan123AuthStatus" Text="未登录" FontSize="11.5"
+                                                           Foreground="{DynamicResource Browse.Muted}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+
+                                    <!-- 百度网盘 -->
+                                    <Border BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,1,0,0"
+                                            Margin="0,10,0,0" Padding="0,10,0,0">
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                <Button x:Name="BtnAuthorizeBaidu" Content="扫码登录"
+                                                        Style="{StaticResource Browse.PrimaryBtn}" Height="28" Padding="12,0" FontSize="11.5"
+                                                        Click="BtnAuthorizeBaidu_Click" />
+                                                <Button x:Name="BtnRevokeBaidu" Content="解绑 / 切换"
+                                                        Style="{StaticResource Browse.Btn}" Height="28" Padding="10,0" FontSize="11.5"
+                                                        Visibility="Collapsed" Click="BtnRevokeBaidu_Click" />
+                                            </StackPanel>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border x:Name="ServicesBaiduDot" Width="8" Height="8" CornerRadius="4"
+                                                            Background="{DynamicResource Browse.Faint}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                    <TextBlock Text="百度网盘账号" FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource Browse.Ink}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <TextBlock x:Name="ServicesBaiduAuthStatus" Text="未登录" FontSize="11.5"
+                                                           Foreground="{DynamicResource Browse.Muted}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+
+                                    <!-- 统一清理配置 -->
+                                    <Border BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,1,0,0"
+                                            Margin="0,10,0,0" Padding="0,10,0,0">
+                                        <StackPanel>
+                                            <CheckBox x:Name="ChkServicesQuarkAutoDelete" Style="{StaticResource Browse.SourceChip}"
+                                                      HorizontalAlignment="Left" Margin="0"
+                                                      Content="下载并导入成功后自动清理网盘临时转存文件与本地缓存（取消勾选则保留）"
+                                                      Checked="ChkServicesQuarkAutoDelete_Changed" Unchecked="ChkServicesQuarkAutoDelete_Changed" />
+                                            <DockPanel x:Name="ServicesQuarkCleanupHintRow" Margin="0,6,0,0" Visibility="Collapsed">
+                                                <Button x:Name="BtnServicesQuarkOpenDrive" DockPanel.Dock="Right" Content="打开夸克清理 ↗"
+                                                        Style="{StaticResource Browse.Btn}" Height="26" Padding="10,0" FontSize="11.5"
+                                                        Margin="10,0,0,0" VerticalAlignment="Center" Click="BtnQuarkOpenDrive_Click" />
+                                                <TextBlock x:Name="ServicesQuarkCleanupHintText" FontSize="11.5" TextWrapping="Wrap"
+                                                           VerticalAlignment="Center" Foreground="{DynamicResource Browse.Faint}" />
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
             </ContentControl>
         </Grid>
 
@@ -1157,14 +1295,14 @@
             </ContentControl>
         </Grid>
 
-        <!-- Overlay 8: 内嵌夸克授权引导浮层 (#quark-auth) -->
+        <!-- Overlay 8: 统一网盘登录 / 授权浮层 (#quark-auth：夸克 / 123 / 百度) -->
         <Grid x:Name="QuarkAuthOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}">
             <ContentControl x:Name="QuarkAuthCard" Style="{StaticResource Browse.ModalCard}"
-                    Width="500" Padding="26,24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Width="510" Padding="26,24" HorizontalAlignment="Center" VerticalAlignment="Center"
                     MouseLeftButtonDown="Modal_ConsumeClick">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,14">
-                        <Grid Width="36" Height="36" DockPanel.Dock="Left" Margin="0,0,14,0" VerticalAlignment="Center">
+                        <Grid x:Name="QuarkAuthSpinnerBox" Width="36" Height="36" DockPanel.Dock="Left" Margin="0,0,14,0" VerticalAlignment="Center">
                             <Ellipse Stroke="{DynamicResource Browse.WaitTrack}" StrokeThickness="3" />
                             <Path Data="M 18,1.5 A 16.5,16.5 0 0 1 34.5,18"
                                   Stroke="{DynamicResource Browse.Gold}" StrokeThickness="3"
@@ -1176,70 +1314,185 @@
                             </Path>
                         </Grid>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="QUARK OAUTH" FontSize="10.5" FontWeight="SemiBold"
+                            <TextBlock x:Name="NetdiskAuthEyebrow" Text="QUARK OAUTH" FontSize="10.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Browse.Gold}" />
-                            <TextBlock Text="等待夸克网盘授权" FontSize="17.5" FontWeight="Bold"
+                            <TextBlock x:Name="NetdiskAuthTitle" Text="等待夸克网盘授权" FontSize="17.5" FontWeight="Bold"
                                        Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,0" />
                         </StackPanel>
                     </DockPanel>
 
-                    <Border CornerRadius="7" Padding="13,10" Margin="0,0,0,12"
-                            Background="{DynamicResource Browse.Raised2}"
-                            BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1">
-                        <StackPanel>
-                            <TextBlock x:Name="QuarkAuthStatusText" Text="正在请求夸克授权页…" FontSize="12.5"
-                                       TextWrapping="Wrap" LineHeight="19" Foreground="{DynamicResource Browse.Ink}" />
-                            <TextBlock Text="下载时仅转存你选中的单个整合包，不会转存整个分享，也不读取浏览器 Cookie。"
-                                       FontSize="11.5" TextWrapping="Wrap" LineHeight="17"
-                                       Foreground="{DynamicResource Browse.Faint}" Margin="0,5,0,0" />
-                        </StackPanel>
-                    </Border>
-
-                    <TextBlock x:Name="QuarkAuthErrorText" FontSize="12" TextWrapping="Wrap"
-                               Foreground="{DynamicResource Browse.Danger}" Margin="0,0,0,12" Visibility="Collapsed" />
-
-                    <WrapPanel HorizontalAlignment="Right" Margin="0,0,0,14">
-                        <Button x:Name="BtnQuarkAuthReopen" Content="重新打开授权页" Style="{StaticResource Browse.Btn}"
-                                Margin="0,0,8,0" IsEnabled="False" Click="BtnQuarkAuthReopen_Click" />
-                        <Button x:Name="BtnQuarkAuthCancel" Content="取消" Style="{StaticResource Browse.CancelBtn}"
-                                Click="BtnQuarkAuthCancel_Click" />
-                    </WrapPanel>
-
-                    <Border BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
-                        <Expander x:Name="QuarkAuthManualExpander" Style="{StaticResource Browse.Expander}"
-                                  Header="浏览器未自动完成？手动粘贴授权码">
-                            <StackPanel Margin="0,6,0,0">
-                                <TextBlock Text="若授权页面返回了授权码，请粘贴到下方直接完成绑定："
-                                           FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Browse.Muted}"
-                                           Margin="0,0,0,8" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="QuarkAuthCodeBox" Style="{StaticResource Browse.Input}"
-                                             KeyDown="QuarkAuthCodeBox_KeyDown" />
-                                    <Button x:Name="BtnQuarkAuthSubmitCode" Grid.Column="1" Content="提交授权码"
-                                            Style="{StaticResource Browse.PrimaryBtn}" Height="36" Margin="8,0,0,0"
-                                            Click="BtnQuarkAuthSubmitCode_Click" />
-                                </Grid>
+                    <!-- 1) 夸克 OAuth 面板 -->
+                    <StackPanel x:Name="QuarkAuthPanel">
+                        <Border CornerRadius="7" Padding="13,10" Margin="0,0,0,12"
+                                Background="{DynamicResource Browse.Raised2}"
+                                BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock x:Name="QuarkAuthStatusText" Text="正在请求夸克授权页…" FontSize="12.5"
+                                           TextWrapping="Wrap" LineHeight="19" Foreground="{DynamicResource Browse.Ink}" />
+                                <TextBlock Text="下载时仅转存你选中的单个整合包，不会转存整个分享，也不读取浏览器 Cookie。"
+                                           FontSize="11.5" TextWrapping="Wrap" LineHeight="17"
+                                           Foreground="{DynamicResource Browse.Faint}" Margin="0,5,0,0" />
                             </StackPanel>
-                        </Expander>
-                    </Border>
+                        </Border>
+
+                        <TextBlock x:Name="QuarkAuthErrorText" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Browse.Danger}" Margin="0,0,0,12" Visibility="Collapsed" />
+
+                        <WrapPanel HorizontalAlignment="Right" Margin="0,0,0,14">
+                            <Button x:Name="BtnQuarkAuthReopen" Content="重新打开授权页" Style="{StaticResource Browse.Btn}"
+                                    Margin="0,0,8,0" IsEnabled="False" Click="BtnQuarkAuthReopen_Click" />
+                            <Button x:Name="BtnQuarkAuthCancel" Content="取消" Style="{StaticResource Browse.CancelBtn}"
+                                    Click="BtnQuarkAuthCancel_Click" />
+                        </WrapPanel>
+
+                        <Border BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                            <Expander x:Name="QuarkAuthManualExpander" Style="{StaticResource Browse.Expander}"
+                                      Header="浏览器未自动完成？手动粘贴授权码">
+                                <StackPanel Margin="0,6,0,0">
+                                    <TextBlock Text="若授权页面返回了授权码，请粘贴到下方直接完成绑定："
+                                               FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Browse.Muted}"
+                                               Margin="0,0,0,8" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="QuarkAuthCodeBox" Style="{StaticResource Browse.Input}"
+                                                 KeyDown="QuarkAuthCodeBox_KeyDown" />
+                                        <Button x:Name="BtnQuarkAuthSubmitCode" Grid.Column="1" Content="提交授权码"
+                                                Style="{StaticResource Browse.PrimaryBtn}" Height="36" Margin="8,0,0,0"
+                                                Click="BtnQuarkAuthSubmitCode_Click" />
+                                    </Grid>
+                                </StackPanel>
+                            </Expander>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 2) 123 网盘账号密码 + authorToken 兜底面板 -->
+                    <StackPanel x:Name="Pan123AuthPanel" Visibility="Collapsed">
+                        <TextBlock Text="使用 123 网盘手机号/邮箱与密码登录，凭据采用 Windows DPAPI 本地加密保存。"
+                                   FontSize="12" TextWrapping="Wrap" LineHeight="18"
+                                   Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,12" />
+
+                        <TextBlock Text="账号（手机号 / 邮箱）" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Browse.InkMeta}" Margin="0,0,0,4" />
+                        <TextBox x:Name="Pan123UserBox" Style="{StaticResource Browse.Input}" Margin="0,0,0,10"
+                                 KeyDown="Pan123UserBox_KeyDown" />
+
+                        <TextBlock Text="密码" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Browse.InkMeta}" Margin="0,0,0,4" />
+                        <PasswordBox x:Name="Pan123PasswordBox" Style="{StaticResource Browse.PasswordInput}" Margin="0,0,0,10"
+                                     KeyDown="Pan123PasswordBox_KeyDown" />
+
+                        <CheckBox x:Name="ChkPan123RememberPassword" Style="{StaticResource Browse.SourceChip}"
+                                  IsChecked="True" HorizontalAlignment="Left" Margin="0,0,0,12"
+                                  Content="记住密码以自动续期（DPAPI 本地加密）" />
+
+                        <TextBlock x:Name="Pan123AuthErrorText" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Browse.Danger}" Margin="0,0,0,10" Visibility="Collapsed" />
+
+                        <WrapPanel HorizontalAlignment="Right" Margin="0,0,0,14">
+                            <Button x:Name="BtnPan123AuthCancel" Content="取消" Style="{StaticResource Browse.CancelBtn}"
+                                    Margin="0,0,8,0" Click="BtnQuarkAuthCancel_Click" />
+                            <Button x:Name="BtnPan123AuthSubmit" Content="登录" Style="{StaticResource Browse.PrimaryBtn}"
+                                    Click="BtnPan123AuthSubmit_Click" />
+                        </WrapPanel>
+
+                        <Border BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                            <Expander x:Name="Pan123TokenExpander" Style="{StaticResource Browse.Expander}"
+                                      Header="遇到安全验证？粘贴网页 authorToken 登录">
+                                <StackPanel Margin="0,6,0,0">
+                                    <DockPanel Margin="0,0,0,8">
+                                        <Button x:Name="BtnPan123OpenWeb" DockPanel.Dock="Right" Content="打开 123 网盘 ↗"
+                                                Style="{StaticResource Browse.Btn}" Height="26" Padding="10,0" FontSize="11.5"
+                                                Margin="8,0,0,0" VerticalAlignment="Center" Click="BtnPan123OpenWeb_Click" />
+                                        <TextBlock Text="在网页版登录后，从浏览器开发工具复制 localStorage 中的 authorToken 粘贴到下方："
+                                                   FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Browse.Muted}" />
+                                    </DockPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="Pan123TokenBox" Style="{StaticResource Browse.Input}"
+                                                 KeyDown="Pan123TokenBox_KeyDown" />
+                                        <Button x:Name="BtnPan123SubmitToken" Grid.Column="1" Content="提交 Token"
+                                                Style="{StaticResource Browse.PrimaryBtn}" Height="36" Margin="8,0,0,0"
+                                                Click="BtnPan123SubmitToken_Click" />
+                                    </Grid>
+                                </StackPanel>
+                            </Expander>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 3) 百度网盘原生二维码扫码 + Cookie 兜底面板 -->
+                    <StackPanel x:Name="BaiduAuthPanel" Visibility="Collapsed">
+                        <Border HorizontalAlignment="Center" Width="196" Height="196" CornerRadius="10" Padding="10"
+                                Background="#FFFFFF" BorderBrush="{DynamicResource Browse.LineStrong}" BorderThickness="1"
+                                Margin="0,2,0,12">
+                            <Grid>
+                                <Image x:Name="BaiduQrImage" Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                <TextBlock x:Name="BaiduQrPlaceholderText" Text="正在获取二维码…" FontSize="12"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           TextAlignment="Center" Foreground="#666666" />
+                            </Grid>
+                        </Border>
+
+                        <Border CornerRadius="7" Padding="12,9" Margin="0,0,0,10"
+                                Background="{DynamicResource Browse.Raised2}"
+                                BorderBrush="{DynamicResource Browse.Line}" BorderThickness="1">
+                            <TextBlock x:Name="BaiduQrStatusText" Text="正在向百度申请登录二维码…" FontSize="12.5"
+                                       TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Browse.Ink}" />
+                        </Border>
+
+                        <TextBlock x:Name="BaiduAuthErrorText" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Browse.Danger}" Margin="0,0,0,10" Visibility="Collapsed" />
+
+                        <WrapPanel HorizontalAlignment="Right" Margin="0,0,0,14">
+                            <Button x:Name="BtnBaiduQrRefresh" Content="刷新二维码" Style="{StaticResource Browse.Btn}"
+                                    Margin="0,0,8,0" Click="BtnBaiduQrRefresh_Click" />
+                            <Button x:Name="BtnBaiduAuthCancel" Content="取消" Style="{StaticResource Browse.CancelBtn}"
+                                    Click="BtnQuarkAuthCancel_Click" />
+                        </WrapPanel>
+
+                        <Border BorderBrush="{DynamicResource Browse.Line}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                            <Expander x:Name="BaiduCookieExpander" Style="{StaticResource Browse.Expander}"
+                                      Header="无法扫码？手动粘贴 Cookie（需含 BDUSS）">
+                                <StackPanel Margin="0,6,0,0">
+                                    <TextBlock Text="请粘贴包含 BDUSS 字段的百度网盘 Cookie（仅本机 DPAPI 加密保存，不上传任何服务器）："
+                                               FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Browse.Muted}"
+                                               Margin="0,0,0,8" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="BaiduCookieBox" Style="{StaticResource Browse.Input}"
+                                                 KeyDown="BaiduCookieBox_KeyDown" />
+                                        <Button x:Name="BtnBaiduSubmitCookie" Grid.Column="1" Content="提交 Cookie"
+                                                Style="{StaticResource Browse.PrimaryBtn}" Height="36" Margin="8,0,0,0"
+                                                Click="BtnBaiduSubmitCookie_Click" />
+                                    </Grid>
+                                </StackPanel>
+                            </Expander>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
             </ContentControl>
         </Grid>
 
-        <!-- Overlay 9: 夸克服务端受限平滑兜底浮层 (#quark-fallback) -->
+        <!-- Overlay 9: 网盘下载受限平滑兜底浮层 (#quark-fallback) -->
         <Grid x:Name="QuarkFallbackOverlay" Visibility="Collapsed" Background="{DynamicResource Hybrid.Backdrop}"
               MouseLeftButtonDown="QuarkFallbackOverlay_BackdropClick">
             <ContentControl x:Name="QuarkFallbackCard" Style="{StaticResource Browse.ModalCard}"
                     Width="520" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
                     MouseLeftButtonDown="Modal_ConsumeClick">
                 <StackPanel>
-                    <TextBlock Text="QUARK DOWNLOAD LIMIT" FontSize="10.5" FontWeight="SemiBold"
+                    <TextBlock x:Name="QuarkFallbackEyebrow" Text="NETDISK DOWNLOAD LIMIT" FontSize="10.5" FontWeight="SemiBold"
                                Foreground="{DynamicResource Browse.Gold}" />
-                    <TextBlock x:Name="QuarkFallbackTitle" Text="夸克网盘下载受限" FontSize="17.5" FontWeight="Bold"
+                    <TextBlock x:Name="QuarkFallbackTitle" Text="网盘下载受限" FontSize="17.5" FontWeight="Bold"
                                Foreground="{DynamicResource Browse.Ink}" Margin="0,2,0,10" />
 
                     <Border CornerRadius="7" Padding="14,11" Margin="0,0,0,14"
@@ -1253,15 +1506,15 @@
                         </StackPanel>
                     </Border>
 
-                    <TextBlock Text="你可以直接改用夸克客户端下载该分享，再一键导入本地整合包："
+                    <TextBlock x:Name="QuarkFallbackDesc" Text="你可以直接改用客户端或浏览器下载该分享，再一键导入本地整合包："
                                FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Browse.Muted}" Margin="0,0,0,14" />
 
                     <WrapPanel HorizontalAlignment="Right">
-                        <Button x:Name="BtnQuarkFallbackVip" Content="查看夸克权益 ↗" Style="{StaticResource Browse.Btn}"
+                        <Button x:Name="BtnQuarkFallbackVip" Content="查看会员权益 ↗" Style="{StaticResource Browse.Btn}"
                                 Margin="0,0,8,8" Visibility="Collapsed" Click="BtnQuarkFallbackVip_Click" />
                         <Button x:Name="BtnQuarkFallbackImport" Content="选择本地整合包导入" Style="{StaticResource Browse.Btn}"
                                 Margin="0,0,8,8" Click="BtnQuarkFallbackImport_Click" />
-                        <Button x:Name="BtnQuarkFallbackClient" Content="用夸克客户端打开分享" Style="{StaticResource Browse.PrimaryBtn}"
+                        <Button x:Name="BtnQuarkFallbackClient" Content="打开分享页面" Style="{StaticResource Browse.PrimaryBtn}"
                                 Height="34" Margin="0,0,8,8" Click="BtnQuarkFallbackClient_Click" />
                         <Button Content="关闭" Style="{StaticResource Browse.Btn}" Margin="0,0,0,8"
                                 Click="BtnCloseQuarkFallback_Click" />

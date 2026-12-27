@@ -3033,18 +3033,18 @@ PCL-MOON 可嘗試升級這些版本的 Authlib 支援庫以解決問題。
     <sys:String x:Key="Setup.Launch.SwitchToInstanceSetup">實例獨立設定</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Title">下載快取</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Local">本機下載快取：{0}（{1} 項）</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.Quark">夸克轉存目錄：{0}。這是網盤裡的資料夾，一鍵清空不會刪除它。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.Quark">網盤轉存暫存目錄（夸克 / 123 / 百度）：{0}。這是雲端資料夾，一鍵清空僅清理本機快取，不會刪除網盤裡的檔案。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Unavailable">本機下載快取暫時不可用。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Open">開啟資料夾</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Change">切換目錄</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Clear">一鍵清空</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">只刪除本機整合包下載快取，不刪除夸克網盤 PCL-MOON 裡的檔案，也不刪除已安裝的遊戲。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">只刪除本機整合包下載快取，不刪除夸克 / 123 / 百度網盤 PCL-MOON 裡的檔案，也不刪除已安裝的遊戲。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.ChangeTitle">選擇本機下載快取目錄</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Changed">下載快取目錄已切換。舊目錄裡的檔案沒有移動，也沒有刪除。</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">下載並匯入成功後自動刪除網盤轉存檔案（取消勾選則保留）</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">下載並匯入成功後刪除本機快取包（取消勾選則保留）</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">網盤 {0} 會重複使用既有檔案、不重複轉存（開放平台暫不支援代刪雲端檔案）。</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">開啟網盤清理</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">下載並匯入成功後自動清理夸克 / 123 / 百度網盤暫存轉存檔案與本機快取（取消勾選則保留）</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">下載並匯入成功後自動清理 123 / 百度暫存轉存目錄與本機快取包（夸克僅清理本機快取；取消勾選則保留）</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">夸克 / 123 / 百度統一使用網盤 {0} 暫存目錄：123 與百度下載後可自動清理本次暫存子目錄；夸克開放平台暫不支援代刪雲端檔案，會重複使用既有檔案。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">開啟夸克網盤清理</sys:String>
 
     <!-- Setup.Launch.Advanced -->
 
@@ -3779,6 +3779,13 @@ IPv6 優先：-Djava.net.preferIPv6Stack=true</sys:String>
     <sys:String x:Key="Tools.Test.LaunchCount.Message">PCL-MOON 已經為你啟動了 {0} 次遊戲了。</sys:String>
     <sys:String x:Key="Tools.Test.LaunchCount.Title">檢視啟動計數</sys:String>
     <sys:String x:Key="Tools.Test.WebUi.Failed">系統 WebView2 頁面打不開。請確認 Windows 已安裝 WebView2 執行階段。</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Description">支援夸克、123、百度網盤分享連結（可直接貼上含提取碼的整段分享文字），在啟動器內瀏覽並高速下載檔案。</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Passcode">提取碼</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.PasscodeHint">選填，無提取碼或連結已含提取碼可留空</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Start">瀏覽並下載</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Title">下載網盤檔案</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Url">分享連結</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.UrlHint">貼上夸克 / 123 / 百度分享連結或含提取碼文字</sys:String>
     <sys:String x:Key="Tools.Test.OfficialWebsite.Title">啟動器官網</sys:String>
     <sys:String x:Key="WebUi.Page.Host">頁面宿主</sys:String>
     <sys:String x:Key="Tools.Test.ServerQuery.Title">看眼伺服器</sys:String>
@@ -3831,7 +3838,7 @@ PCL-MOON 即將自動重啟……</sys:String>
     <!-- Tools.Test.CustomDownload -->
 
     <sys:String x:Key="Tools.Test.CustomDownload.Aborted">{0}已取消！</sys:String>
-    <sys:String x:Key="Tools.Test.CustomDownload.Description">使用 PCL-MOON 的高速多執行緒下載引擎下載任意檔案。請注意，部分網站（例如 Google Drive、MEGA）可能會報錯 (403) 已禁止，無法正常下載。</sys:String>
+    <sys:String x:Key="Tools.Test.CustomDownload.Description">使用 PCL-MOON 的高速多執行緒下載引擎下載任意檔案。請注意，部分網站可能會報錯 (403) 已禁止，無法正常下載。</sys:String>
     <sys:String x:Key="Tools.Test.CustomDownload.FileName">檔名</sys:String>
     <sys:String x:Key="Tools.Test.CustomDownload.Finished">{0}完成！</sys:String>
     <sys:String x:Key="Tools.Test.CustomDownload.LoaderName">自訂下載檔案：{0} </sys:String>

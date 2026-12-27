@@ -39,6 +39,8 @@
                                               Visibility="{Binding SupportCurseForge, Converter={StaticResource VisibilityConverter}}" />
                         <local:MyComboBoxItem Content="Modrinth" Tag="2"
                                               Visibility="{Binding SupportModrinth, Converter={StaticResource VisibilityConverter}}" />
+                        <local:MyComboBoxItem x:Name="ItemSourceMcmod" Content="{DynamicResource Download.Comp.Detail.McMod}" Tag="4"
+                                              Visibility="{Binding SupportMcmod, Converter={StaticResource VisibilityConverter}}" />
                     </local:MyComboBox>
                     <!--Tags-->
                     <TextBlock x:Name="LabTag" VerticalAlignment="Center" Grid.Column="2" HorizontalAlignment="Left"

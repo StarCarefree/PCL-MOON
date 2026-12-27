@@ -30,9 +30,9 @@
     <sys:String x:Key="Main.LightThemePrompt.Message">Tu sistema usa actualmente el modo claro. PCL-MOON ya incluye el tema claro «Frost Moon», ¿quieres probarlo ahora?&#xA;&#xA;Puedes volver a cambiarlo en cualquier momento desde Ajustes → Personalización.</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.TryNow">Probar ahora</sys:String>
     <sys:String x:Key="Main.LightThemePrompt.KeepDark">Mantener oscuro</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">Eliminar automáticamente el archivo guardado en Quark Drive tras descargar e importar</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">Eliminar el archivo en caché local tras descargar e importar correctamente</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">La carpeta de Quark Drive {0} reutiliza archivos existentes sin duplicados (la plataforma abierta no admite eliminación en la nube).</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">Limpiar automáticamente los archivos temporales de Quark / 123 / Baidu y la caché local tras descargar e importar</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">Limpiar carpetas temporales de 123 / Baidu y caché local tras descargar e importar (Quark solo limpia caché local)</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">Quark, 123 y Baidu comparten la carpeta temporal {0}: 123 y Baidu limpian sus subcarpetas temporales tras la descarga; Quark reutiliza los archivos existentes sin borrado en la nube.</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">Abrir Quark Drive</sys:String>
     <sys:String x:Key="SystemTemp.VersionDirectoryNotAllowed">El directorio de versión no puede estar en la carpeta temporal del sistema. Elija otra ruta.</sys:String>
     <sys:String x:Key="SystemTemp.InstallerNotAllowed">El instalador no puede guardarse en la carpeta temporal del sistema. Elija otra ruta.</sys:String>

@@ -1,8 +1,13 @@
-﻿using System.Windows;
+﻿using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Markup;
+using System.Windows.Threading;
 using PCL.Core.App.Localization;
+using PCL.Core.Minecraft.Launcher;
 
 namespace PCL;
 
@@ -17,12 +22,24 @@ public partial class PageComp
     public int page;
 
     public ModComp.CompProjectStorage storage = new();
+    private CancellationTokenSource? _mcmodVerifyCts;
+    private List<object>? _defaultSearchTags;
+    private bool _isMcmodSourceActive;
+    private bool _suppressSourceAutoSearch;
 
     // 结果 UI 化
     private void Load_OnFinish()
     {
         try
         {
+            CancelMcmodBackgroundVerify();
+            if (loader.input.source == ModComp.CompSourceType.McMod)
+            {
+                RenderMcmodResults();
+                return;
+            }
+
+            HintError.Theme = MyHint.Themes.Yellow;
             ModBase.Log($"[Comp] 开始可视化{TypeNameSpaced}列表，已储藏 {storage.results.Count} 个结果，当前在第 {page + 1} 页");
             // 列表项
             PanProjects.Children.Clear();
@@ -77,6 +94,194 @@ public partial class PageComp
         }
     }
 
+    private void RenderMcmodResults()
+    {
+        PanProjects.Children.Clear();
+        var items = storage.mcmodPages.TryGetValue(page, out var list) ? list : new List<ModComp.CompProject>();
+        foreach (var result in items)
+            PanProjects.Children.Add(result.ToCompItem(loader.input.gameVersion is null,
+                loader.input.modLoader == ModComp.CompLoaderType.Any, false));
+
+        var totalPages = Math.Max(1, storage.mcmodTotalPages);
+        CardPages.Visibility = totalPages > 1 ? Visibility.Visible : Visibility.Collapsed;
+        LabPage.Text = Lang.Number(page + 1, "N0");
+        BtnPageFirst.IsEnabled = page > 1;
+        BtnPageFirst.Opacity = page > 1 ? 1d : 0.2d;
+        BtnPageLeft.IsEnabled = page > 0;
+        BtnPageLeft.Opacity = page > 0 ? 1d : 0.2d;
+        var isRightEnabled = page + 1 < totalPages;
+        BtnPageRight.IsEnabled = isRightEnabled;
+        BtnPageRight.Opacity = isRightEnabled ? 1d : 0.2d;
+
+        var hasPending = storage.mcmodPendingCandidates.TryGetValue(page, out var pending) && pending.Count > 0;
+        if (storage.mcmodRateLimited)
+        {
+            HintError.Theme = MyHint.Themes.Yellow;
+            HintError.Visibility = Visibility.Visible;
+            HintError.Text = "MC 百科暂时限流，当前仅展示已核验完成的整合包，可稍后重试。";
+        }
+        else if (hasPending)
+        {
+            UpdateMcmodVerifyHint();
+            StartMcmodBackgroundVerifyAsync(page, loader.input, storage);
+        }
+        else if (items.Count == 0)
+        {
+            HintError.Theme = MyHint.Themes.Yellow;
+            HintError.Visibility = Visibility.Visible;
+            HintError.Text = "本页 MC 百科整合包均仅含引流第三方链接或无可用下载，可翻到下一页继续查看。";
+        }
+        else
+        {
+            HintError.Visibility = Visibility.Collapsed;
+        }
+
+        ScrollToTop();
+    }
+
+    private void UpdateMcmodVerifyHint()
+    {
+        HintError.Theme = MyHint.Themes.Blue;
+        HintError.Visibility = Visibility.Visible;
+        HintError.Text = "正在检验整合包资源...";
+    }
+
+    private void CancelMcmodBackgroundVerify()
+    {
+        var cts = _mcmodVerifyCts;
+        _mcmodVerifyCts = null;
+        if (cts is null) return;
+        try { cts.Cancel(); } catch { }
+        cts.Dispose();
+    }
+
+    private void StartMcmodBackgroundVerifyAsync(int targetPage, ModComp.CompProjectRequest req, ModComp.CompProjectStorage targetStorage)
+    {
+        if (!targetStorage.mcmodPendingCandidates.TryGetValue(targetPage, out var pendingList) || pendingList.Count == 0)
+            return;
+
+        CancelMcmodBackgroundVerify();
+        var cts = new CancellationTokenSource();
+        _mcmodVerifyCts = cts;
+        var ct = cts.Token;
+
+        var queue = new ConcurrentQueue<McmodPack>(pendingList);
+        var workerCount = Math.Min(2, pendingList.Count);
+        var isSearch = !string.IsNullOrWhiteSpace(req.searchText);
+        var gameVersion = string.IsNullOrWhiteSpace(req.gameVersion) ? "" : req.gameVersion.Trim();
+        var loaderName = req.modLoader switch
+        {
+            ModComp.CompLoaderType.Forge => "Forge",
+            ModComp.CompLoaderType.NeoForge => "NeoForge",
+            ModComp.CompLoaderType.Fabric => "Fabric",
+            ModComp.CompLoaderType.Quilt => "Quilt",
+            _ => ""
+        };
+        var categoryId = int.TryParse(req.tag, out var parsedCat) && parsedCat > 0 ? parsedCat : 0;
+
+        _ = Task.Run(async () =>
+        {
+            using var batchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var rateLimited = 0;
+            var workers = Enumerable.Range(0, workerCount).Select(async _ =>
+            {
+                while (queue.TryDequeue(out var candidate))
+                {
+                    if (batchCts.IsCancellationRequested) return;
+
+                    ModComp.CompProject? qualifiedProject = null;
+                    try
+                    {
+                        var detail = await McmodModpackService.GetDetailAsync(candidate.WikiId, batchCts.Token).ConfigureAwait(false);
+                        var merged = McmodModpackService.MergeCandidateWithDetail(candidate, detail);
+                        var qualified = McmodDownloadFilter.GetQualifiedLinks(merged);
+                        if (qualified.Count > 0 && (!isSearch || McmodDownloadFilter.MatchesFilters(merged, gameVersion, loaderName, categoryId)))
+                            qualifiedProject = new ModComp.CompProject(merged, qualified);
+                    }
+                    catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
+                    {
+                        if (Interlocked.Exchange(ref rateLimited, 1) == 0)
+                        {
+                            try { batchCts.Cancel(); } catch { }
+                            await Dispatcher.InvokeAsync(() =>
+                            {
+                                if (ct.IsCancellationRequested || !ReferenceEquals(storage, targetStorage) || page != targetPage) return;
+                                targetStorage.mcmodRateLimited = true;
+                                HintError.Theme = MyHint.Themes.Yellow;
+                                HintError.Visibility = Visibility.Visible;
+                                HintError.Text = "MC 百科暂时限流，当前仅展示已核验完成的整合包，可稍后重试。";
+                            });
+                        }
+                        return;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        ModBase.Log(ex, $"[MCMod] 后台核验整合包 {candidate.WikiId} 失败，已跳过", ModBase.LogLevel.Debug);
+                    }
+
+                    if (batchCts.IsCancellationRequested) return;
+                    var capturedCandidate = candidate;
+                    var capturedProject = qualifiedProject;
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        if (ct.IsCancellationRequested || !ReferenceEquals(storage, targetStorage) || page != targetPage) return;
+                        pendingList.Remove(capturedCandidate);
+                        targetStorage.mcmodPageCheckedCount[targetPage] =
+                            (targetStorage.mcmodPageCheckedCount.TryGetValue(targetPage, out var c) ? c : 0) + 1;
+
+                        if (capturedProject is not null)
+                        {
+                            if (!targetStorage.mcmodPages.TryGetValue(targetPage, out var pageList))
+                                targetStorage.mcmodPages[targetPage] = pageList = new List<ModComp.CompProject>();
+                            if (pageList.All(p => p.Id != capturedProject.Id))
+                            {
+                                pageList.Add(capturedProject);
+                                PanProjects.Children.Add(capturedProject.ToCompItem(
+                                    req.gameVersion is null,
+                                    req.modLoader == ModComp.CompLoaderType.Any,
+                                    false));
+                            }
+                        }
+                    }, DispatcherPriority.Background);
+                }
+            }).ToArray();
+
+            try
+            {
+                await Task.WhenAll(workers).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                McmodModpackService.FlushDiskCache();
+                GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
+            }
+
+            if (Volatile.Read(ref rateLimited) == 0 && !ct.IsCancellationRequested)
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (ct.IsCancellationRequested || !ReferenceEquals(storage, targetStorage) || page != targetPage) return;
+                    var count = targetStorage.mcmodPages.TryGetValue(targetPage, out var pageList) ? pageList.Count : 0;
+                    if (count == 0)
+                    {
+                        HintError.Theme = MyHint.Themes.Yellow;
+                        HintError.Visibility = Visibility.Visible;
+                        HintError.Text = "本页 MC 百科整合包均仅含引流第三方链接或无可用下载，可翻到下一页继续查看。";
+                    }
+                    else
+                    {
+                        HintError.Visibility = Visibility.Collapsed;
+                    }
+                });
+            }
+        }, ct);
+    }
+
     // 自动重试
     private void Load_State(object sender, MyLoading.MyLoadingState state, MyLoading.MyLoadingState oldState)
     {
@@ -116,6 +321,7 @@ public partial class PageComp
 
     private void ChangePage(int newPage)
     {
+        CancelMcmodBackgroundVerify();
         CardPages.IsEnabled = false;
         page = newPage;
         ModMain.frmMain.BackToTop();
@@ -174,6 +380,15 @@ public partial class PageComp
     {
         get => (bool)GetValue(SupportModrinthProperty);
         set => SetValue(SupportModrinthProperty, value);
+    }
+
+    public static readonly DependencyProperty SupportMcmodProperty =
+        DependencyProperty.Register("SupportMcmod", typeof(bool), typeof(PageComp), new PropertyMetadata(false));
+
+    public bool SupportMcmod
+    {
+        get => (bool)GetValue(SupportMcmodProperty);
+        set => SetValue(SupportMcmodProperty, value);
     }
 
     /// <summary>
@@ -235,6 +450,55 @@ public partial class PageComp
         TextSearchVersion.KeyDown += EnterTrigger;
         BtnSearchReset.Click += (_, _) => ResetFilter();
         BtnSearchInstallModPack.Click += BtnSearchInstallModPack_Click;
+        ComboSearchSource.SelectionChanged += ComboSearchSource_SelectionChanged;
+    }
+
+    private void ComboSearchSource_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SupportMcmod)
+            UpdateControlsForSource();
+        if (isLoaderInited && !_suppressSourceAutoSearch && ComboSearchSource.SelectedItem is not null)
+            StartNewSearch();
+    }
+
+    private void UpdateControlsForSource()
+    {
+        var selectedTag = (ComboSearchSource.SelectedItem as FrameworkElement)?.Tag?.ToString();
+        var isMcmod = selectedTag == "4";
+        if (isMcmod == _isMcmodSourceActive) return;
+        _isMcmodSourceActive = isMcmod;
+
+        if (_defaultSearchTags is null && ComboSearchTag.Items.Count > 0)
+            _defaultSearchTags = ComboSearchTag.Items.Cast<object>().ToList();
+
+        ComboSearchTag.Items.Clear();
+        if (isMcmod)
+        {
+            ComboSearchTag.Items.Add(new MyComboBoxItem { Tag = "", Content = Lang.Text("Common.Option.All"), IsSelected = true });
+            foreach (var cat in McmodCatalog.ModpackCategories)
+                ComboSearchTag.Items.Add(new MyComboBoxItem { Tag = cat.Id, Content = cat.Name });
+            ComboSearchTag.SelectedIndex = 0;
+
+            foreach (var item in ComboSearchSort.Items.OfType<MyComboBoxItem>())
+            {
+                var tag = item.Tag?.ToString();
+                item.Visibility = tag is "2" or "3" or "4" ? Visibility.Collapsed : Visibility.Visible;
+            }
+            if ((ComboSearchSort.SelectedItem as MyComboBoxItem)?.Visibility == Visibility.Collapsed)
+                ComboSearchSort.SelectedIndex = 0;
+        }
+        else
+        {
+            if (_defaultSearchTags is not null)
+            {
+                foreach (var item in _defaultSearchTags)
+                    ComboSearchTag.Items.Add(item);
+                if (ComboSearchTag.Items.Count > 0)
+                    ComboSearchTag.SelectedIndex = 0;
+            }
+            foreach (var item in ComboSearchSort.Items.OfType<MyComboBoxItem>())
+                item.Visibility = Visibility.Visible;
+        }
     }
 
     private void PageCompControls_Inited(object sender, EventArgs e)
@@ -273,6 +537,8 @@ public partial class PageComp
         if (isLoaderInited)
             return;
         isLoaderInited = true;
+        if (_defaultSearchTags is null && ComboSearchTag.Items.Count > 0)
+            _defaultSearchTags = ComboSearchTag.Items.Cast<object>().ToList();
         ((MyPageRight)Parent).PageLoaderInit(Load, PanLoad, PanContent, PanAlways, loader, _ => Load_OnFinish(),
             LoaderInput);
         // 将最高 Drop 加入筛选
@@ -307,8 +573,23 @@ public partial class PageComp
 
     private void PageComp_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        // 当页面变为可见时刷新收藏按钮状态
-        if (IsVisible) RefreshAllFavoriteStatus();
+        if (IsVisible)
+        {
+            RefreshAllFavoriteStatus();
+            if (isLoaderInited &&
+                loader.State == ModBase.LoadState.Finished &&
+                loader.input.source == ModComp.CompSourceType.McMod &&
+                !storage.mcmodRateLimited &&
+                storage.mcmodPendingCandidates.TryGetValue(page, out var pending) &&
+                pending.Count > 0)
+            {
+                StartMcmodBackgroundVerifyAsync(page, loader.input, storage);
+            }
+        }
+        else
+        {
+            CancelMcmodBackgroundVerify();
+        }
     }
 
     private ModComp.CompProjectRequest LoaderInput()
@@ -342,6 +623,7 @@ public partial class PageComp
                 ? ModBase.Val(((MyComboBoxItem)ComboSearchLoader.SelectedItem).Tag)
                 : (double)ModComp.CompLoaderType.Any);
         request.source = (ModComp.CompSourceType)ModBase.Val(((MyComboBoxItem)ComboSearchSource.SelectedItem).Tag);
+        request.mcmodPage = page + 1;
         request.sort = (ModComp.CompSortType)ModBase.Val(((MyComboBoxItem)ComboSearchSort.SelectedItem).Tag);
         return request;
     }
@@ -353,6 +635,7 @@ public partial class PageComp
     // 搜索按钮
     private void StartNewSearch()
     {
+        CancelMcmodBackgroundVerify();
         page = 0;
         object argInput = LoaderInput();
         if (loader.ShouldStart(ref argInput))
@@ -383,20 +666,36 @@ public partial class PageComp
     // 重置按钮
     private void ResetFilter()
     {
-        PanSearchBox.Text = "";
-        TextSearchVersion.Text = Lang.Text("Download.Comp.Filter.Version.AllInputAvailable");
-        TextSearchVersion.SelectedIndex = 0;
-        ComboSearchSource.SelectedIndex = 0;
-        ComboSearchTag.SelectedIndex = 0;
-        ComboSearchLoader.SelectedIndex = 0;
-        ComboSearchShaderLoader.SelectedIndex = 0;
-        ComboSearchSort.SelectedIndex = 0;
-        loader.lastFinishedTime = 0L; // 要求强制重新开始
+        CancelMcmodBackgroundVerify();
+        _suppressSourceAutoSearch = true;
+        try
+        {
+            PanSearchBox.Text = "";
+            TextSearchVersion.Text = Lang.Text("Download.Comp.Filter.Version.AllInputAvailable");
+            TextSearchVersion.SelectedIndex = 0;
+            ComboSearchSource.SelectedIndex = 0;
+            ComboSearchTag.SelectedIndex = 0;
+            ComboSearchLoader.SelectedIndex = 0;
+            ComboSearchShaderLoader.SelectedIndex = 0;
+            ComboSearchSort.SelectedIndex = 0;
+            loader.lastFinishedTime = 0L; // 要求强制重新开始
+        }
+        finally
+        {
+            _suppressSourceAutoSearch = false;
+        }
     }
 
     private void BtnSearchReset_Click(object sender, EventArgs e)
     {
         ResetFilter();
+    }
+
+    public void DetachForUnload()
+    {
+        CancelMcmodBackgroundVerify();
+        PanProjects.Children.Clear();
+        storage = new ModComp.CompProjectStorage();
     }
 
     #endregion

@@ -16,11 +16,6 @@ namespace PCL;
 internal sealed class BrowseDataService : IDisposable
 {
     private CancellationTokenSource _lifetime = new();
-    private readonly HttpClient _mcmodHttp = new(new HttpClientHandler
-    {
-        AutomaticDecompression = DecompressionMethods.All,
-        AllowAutoRedirect = false
-    }) { Timeout = TimeSpan.FromSeconds(30) };
     private readonly HttpClient _quarkListHttp = new(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(30) };
     private readonly HttpClient _xyeHttp = new(new HttpClientHandler
     {
@@ -29,7 +24,6 @@ internal sealed class BrowseDataService : IDisposable
         UseCookies = false
     }) { Timeout = TimeSpan.FromSeconds(30) };
 
-    private McmodCatalog? _mcmodCatalog;
     private PlatformPackClient? _platformCatalog;
     private XyeBbsCatalog? _xyeCatalog;
     private bool _openingDownload;
@@ -64,8 +58,7 @@ internal sealed class BrowseDataService : IDisposable
     private async Task<IReadOnlyList<McmodCategory>> FetchMcmodCategoriesAsync(string resourceType, CancellationToken ct)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, ct);
-        _mcmodCatalog ??= new McmodCatalog(_mcmodHttp);
-        var items = await _mcmodCatalog.GetCategoriesAsync(resourceType, linked.Token);
+        var items = await McmodModpackService.SharedCatalog.GetCategoriesAsync(resourceType, linked.Token);
         _mcmodCategories[resourceType] = items;
         return items;
     }
@@ -107,8 +100,7 @@ internal sealed class BrowseDataService : IDisposable
         int page, string minecraft, string loader, int category, string resourceType, string sort, CancellationToken ct = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, ct);
-        _mcmodCatalog ??= new McmodCatalog(_mcmodHttp);
-        var result = await _mcmodCatalog.GetPageAsync(page, linked.Token, minecraft, loader, category, resourceType, sort);
+        var result = await McmodModpackService.SharedCatalog.GetPageAsync(page, linked.Token, minecraft, loader, category, resourceType, sort);
         if (result.Categories.Count > 0) _mcmodCategories[resourceType] = result.Categories;
         return result;
     }
@@ -116,15 +108,13 @@ internal sealed class BrowseDataService : IDisposable
     public async Task<McmodPage> SearchMcmodModpacksAsync(string query, int page = 1, CancellationToken ct = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, ct);
-        _mcmodCatalog ??= new McmodCatalog(_mcmodHttp);
-        return await _mcmodCatalog.SearchModpacksPageAsync(query, page, linked.Token);
+        return await McmodModpackService.SharedCatalog.SearchModpacksPageAsync(query, page, linked.Token);
     }
 
     public async Task<McmodPack> GetMcmodDetailAsync(int wikiId, string resourceType, CancellationToken ct = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, ct);
-        _mcmodCatalog ??= new McmodCatalog(_mcmodHttp);
-        return await _mcmodCatalog.GetDetailAsync(wikiId, linked.Token, resourceType);
+        return await McmodModpackService.SharedCatalog.GetDetailAsync(wikiId, linked.Token, resourceType);
     }
 
     public async Task<string> TranslateAsync(string source, string projectId, CancellationToken ct = default)
@@ -236,6 +226,40 @@ internal sealed class BrowseDataService : IDisposable
         return (shareUrl, quarkListing);
     }
 
+    public async Task<NetdiskShareListing> ListNetdiskEntriesAsync(
+        BrowseItem detail, NetdiskShareLink link, string path, string? passcode, CancellationToken ct = default)
+    {
+        if (detail.ResourceType != "modpack") throw new InvalidDataException("只有整合包可以在启动器里选择网盘版本。");
+        if (path.Length > 4096) throw new InvalidDataException("网盘目录无效。");
+        if (link is null || link.Kind == NetdiskProviderKind.None) throw new InvalidDataException("网盘分享链接无效。");
+        var effectiveLink = !string.IsNullOrWhiteSpace(passcode) ? link.WithPasscode(passcode) : link;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, ct);
+        switch (effectiveLink.Kind)
+        {
+            case NetdiskProviderKind.Quark:
+            {
+                var store = new QuarkOpenSessionStore(PCL.Core.App.Basics.ExecutableDirectory);
+                var adapter = new QuarkNetdiskAdapter(new QuarkOpenClient(_quarkListHttp), new QuarkPackClient(_quarkListHttp), store);
+                return await adapter.ListShareAsync(effectiveLink, path, linked.Token).ConfigureAwait(false);
+            }
+            case NetdiskProviderKind.Pan123:
+            {
+                var store = new Pan123SessionStore(PCL.Core.App.Basics.ExecutableDirectory);
+                var client = new Pan123Client(_quarkListHttp);
+                client.SessionRefreshed += store.Save;
+                return await client.ListShareAsync(effectiveLink, path, store.Load(), linked.Token).ConfigureAwait(false);
+            }
+            case NetdiskProviderKind.Baidu:
+            {
+                var store = new BaiduSessionStore(PCL.Core.App.Basics.ExecutableDirectory);
+                var client = new BaiduNetdiskClient(_quarkListHttp);
+                return await client.ListShareAsync(effectiveLink, path, store.Load(), linked.Token).ConfigureAwait(false);
+            }
+            default:
+                throw new InvalidDataException("不支持的网盘类型。");
+        }
+    }
+
     public async Task<bool> OpenNativeDownloadAsync(BrowseItem item, FormMain form, Action hideBrowse)
     {
         if (_openingDownload) throw new InvalidOperationException("正在打开资源版本列表，请稍候。");
@@ -345,7 +369,7 @@ internal sealed class BrowseDataService : IDisposable
 
     public void TrimCaches()
     {
-        _mcmodCatalog?.TrimCache();
+        McmodModpackService.TrimMemory();
         _platformCatalog?.TrimCache();
         _translations.Clear();
         _platformCategories.Clear();
@@ -369,7 +393,6 @@ internal sealed class BrowseDataService : IDisposable
         _disposed = true;
         try { _lifetime.Cancel(); } catch { }
         _lifetime.Dispose();
-        _mcmodHttp.Dispose();
         _quarkListHttp.Dispose();
         _xyeHttp.Dispose();
         TrimCaches();

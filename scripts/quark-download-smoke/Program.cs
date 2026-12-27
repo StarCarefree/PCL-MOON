@@ -488,6 +488,7 @@ internal static class Program
         long firstPostCooldown206Tick = 0;
         var postCooldownInFlight = 0;
         var postCooldownPeak = 0;
+        var postCooldownInitialPeak = 0;
 
         using var server = new SimServer(async (ctx, state, ct) =>
         {
@@ -510,13 +511,23 @@ internal static class Program
             Interlocked.CompareExchange(ref firstPostCooldown206Tick, now, 0);
             var cur = Interlocked.Increment(ref postCooldownInFlight);
             UpdateMax(ref postCooldownPeak, cur);
+            // 仅在 500ms 阶梯恢复窗口触发前统计冷却收缩峰值，避免将合法恢复后的并发误判为未收缩
+            if (now - Volatile.Read(ref firstPostCooldown206Tick) < 400)
+                UpdateMax(ref postCooldownInitialPeak, cur);
+            var decremented = 0;
+            void ReleaseInFlight()
+            {
+                if (Interlocked.Exchange(ref decremented, 1) == 0)
+                    Interlocked.Decrement(ref postCooldownInFlight);
+            }
             try
             {
-                await ServeRangePacedAsync(ctx, state, fileSize, bytesPerSecond: 1024 * 1024, ct);
+                // 在写出最后一块字节前释放服务端并发计数，建立严格的 happens-before 消除 Keep-Alive 交接重叠
+                await ServeRangePacedAsync(ctx, state, fileSize, bytesPerSecond: 1024 * 1024, ct, beforeLastChunk: ReleaseInFlight);
             }
             finally
             {
-                Interlocked.Decrement(ref postCooldownInFlight);
+                ReleaseInFlight();
             }
         });
         ResetHostThrottle(new Uri(server.Url).Authority);
@@ -545,10 +556,11 @@ internal static class Program
         var finalLimit = GetHostEffectiveLimit(server.Url + "ratelimit", 32);
         var cooldownGapMs = Volatile.Read(ref firstPostCooldown206Tick) - Volatile.Read(ref first429Tick);
         VerifyFileDeterministic(path, fileSize, "sim-429");
-        Console.WriteLine($"[Sim 4: 429 Retry-After=1s, 8MiB] 429s={total429}, cooldownGap={cooldownGapMs}ms, postCooldownPeak={postCooldownPeak}, minLimit={minObservedLimit}, finalLimit={finalLimit}, elapsed={sw.ElapsedMilliseconds}ms");
+        Console.WriteLine($"[Sim 4: 429 Retry-After=1s, 8MiB] 429s={total429}, cooldownGap={cooldownGapMs}ms, initialPeak={postCooldownInitialPeak}, postCooldownPeak={postCooldownPeak}, minLimit={minObservedLimit}, finalLimit={finalLimit}, elapsed={sw.ElapsedMilliseconds}ms");
         Check(total429 >= 1, "429 simulation must receive at least one 429 response");
         Check(cooldownGapMs >= 850, $"Host cooldown must honor Retry-After: 1s (observed gap {cooldownGapMs}ms)");
-        Check(postCooldownPeak <= 16, $"Concurrency window must halve from 32 to <=16 after 429 wave (observed peak {postCooldownPeak})");
+        Check(postCooldownInitialPeak <= 16, $"Concurrency window must halve from 32 to <=16 after 429 wave (observed initialPeak {postCooldownInitialPeak})");
+        Check(postCooldownPeak <= Math.Max(16, finalLimit), $"Post-cooldown peak must stay within recovered host limit (peak={postCooldownPeak}, finalLimit={finalLimit})");
         Check(minObservedLimit >= 8 && minObservedLimit <= 16, $"Contracted host limit must be within [8, 16] (observed min {minObservedLimit})");
         Check(finalLimit >= minObservedLimit, $"Host limit should stay stable or recover after cooldown (min={minObservedLimit}, final={finalLimit})");
 
@@ -996,7 +1008,7 @@ internal static class Program
         return (0, totalSize - 1, false);
     }
 
-    private static async Task ServeRangePacedAsync(HttpListenerContext ctx, SimServer state, long totalSize, int bytesPerSecond, CancellationToken ct)
+    private static async Task ServeRangePacedAsync(HttpListenerContext ctx, SimServer state, long totalSize, int bytesPerSecond, CancellationToken ct, Action? beforeLastChunk = null)
     {
         var (start, end, isRange) = ParseRange(ctx, totalSize);
         if (isRange)
@@ -1016,6 +1028,7 @@ internal static class Program
         while (remaining > 0)
         {
             var n = (int)Math.Min(buf.Length, remaining);
+            if (n == remaining) beforeLastChunk?.Invoke();
             FillDeterministic(buf.AsSpan(0, n), offset);
             await ctx.Response.OutputStream.WriteAsync(buf.AsMemory(0, n), ct);
             state.AddBytesSent(n);

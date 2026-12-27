@@ -23,8 +23,9 @@ internal sealed class NativeBrowseController : IDisposable
 
     public bool IsAttached => _view is not null;
     public bool IsPresented { get; private set; }
+    public bool IsQuarkOverlayPresented { get; private set; }
     internal LauncherLibrary Library { get { _library ??= new LauncherLibrary(); return _library; } }
-    public bool HasKeyboardFocus => IsPresented && (_view?.IsKeyboardFocusWithin ?? false);
+    public bool HasKeyboardFocus => (IsPresented || IsQuarkOverlayPresented) && (_view?.IsKeyboardFocusWithin ?? false);
 
     public static bool RequestedByArguments(System.Collections.Generic.IEnumerable<string> args) =>
         WebView2RuntimePlan.UseWebUi(args.ToArray());
@@ -46,6 +47,7 @@ internal sealed class NativeBrowseController : IDisposable
         }
 
         IsPresented = true;
+        IsQuarkOverlayPresented = false;
         form.SetBrowseVisible(true);
         _view.OnPresented();
         _view.Focus();
@@ -57,6 +59,85 @@ internal sealed class NativeBrowseController : IDisposable
         }
         if (!_timer.IsEnabled && !_hostBackground) _timer.Start();
         return Task.CompletedTask;
+    }
+
+    public Task OpenExternalQuarkAsync(FormMain form, PCL.Core.Minecraft.Launcher.McmodPack pack, string canonicalShareUrl)
+    {
+        if (PCL.Core.Minecraft.Launcher.NetdiskLinkParser.TryParseQuark(canonicalShareUrl, out var parsed))
+            return OpenExternalNetdiskAsync(form, pack, parsed);
+        var fallback = new PCL.Core.Minecraft.Launcher.NetdiskShareLink(
+            PCL.Core.Minecraft.Launcher.NetdiskProviderKind.Quark, canonicalShareUrl, "");
+        return OpenExternalNetdiskAsync(form, pack, fallback);
+    }
+
+    public Task OpenExternalNetdiskAsync(
+        FormMain form,
+        PCL.Core.Minecraft.Launcher.McmodPack pack,
+        PCL.Core.Minecraft.Launcher.NetdiskShareLink link)
+    {
+        if (_disposed) return Task.CompletedTask;
+        _form = form;
+        _library ??= new LauncherLibrary();
+        _service ??= new BrowseDataService();
+        CancelIdleTrim();
+
+        if (_view is null)
+        {
+            _view = new HybridBrowseView();
+            _view.Bind(form, _library, _service);
+            form.PanBrowse.Children.Add(_view);
+            form.Closed += OnClosed;
+        }
+
+        IsQuarkOverlayPresented = true;
+        form.SetBrowseOverlayVisible(true);
+        var label = link.Kind switch
+        {
+            PCL.Core.Minecraft.Launcher.NetdiskProviderKind.Pan123 => "123 网盘",
+            PCL.Core.Minecraft.Launcher.NetdiskProviderKind.Baidu => "百度网盘",
+            _ => "夸克网盘"
+        };
+        var item = BrowseItem.FromMcmodPack(pack with
+        {
+            Links = [.. pack.Links, new PCL.Core.Minecraft.Launcher.McmodLink(label, link.CanonicalUrl)]
+        }, isDetail: true);
+        _view.OpenStandaloneNetdisk(item, link);
+        return Task.CompletedTask;
+    }
+
+    public Task OpenStandaloneNetdiskFileAsync(
+        FormMain form,
+        PCL.Core.Minecraft.Launcher.NetdiskShareLink link,
+        string targetFolder)
+    {
+        if (_disposed) return Task.CompletedTask;
+        _form = form;
+        _library ??= new LauncherLibrary();
+        _service ??= new BrowseDataService();
+        CancelIdleTrim();
+
+        if (_view is null)
+        {
+            _view = new HybridBrowseView();
+            _view.Bind(form, _library, _service);
+            form.PanBrowse.Children.Add(_view);
+            form.Closed += OnClosed;
+        }
+
+        IsQuarkOverlayPresented = true;
+        form.SetBrowseOverlayVisible(true);
+        _view.OpenStandaloneNetdiskFile(link, targetFolder);
+        return Task.CompletedTask;
+    }
+
+    internal void HideStandaloneQuarkOverlay()
+    {
+        IsQuarkOverlayPresented = false;
+        if (!IsPresented)
+        {
+            _form?.SetBrowseOverlayVisible(false);
+            ScheduleIdleTrim(deep: true, TimeSpan.FromSeconds(15));
+        }
     }
 
     public async Task OpenServerPluginsAsync(FormMain form, string minecraftVersion)
@@ -75,7 +156,7 @@ internal sealed class NativeBrowseController : IDisposable
         ScheduleIdleTrim(deep: false, TimeSpan.FromSeconds(45));
     }
 
-    public bool TryHandleEscape() => IsPresented && (_view?.TryHandleEscape() ?? false);
+    public bool TryHandleEscape() => (IsPresented || IsQuarkOverlayPresented) && (_view?.TryHandleEscape() ?? false);
 
     public void OnHostVisibilityChanged(bool isBackground)
     {
@@ -142,7 +223,7 @@ internal sealed class NativeBrowseController : IDisposable
                 if (token.IsCancellationRequested || _disposed || _form is null) return;
                 await _form.Dispatcher.InvokeAsync(() =>
                 {
-                    if (!token.IsCancellationRequested && !_disposed && (!IsPresented || _hostBackground))
+                    if (!token.IsCancellationRequested && !_disposed && ((!IsPresented && !IsQuarkOverlayPresented) || _hostBackground))
                         TrimMemory(deep);
                 });
             }

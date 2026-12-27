@@ -922,14 +922,14 @@ public partial class FormMain
                 return;
             }
         }
-        if (_webUi.IsPresented)
+        if (_webUi.IsPresented || _webUi.IsQuarkOverlayPresented)
         {
             if (e.Key == Key.Escape)
             {
-                if (!_webUi.TryHandleEscape()) _webUi.Hide();
+                if (!_webUi.TryHandleEscape() && _webUi.IsPresented) _webUi.Hide();
                 e.Handled = true;
             }
-            return; // 浏览页输入框不触发启动器 Enter 快速启动游戏快捷键。
+            return; // 浏览页或独立夸克弹窗内不触发启动器 Enter 快速启动游戏快捷键。
         }
 
         // 按 ESC 返回上一级
@@ -1588,6 +1588,7 @@ public partial class FormMain
             TryReleasePage(ref ModMain.frmInstanceSavesDatapack);
         }
         _webUi.TrimMemory();
+        McmodModpackService.TrimMemory();
     }
 
     // 游戏拉起稳定或退出后主动做一次温和整理，避免未最小化时已提交 GC Region 长期滞留

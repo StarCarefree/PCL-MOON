@@ -248,4 +248,16 @@ public sealed class McmodCatalogTest
         Assert.AreEqual("RLCraft Fanmade", page.Items[0].Name);
         Assert.AreEqual("硬核冒险整合包", page.Items[0].Description);
     }
+
+    [TestMethod]
+    public void DetailPreservesTooltipDescriptionWithPasscode()
+    {
+        var pan123 = "https://www.123684.com/s/AbCd-EfGh";
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(pan123));
+        var linkHtml = $"<li><a data-toggle='tooltip' data-original-title='123云盘: 由作者提供的备用下载地址，提取码：i57d' href='//link.mcmod.cn/target/{encoded}'></a><span title='123云盘' class='name'>123云盘</span></li>";
+        var pack = McmodCatalog.ParseDetail(Detail(linkHtml), 1427);
+        Assert.AreEqual(1, pack.Links.Length);
+        Assert.AreEqual("123云盘", pack.Links[0].Name);
+        Assert.AreEqual("123云盘: 由作者提供的备用下载地址，提取码：i57d", pack.Links[0].Description);
+    }
 }

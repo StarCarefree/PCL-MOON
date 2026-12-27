@@ -19,6 +19,7 @@ using PCL.Core.Utils.Validate;
 using PCL.Network;
 using PCL.Network.Loaders;
 using PCL.Core.App.Localization;
+using PCL.Core.Minecraft.Launcher;
 using System.Globalization;
 
 namespace PCL;
@@ -55,7 +56,114 @@ public partial class PageToolsTest
         TextDownloadFolder.Validate();
         TextDownloadName.Validate();
         TextDownloadUrl.Validate();
+        TextNetdiskFolder.Text = TextDownloadFolder.Text;
+        TextNetdiskFolder.Validate();
         StartButtonRefresh();
+        NetdiskButtonRefresh();
+    }
+
+    private void NetdiskButtonRefresh()
+    {
+        var raw = TextNetdiskUrl.Text ?? "";
+        var hasText = !string.IsNullOrWhiteSpace(raw);
+        var parsedOk = hasText && NetdiskLinkParser.TryParse(raw, out var link)
+            && link.Kind is NetdiskProviderKind.Quark or NetdiskProviderKind.Pan123 or NetdiskProviderKind.Baidu;
+        if (!hasText)
+        {
+            TextNetdiskHint.Visibility = Visibility.Collapsed;
+            TextNetdiskHint.Text = "";
+        }
+        else if (parsedOk && NetdiskLinkParser.TryParse(raw, out var recognized))
+        {
+            var provider = recognized.Kind switch
+            {
+                NetdiskProviderKind.Quark => "夸克网盘",
+                NetdiskProviderKind.Pan123 => "123 网盘",
+                NetdiskProviderKind.Baidu => "百度网盘",
+                _ => "网盘"
+            };
+            var effectivePwd = !string.IsNullOrWhiteSpace(TextNetdiskPasscode.Text)
+                ? TextNetdiskPasscode.Text.Trim()
+                : recognized.Passcode;
+            TextNetdiskHint.Text = string.IsNullOrEmpty(effectivePwd)
+                ? $"已识别：{provider}"
+                : $"已识别：{provider} · 提取码 {effectivePwd}";
+            TextNetdiskHint.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            TextNetdiskHint.Text = "未识别到有效的夸克 / 123 / 百度分享链接。";
+            TextNetdiskHint.Visibility = Visibility.Visible;
+        }
+
+        BtnNetdiskStart.IsEnabled = parsedOk && string.IsNullOrEmpty(TextNetdiskFolder.ValidateResult);
+        BtnNetdiskOpen.IsEnabled = string.IsNullOrEmpty(TextNetdiskFolder.ValidateResult);
+    }
+
+    private void TextNetdiskUrl_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(TextNetdiskPasscode.Text)
+                && NetdiskLinkParser.TryParse(TextNetdiskUrl.Text, out var parsed)
+                && !string.IsNullOrEmpty(parsed.Passcode))
+            {
+                TextNetdiskPasscode.Text = parsed.Passcode;
+            }
+        }
+        catch { }
+        NetdiskButtonRefresh();
+    }
+
+    private void TextNetdiskPasscode_TextChanged(object sender, TextChangedEventArgs e) => NetdiskButtonRefresh();
+
+    private void TextNetdiskFolder_OnValidatedTextChanged(object sender, RoutedEventArgs e) => NetdiskButtonRefresh();
+
+    private void BtnNetdiskSelectFolder_Click(object sender, EventArgs e)
+    {
+        var text = SystemDialogs.SelectFolder();
+        if (!string.IsNullOrEmpty(text)) TextNetdiskFolder.Text = text;
+    }
+
+    private void BtnNetdiskOpen_Click(object sender, MouseButtonEventArgs e)
+    {
+        try
+        {
+            var text = TextNetdiskFolder.Text;
+            Directory.CreateDirectory(text);
+            Basics.OpenPath(text);
+        }
+        catch (Exception ex)
+        {
+            ModBase.Log(ex, "打开下载文件夹失败");
+        }
+    }
+
+    private void BtnNetdiskStart_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (!NetdiskLinkParser.TryParse(TextNetdiskUrl.Text, out var link)
+            || link.Kind is not (NetdiskProviderKind.Quark or NetdiskProviderKind.Pan123 or NetdiskProviderKind.Baidu))
+        {
+            HintService.Hint("请先输入有效的夸克 / 123 / 百度分享链接。", HintType.Error);
+            return;
+        }
+        var passcode = TextNetdiskPasscode.Text.Trim();
+        if (!string.IsNullOrEmpty(passcode))
+            link = link.WithPasscode(passcode);
+
+        var folder = TextNetdiskFolder.Text.Replace("/", @"\").TrimEnd('\\') + @"\";
+        try
+        {
+            Directory.CreateDirectory(folder);
+            ModBase.CheckPermissionWithException(folder);
+        }
+        catch (Exception ex)
+        {
+            ModBase.Log(ex, $"访问文件夹失败（{folder}）", ModBase.LogLevel.Hint,
+                userSummary: Lang.Text("Tools.Test.Error.OperationFailed"));
+            return;
+        }
+        _ = ModMain.frmMain.WebUi.OpenStandaloneNetdiskFileAsync(ModMain.frmMain, link, folder);
     }
 
     private void StartButtonRefresh()

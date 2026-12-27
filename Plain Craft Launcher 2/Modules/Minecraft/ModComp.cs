@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -17,6 +18,7 @@ using Microsoft.Data.Sqlite;
 using PCL.Core.App;
 using PCL.Core.IO.Net;
 using PCL.Core.Logging;
+using PCL.Core.Minecraft.Launcher;
 using PCL.Core.Utils;
 using PCL.Core.Utils.Hash;
 using PCL.Network;
@@ -134,7 +136,8 @@ public static class ModComp
     {
         CurseForge = 1,
         Modrinth = 2,
-        Any = CurseForge | Modrinth
+        Any = CurseForge | Modrinth,
+        McMod = 4
     }
 
     public enum CompType
@@ -894,6 +897,10 @@ public static class ModComp
         /// </summary>
         public readonly bool FromCurseForge;
 
+        public readonly bool IsMcMod;
+        public readonly McmodPack? McmodPack;
+        public readonly IReadOnlyList<McmodQualifiedLink> McmodQualifiedLinks = Array.Empty<McmodQualifiedLink>();
+
         /// <summary>
         ///     CurseForge 工程的数字 ID。Modrinth 工程的乱码 ID。
         /// </summary>
@@ -996,6 +1003,72 @@ public static class ModComp
             // 保存缓存
             compProjectCache[Id] = this;
         }
+
+        public CompProject(McmodPack pack, IReadOnlyList<McmodQualifiedLink> qualifiedLinks)
+        {
+            IsMcMod = true;
+            McmodPack = pack;
+            McmodQualifiedLinks = qualifiedLinks;
+            FromCurseForge = false;
+            Type = CompType.ModPack;
+            Id = pack.Id;
+            Slug = pack.Id;
+            CurseForgeFileIds = [];
+            RawName = pack.Name;
+            Description = CollapseWhitespace(pack.Description);
+            Website = pack.Website;
+            LogoUrl = string.IsNullOrWhiteSpace(pack.Icon) ? null : pack.Icon;
+            DownloadCount = pack.Views;
+            LastUpdate = null;
+            ModLoaders = pack.Loaders
+                .Select(MapMcmodLoader)
+                .Where(l => l != CompLoaderType.Any)
+                .Distinct()
+                .OrderBy(l => l)
+                .ToList();
+            Drops = pack.MinecraftVersions
+                .Select(v => McInstanceInfo.VersionToDrop(v, true))
+                .Where(d => d >= 0)
+                .Distinct()
+                .OrderByDescending(d => d)
+                .ToList();
+            Tags = pack.Categories
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Take(5)
+                .ToList();
+            if (Tags.Count == 0)
+                Tags.Add(Lang.Text("Download.Comp.Category.Other"));
+            loadedDatabase = true;
+        }
+
+        private static string CollapseWhitespace(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "";
+            var sb = new StringBuilder(text.Length);
+            var prevSpace = false;
+            foreach (var ch in text.AsSpan().Trim())
+            {
+                if (char.IsWhiteSpace(ch))
+                {
+                    if (!prevSpace) { sb.Append(' '); prevSpace = true; }
+                }
+                else
+                {
+                    sb.Append(ch);
+                    prevSpace = false;
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static CompLoaderType MapMcmodLoader(string? loader) => (loader ?? "").Trim().ToLowerInvariant() switch
+        {
+            "forge" => CompLoaderType.Forge,
+            "neoforge" => CompLoaderType.NeoForge,
+            "fabric" => CompLoaderType.Fabric,
+            "quilt" => CompLoaderType.Quilt,
+            _ => CompLoaderType.Any
+        };
 
         private sealed class CompProjectBuildResult
         {
@@ -1440,7 +1513,7 @@ public static class ModComp
         /// <summary>
         ///     MC 百科的页面 ID。若为 0 则没有。
         /// </summary>
-        public int WikiId => DatabaseEntry is null ? 0 : DatabaseEntry.WikiId;
+        public int WikiId => IsMcMod ? McmodPack?.WikiId ?? 0 : DatabaseEntry is null ? 0 : DatabaseEntry.WikiId;
 
         /// <summary>
         ///     资料库中关联的另一下载平台页面；无对应记录时为空。
@@ -1449,7 +1522,7 @@ public static class ModComp
         {
             get
             {
-                if (Type != CompType.Mod) return null;
+                if (IsMcMod || Type != CompType.Mod) return null;
                 var slug = FromCurseForge ? DatabaseEntry?.ModrinthSlug : DatabaseEntry?.CurseForgeSlug;
                 if (string.IsNullOrWhiteSpace(slug)) return null;
                 return FromCurseForge
@@ -1462,9 +1535,11 @@ public static class ModComp
         ///     翻译后的中文名。若数据库没有则等同于 RawName。
         /// </summary>
         public string TranslatedName =>
-            Lang.IsChineseMainland && DatabaseEntry?.ChineseName is { Length: > 0 } cn
-                ? cn
-                : RawName;
+            IsMcMod
+                ? RawName
+                : Lang.IsChineseMainland && DatabaseEntry?.ChineseName is { Length: > 0 } cn
+                    ? cn
+                    : RawName;
 
         /// <summary>
         ///     中文描述。若为 Nothing 则没有。
@@ -1562,7 +1637,11 @@ public static class ModComp
             string gameVersionDescription;
             if (Drops is null || !Drops.Any())
             {
-                gameVersionDescription = Lang.Text("Download.Comp.Detail.CompItem.SnapshotOnly");
+                gameVersionDescription = IsMcMod && McmodPack?.MinecraftVersions.Length > 0
+                    ? string.Join(", ", McmodPack.MinecraftVersions.Take(3))
+                    : IsMcMod
+                        ? Lang.Text("Download.Comp.Type.Unknown")
+                        : Lang.Text("Download.Comp.Detail.CompItem.SnapshotOnly");
             }
             else
             {
@@ -1657,17 +1736,32 @@ public static class ModComp
                     var newItem = new MyCompItem { Tag = this };
                     ApplyLogoToMyImage(newItem.PathLogo);
 
-                    var title = GetControlTitle(true);
-                    newItem.Title = title.Key;
-
-                    if (string.IsNullOrEmpty(title.Value))
-                        ((StackPanel)newItem.LabTitleRaw.Parent).Children.Remove(newItem.LabTitleRaw);
+                    if (IsMcMod)
+                    {
+                        newItem.Title = RawName;
+                        var englishName = McmodPack?.EnglishName ?? "";
+                        if (string.IsNullOrEmpty(englishName))
+                            ((StackPanel)newItem.LabTitleRaw.Parent).Children.Remove(newItem.LabTitleRaw);
+                        else
+                            newItem.SubTitle = "  |  " + englishName;
+                        newItem.ShowFavoriteBtn = false;
+                        newItem.ShowDownloadBtn = false;
+                    }
                     else
-                        newItem.SubTitle = title.Value;
+                    {
+                        var title = GetControlTitle(true);
+                        newItem.Title = title.Key;
+
+                        if (string.IsNullOrEmpty(title.Value))
+                            ((StackPanel)newItem.LabTitleRaw.Parent).Children.Remove(newItem.LabTitleRaw);
+                        else
+                            newItem.SubTitle = title.Value;
+
+                        newItem.ShowDownloadBtn = showQuickDownload;
+                    }
 
                     newItem.Tags = Tags;
                     newItem.Description = Description.Replace("\r", "").Replace("\n", "");
-                    newItem.ShowDownloadBtn = showQuickDownload;
 
                     // 下边栏逻辑切换
                     newItem.LabVersion.Text = (showMcVersionDesc, showLoaderDesc) switch
@@ -1688,7 +1782,9 @@ public static class ModComp
                         newItem.ColumnVersion3.Width = new GridLength(0);
                     }
 
-                    newItem.LabSource.Text = FromCurseForge ? "CurseForge" : "Modrinth";
+                    newItem.LabSource.Text = IsMcMod
+                        ? McmodDownloadFilter.FormatSourceBadge(McmodQualifiedLinks)
+                        : FromCurseForge ? "CurseForge" : "Modrinth";
 
                     if (LastUpdate is not null)
                     {
@@ -1701,8 +1797,16 @@ public static class ModComp
                             newItem.ColumnTime2.Width = newItem.ColumnTime3.Width = new GridLength(0);
                     }
 
-                    // 下载量数值缩写
-                    newItem.LabDownload.Text = Lang.CompactNumber(DownloadCount);
+                    if (IsMcMod)
+                    {
+                        newItem.SvgIconDownload.Visibility = Visibility.Collapsed;
+                        newItem.LabDownload.Text = DownloadCount > 0 ? $"{Lang.CompactNumber(DownloadCount)} 浏览" : "";
+                    }
+                    else
+                    {
+                        // 下载量数值缩写
+                        newItem.LabDownload.Text = Lang.CompactNumber(DownloadCount);
+                    }
 
                     return newItem;
                 })
@@ -1948,6 +2052,8 @@ public static class ModComp
         /// </summary>
         public CompSourceType source = CompSourceType.Any;
 
+        public int mcmodPage = 1;
+
         // 结果要求
 
         /// <summary>
@@ -1989,6 +2095,8 @@ public static class ModComp
         {
             get
             {
+                if (source == CompSourceType.McMod)
+                    return !storage.mcmodPages.ContainsKey(mcmodPage - 1);
                 if (tag.StartsWithF("/") || !source.HasFlag(CompSourceType.CurseForge))
                     storage.curseForgeTotal = 0;
                 if (tag.EndsWithF("/") || !source.HasFlag(CompSourceType.Modrinth))
@@ -2174,6 +2282,7 @@ public static class ModComp
             var request = obj as CompProjectRequest;
             return request is not null && type == request.type && targetResultCount == request.targetResultCount &&
                    (tag ?? "") == (request.tag ?? "") && modLoader == request.modLoader && source == request.source &&
+                   mcmodPage == request.mcmodPage &&
                    (gameVersion ?? "") == (request.gameVersion ?? "") &&
                    (searchText ?? "") == (request.searchText ?? "") && sort == request.sort;
         }
@@ -2203,6 +2312,13 @@ public static class ModComp
 
         public int modrinthOffset;
         public int modrinthTotal = -1;
+
+        public int mcmodTotalPages;
+        public readonly Dictionary<int, List<CompProject>> mcmodPages = new();
+        public readonly Dictionary<int, List<McmodPack>> mcmodPendingCandidates = new();
+        public readonly Dictionary<int, int> mcmodPageTotalCandidates = new();
+        public readonly Dictionary<int, int> mcmodPageCheckedCount = new();
+        public bool mcmodRateLimited;
 
         // 结果列表
 
@@ -2392,7 +2508,13 @@ public static class ModComp
             storage.modrinthTotal = 0;
             return;
         }
-        // === /Issue #2942 ===
+        // === Issue #2942 ===
+
+        if (request.source == CompSourceType.McMod)
+        {
+            CompProjectsGetMcmod(task);
+            return;
+        }
 
         #region 状态与版本初步检查
 
@@ -2750,6 +2872,195 @@ public static class ModComp
         storage.results.AddRange(scores.OrderByDescending(s => s.Value).Select(s => s.Key));
 
         #endregion
+    }
+
+    private static void CompProjectsGetMcmod(ModLoader.LoaderTask<CompProjectRequest, int> task)
+    {
+        var request = task.input;
+        var storage = request.storage;
+        var pageIndex = Math.Max(0, request.mcmodPage - 1);
+        if (storage.mcmodPages.ContainsKey(pageIndex)) return;
+
+        var rawFilter = (request.searchText ?? "").Trim();
+        var loaderName = request.modLoader switch
+        {
+            CompLoaderType.Forge => "Forge",
+            CompLoaderType.NeoForge => "NeoForge",
+            CompLoaderType.Fabric => "Fabric",
+            CompLoaderType.Quilt => "Quilt",
+            _ => ""
+        };
+        var gameVersion = string.IsNullOrWhiteSpace(request.gameVersion) ? "" : request.gameVersion.Trim();
+        var categoryId = int.TryParse(request.tag, out var parsedCat) && parsedCat > 0 ? parsedCat : 0;
+        var sort = request.sort switch
+        {
+            CompSortType.Newest => "createtime",
+            CompSortType.Updated => "lastedittime",
+            _ => ""
+        };
+
+        var loaderTaskId = Task.CurrentId ?? -1;
+        using var cts = new CancellationTokenSource();
+        using var abortTimer = new System.Threading.Timer(_ =>
+        {
+            if (task.IsAbortedWithThread(loaderTaskId))
+            {
+                try { cts.Cancel(); } catch { }
+            }
+        }, null, 150, 150);
+
+        storage.mcmodRateLimited = false;
+        storage.errorMessage = null;
+
+        if (McmodDownloadFilter.TryExtractModpackWikiId(rawFilter, out var directWikiId))
+        {
+            if (storage.mcmodPages.ContainsKey(0)) return;
+            var detail = McmodModpackService.GetDetailAsync(directWikiId, cts.Token).GetAwaiter().GetResult();
+            if (task.IsAborted) return;
+            var qualified = McmodDownloadFilter.GetQualifiedLinks(detail);
+            if (qualified.Count == 0)
+                throw new Exception("该 MC 百科整合包仅含第三方引流或无可用网盘/CF/MR 链接，已自动过滤。");
+            storage.mcmodPages[0] = [new CompProject(detail, qualified)];
+            storage.mcmodPendingCandidates[0] = [];
+            storage.mcmodPageTotalCandidates[0] = 1;
+            storage.mcmodPageCheckedCount[0] = 1;
+            storage.mcmodTotalPages = 1;
+            return;
+        }
+
+        var isSearch = rawFilter.Length > 0;
+        McmodPage pageData;
+        if (isSearch)
+        {
+            pageData = McmodModpackService.SharedCatalog
+                .SearchModpacksPageAsync(rawFilter, request.mcmodPage, cts.Token)
+                .GetAwaiter().GetResult();
+        }
+        else
+        {
+            if (gameVersion.Length > 0 && !Regex.IsMatch(gameVersion, @"^\d{1,2}\.\d{1,2}(?:\.\d{1,2})?$"))
+                throw new Exception("MC 百科仅支持正式版 MC 版本号筛选（例如 1.20.1）。");
+            pageData = McmodModpackService.SharedCatalog
+                .GetPageAsync(request.mcmodPage, cts.Token, gameVersion, loaderName, categoryId, "modpack", sort)
+                .GetAwaiter().GetResult();
+        }
+
+        if (task.IsAborted) return;
+        storage.mcmodTotalPages = pageData.TotalPages;
+        task.Progress = 0.2;
+
+        var candidates = pageData.Items;
+        var verified = new List<CompProject>();
+        var uncached = new List<McmodPack>();
+        var checkedCount = 0;
+
+        foreach (var candidate in candidates)
+        {
+            if (McmodModpackService.TryGetCachedDetail(candidate.WikiId, out var cachedDetail))
+            {
+                checkedCount++;
+                var merged = McmodModpackService.MergeCandidateWithDetail(candidate, cachedDetail);
+                var qualified = McmodDownloadFilter.GetQualifiedLinks(merged);
+                if (qualified.Count > 0 && (!isSearch || McmodDownloadFilter.MatchesFilters(merged, gameVersion, loaderName, categoryId)))
+                    verified.Add(new CompProject(merged, qualified));
+            }
+            else
+            {
+                uncached.Add(candidate);
+            }
+        }
+
+        var pending = new List<McmodPack>();
+        var rateLimited = false;
+
+        if (verified.Count > 0)
+        {
+            pending.AddRange(uncached);
+        }
+        else if (uncached.Count > 0)
+        {
+            const int firstScreenBatchSize = 3;
+            for (var offset = 0; offset < uncached.Count; offset += firstScreenBatchSize)
+            {
+                if (task.IsAborted) return;
+                var batch = uncached.Skip(offset).Take(firstScreenBatchSize).ToList();
+                var batchTasks = batch
+                    .Select(c => FetchCandidateAsync(c, isSearch, gameVersion, loaderName, categoryId, cts.Token))
+                    .ToArray();
+                var results = Task.WhenAll(batchTasks).GetAwaiter().GetResult();
+
+                HttpRequestException? rateLimitError = null;
+                foreach (var res in results)
+                {
+                    checkedCount++;
+                    if (res.RateLimited)
+                        rateLimitError = res.RateLimitError;
+                    else if (res.Project is not null)
+                        verified.Add(res.Project);
+                }
+
+                if (candidates.Count > 0)
+                    task.Progress = 0.2 + 0.75 * checkedCount / candidates.Count;
+
+                if (task.IsAborted) return;
+
+                if (rateLimitError is not null)
+                {
+                    if (verified.Count > 0)
+                    {
+                        rateLimited = true;
+                        pending.AddRange(uncached.Skip(offset + batch.Count));
+                        break;
+                    }
+                    throw rateLimitError;
+                }
+
+                if (verified.Count > 0)
+                {
+                    pending.AddRange(uncached.Skip(offset + batch.Count));
+                    break;
+                }
+            }
+        }
+
+        storage.mcmodPages[pageIndex] = verified;
+        storage.mcmodPendingCandidates[pageIndex] = pending;
+        storage.mcmodPageTotalCandidates[pageIndex] = candidates.Count;
+        storage.mcmodPageCheckedCount[pageIndex] = checkedCount;
+        storage.mcmodRateLimited = rateLimited;
+
+        if (pending.Count == 0)
+            McmodModpackService.FlushDiskCache();
+
+        if (verified.Count == 0 && pending.Count == 0 && storage.mcmodTotalPages <= request.mcmodPage && request.mcmodPage == 1)
+            throw new Exception("本页 MC 百科整合包均无网盘（夸克/123/百度）或 CurseForge/Modrinth 链接。");
+
+        static async Task<(CompProject? Project, bool RateLimited, HttpRequestException? RateLimitError)> FetchCandidateAsync(
+            McmodPack candidate, bool isSearch, string gameVersion, string loaderName, int categoryId, CancellationToken ct)
+        {
+            try
+            {
+                var detail = await McmodModpackService.GetDetailAsync(candidate.WikiId, ct).ConfigureAwait(false);
+                var merged = McmodModpackService.MergeCandidateWithDetail(candidate, detail);
+                var qualified = McmodDownloadFilter.GetQualifiedLinks(merged);
+                if (qualified.Count > 0 && (!isSearch || McmodDownloadFilter.MatchesFilters(merged, gameVersion, loaderName, categoryId)))
+                    return (new CompProject(merged, qualified), false, null);
+                return (null, false, null);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                return (null, true, ex);
+            }
+            catch (OperationCanceledException)
+            {
+                return (null, false, null);
+            }
+            catch (Exception ex)
+            {
+                ModBase.Log(ex, $"[MCMod] 核验整合包 {candidate.WikiId} 详情失败，已跳过", ModBase.LogLevel.Debug);
+                return (null, false, null);
+            }
+        }
     }
 
     #endregion

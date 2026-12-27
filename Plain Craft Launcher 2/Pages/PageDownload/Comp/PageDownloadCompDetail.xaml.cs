@@ -9,6 +9,7 @@ using FluentValidation;
 using PCL.Core.App;
 using PCL.Core.App.Localization;
 using PCL.Core.Logging;
+using PCL.Core.Minecraft.Launcher;
 using PCL.Core.Minecraft.ResourceProject;
 using PCL.Core.UI;
 using PCL.Core.Utils;
@@ -25,6 +26,8 @@ public partial class PageDownloadCompDetail
     public static Dictionary<ModComp.CompType, string> cachedFolder = new(); // 仅在本次缓存的下载文件夹
     private MyCompItem _compItem;
     private bool _isFirstInit = true;
+    private bool? _mcmodResolvedFromCurseForge;
+    private string? _mcmodPlatformError;
 
     private void Init()
     {
@@ -47,19 +50,54 @@ public partial class PageDownloadCompDetail
         PanIntro.Children.Insert(0, _compItem);
 
         // 决定按钮显示
-        BtnIntroWeb.Text = _project.FromCurseForge ? "CurseForge" : "Modrinth";
-        BtnIntroWeb.Tag = _project.Website;
-        var otherSourceWebsite = _project.OtherSourceWebsite;
-        BtnIntroOtherWeb.Text = _project.FromCurseForge ? "Modrinth" : "CurseForge";
-        BtnIntroOtherWeb.Tag = otherSourceWebsite;
-        BtnIntroOtherWeb.Visibility = otherSourceWebsite is null ? Visibility.Collapsed : Visibility.Visible;
-        BtnIntroWiki.Visibility = Lang.IsChineseMainland && _project.WikiId != 0
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        BtnTranslate.Visibility = Lang.IsChineseMainland
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        RefreshFavoriteButton();
+        if (_project.IsMcMod)
+        {
+            var cfLink = _project.McmodQualifiedLinks.FirstOrDefault(l => l.Kind == McmodDownloadLinkKind.CurseForge);
+            var mrLink = _project.McmodQualifiedLinks.FirstOrDefault(l => l.Kind == McmodDownloadLinkKind.Modrinth);
+            if (cfLink is not null && mrLink is not null)
+            {
+                BtnIntroWeb.Text = "CurseForge";
+                BtnIntroWeb.Tag = cfLink.Url;
+                BtnIntroWeb.Visibility = Visibility.Visible;
+                BtnIntroOtherWeb.Text = "Modrinth";
+                BtnIntroOtherWeb.Tag = mrLink.Url;
+                BtnIntroOtherWeb.Visibility = Visibility.Visible;
+            }
+            else if (cfLink is not null || mrLink is not null)
+            {
+                var only = cfLink ?? mrLink!;
+                BtnIntroWeb.Text = only.Kind == McmodDownloadLinkKind.CurseForge ? "CurseForge" : "Modrinth";
+                BtnIntroWeb.Tag = only.Url;
+                BtnIntroWeb.Visibility = Visibility.Visible;
+                BtnIntroOtherWeb.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                BtnIntroWeb.Visibility = Visibility.Collapsed;
+                BtnIntroOtherWeb.Visibility = Visibility.Collapsed;
+            }
+            BtnIntroWiki.Visibility = Visibility.Visible;
+            BtnTranslate.Visibility = Visibility.Collapsed;
+            BtnFavorites.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            BtnIntroWeb.Visibility = Visibility.Visible;
+            BtnIntroWeb.Text = _project.FromCurseForge ? "CurseForge" : "Modrinth";
+            BtnIntroWeb.Tag = _project.Website;
+            var otherSourceWebsite = _project.OtherSourceWebsite;
+            BtnIntroOtherWeb.Text = _project.FromCurseForge ? "Modrinth" : "CurseForge";
+            BtnIntroOtherWeb.Tag = otherSourceWebsite;
+            BtnIntroOtherWeb.Visibility = otherSourceWebsite is null ? Visibility.Collapsed : Visibility.Visible;
+            BtnIntroWiki.Visibility = Lang.IsChineseMainland && _project.WikiId != 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            BtnTranslate.Visibility = Lang.IsChineseMainland
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            BtnFavorites.Visibility = Visibility.Visible;
+            RefreshFavoriteButton();
+        }
 
         ModAnimation.AniControlEnabled -= 1;
     }
@@ -74,8 +112,9 @@ public partial class PageDownloadCompDetail
 
             // 获取基本信息
             var file = (ModComp.CompFile)sender.Tag;
+            var isFromCurseForge = _project.IsMcMod ? (_mcmodResolvedFromCurseForge ?? false) : _project.FromCurseForge;
             var loaderName =
-                $"{(_project.FromCurseForge ? "CurseForge" : "Modrinth")} {Lang.Text("Download.Comp.Detail.ModpackDownload")}：{_project.TranslatedName} ";
+                $"{(isFromCurseForge ? "CurseForge" : "Modrinth")} {Lang.Text("Download.Comp.Detail.ModpackDownload")}：{_project.TranslatedName} ";
 
             // 获取实例名
             var packName = _project.TranslatedName.Replace(".zip", "").Replace(".rar", "").Replace(".mrpack", "")
@@ -91,7 +130,7 @@ public partial class PageDownloadCompDetail
             // 构造步骤加载器
             var loaders = new List<ModLoader.LoaderBase>();
             var target =
-                $@"{ModFolder.mcFolderSelected}versions\{instanceName}\原始整合包.{(_project.FromCurseForge ? "zip" : "mrpack")}";
+                $@"{ModFolder.mcFolderSelected}versions\{instanceName}\原始整合包.{(isFromCurseForge ? "zip" : "mrpack")}";
             var logoFileAddress = MyImage.GetTempPath(_compItem.Logo);
             loaders.Add(new LoaderDownload(Lang.Text("Download.Comp.Detail.DownloadModpackFile"),
                     new List<DownloadFile> { file.ToNetFile(target, ModComp.DownloadReason.ModPack) })
@@ -474,7 +513,8 @@ public partial class PageDownloadCompDetail
 
     private void BtnIntroWiki_Click(object sender, EventArgs e)
     {
-        ModBase.OpenWebsite("https://www.mcmod.cn/class/" + _project.WikiId + ".html");
+        var section = _project.IsMcMod && _project.Type == ModComp.CompType.ModPack ? "modpack" : "class";
+        ModBase.OpenWebsite($"https://www.mcmod.cn/{section}/{_project.WikiId}.html");
     }
 
     private void BtnIntroCopy_Click(object sender, EventArgs e)
@@ -535,6 +575,45 @@ public partial class PageDownloadCompDetail
         _compFileLoader = new ModLoader.LoaderTask<int, List<ModComp.CompFile>>("Comp File", task =>
         {
             LoadTargetFromAdditional();
+            _mcmodResolvedFromCurseForge = null;
+            _mcmodPlatformError = null;
+            if (_project.IsMcMod)
+            {
+                var candidates = _project.McmodQualifiedLinks
+                    .Where(l => l.Kind is McmodDownloadLinkKind.CurseForge or McmodDownloadLinkKind.Modrinth)
+                    .OrderBy(l => l.Kind == McmodDownloadLinkKind.CurseForge ? 0 : 1)
+                    .ToList();
+                var fetched = new List<ModComp.CompFile>();
+                string? lastErr = null;
+                foreach (var link in candidates)
+                {
+                    if (task.IsAborted) return;
+                    var isCf = link.Kind == McmodDownloadLinkKind.CurseForge;
+                    try
+                    {
+                        var projectId = ModComp.ResolveLinkToProjectId(link.Url);
+                        if (string.IsNullOrEmpty(projectId))
+                        {
+                            lastErr = $"未能解析 {link.Label} 项目链接，可直接点击链接在浏览器查看。";
+                            continue;
+                        }
+                        var files = ModComp.CompFilesGet(projectId, isCf);
+                        if (task.IsAborted) return;
+                        _mcmodResolvedFromCurseForge = isCf;
+                        fetched = files;
+                        lastErr = null;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        lastErr = $"无法自动拉取 {link.Label} 版本列表：{ex.Message}";
+                        ModBase.Log(ex, $"[MCMod] 拉取关联平台文件列表失败：{link.Url}", ModBase.LogLevel.Debug);
+                    }
+                }
+                _mcmodPlatformError = lastErr;
+                task.output = fetched;
+                return;
+            }
             var result = ModComp.CompFilesGet(_project.Id, _project.FromCurseForge);
             if (task.IsAborted)
                 return;
@@ -1028,6 +1107,9 @@ public partial class PageDownloadCompDetail
 
             // 单卡片自动展开
             if (PanResults.Children.Count == 1) ((MyCard)PanResults.Children[0]).IsSwapped = false;
+
+            if (_project.IsMcMod)
+                AppendMcmodDownloadCards();
         }
 
         catch (Exception ex)
@@ -1037,6 +1119,159 @@ public partial class PageDownloadCompDetail
                 "可视化工程下载列表出错",
                 ModBase.LogLevel.Feedback,
                 userSummary: Lang.Text("Download.Comp.Error.OperationFailed"));
+        }
+    }
+
+    private void AppendMcmodDownloadCards()
+    {
+        var hasPlatformVersionCards = PanResults.Children.Count > 0;
+        var netdiskLinks = _project.McmodQualifiedLinks
+            .Where(l => l.Kind is McmodDownloadLinkKind.Quark or McmodDownloadLinkKind.Pan123 or McmodDownloadLinkKind.Baidu)
+            .ToList();
+        var insertIndex = 0;
+
+        if (!string.IsNullOrWhiteSpace(_mcmodPlatformError))
+        {
+            PanResults.Children.Insert(insertIndex++, new MyHint
+            {
+                Text = _mcmodPlatformError,
+                Theme = MyHint.Themes.Yellow,
+                HasBorder = true,
+                Margin = new Thickness(0d, 0d, 0d, 15d)
+            });
+        }
+
+        if (netdiskLinks.Count > 0)
+        {
+            var card = new MyCard
+            {
+                Title = "网盘下载",
+                Margin = new Thickness(0d, 0d, 0d, 15d)
+            };
+            var stack = new StackPanel
+            {
+                Margin = new Thickness(20d, MyCard.SwapedHeight, 18d, 10d),
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            foreach (var link in netdiskLinks)
+            {
+                var captured = link;
+                var canOpenStandalone = NetdiskLinkParser.TryParse(captured.Url, out var parsedNetdisk)
+                                        && parsedNetdisk.Kind is NetdiskProviderKind.Quark or NetdiskProviderKind.Pan123 or NetdiskProviderKind.Baidu;
+                if (canOpenStandalone && string.IsNullOrEmpty(parsedNetdisk.Passcode))
+                {
+                    var extractedPwd = NetdiskLinkParser.ExtractPasscode(captured.Description);
+                    if (string.IsNullOrEmpty(extractedPwd))
+                        extractedPwd = NetdiskLinkParser.ExtractPasscode(captured.Label);
+                    if (!string.IsNullOrEmpty(extractedPwd))
+                        parsedNetdisk = parsedNetdisk.WithPasscode(extractedPwd);
+                }
+                var kindName = captured.Kind switch
+                {
+                    McmodDownloadLinkKind.Quark => "夸克网盘",
+                    McmodDownloadLinkKind.Pan123 => "123 网盘",
+                    McmodDownloadLinkKind.Baidu => "百度网盘",
+                    _ => "网盘"
+                };
+                var actionTip = canOpenStandalone
+                    ? "点击在启动器内浏览并直下整合包"
+                    : "点击在浏览器中打开分享页";
+                var infoText = canOpenStandalone && !string.IsNullOrEmpty(parsedNetdisk.Passcode)
+                    ? $"{kindName}  |  提取码: {parsedNetdisk.Passcode}  |  {actionTip}  |  {captured.Url}"
+                    : $"{kindName}  |  {actionTip}  |  {captured.Url}";
+                var item = new MyListItem
+                {
+                    Title = captured.Label,
+                    Info = infoText,
+                    Height = 42,
+                    Type = MyListItem.CheckType.Clickable,
+                    SvgIcon = canOpenStandalone ? "lucide/download" : "lucide/external-link",
+                    SnapsToDevicePixels = true
+                };
+                if (!string.IsNullOrWhiteSpace(captured.Description))
+                    item.ToolTip = captured.Description;
+                item.Click += (_, _) =>
+                {
+                    if (canOpenStandalone && _project.McmodPack is { } pack)
+                    {
+                        _ = ModMain.frmMain.WebUi.OpenExternalNetdiskAsync(ModMain.frmMain, pack, parsedNetdisk);
+                    }
+                    else
+                    {
+                        ModBase.OpenWebsite(captured.Url);
+                    }
+                };
+                var buttons = new List<MyIconButton>();
+                if (canOpenStandalone)
+                {
+                    var btnOpenWeb = new MyIconButton { SvgIcon = "lucide/globe", ToolTip = "在浏览器中打开" };
+                    btnOpenWeb.Click += (_, _) => ModBase.OpenWebsite(captured.Url);
+                    buttons.Add(btnOpenWeb);
+                }
+                var btnCopy = new MyIconButton { SvgIcon = "lucide/copy", ToolTip = "复制链接" };
+                btnCopy.Click += (_, _) =>
+                {
+                    ModBase.ClipboardSet(captured.Url);
+                    HintService.Hint("已复制网盘链接", HintType.Success);
+                };
+                buttons.Add(btnCopy);
+                item.Buttons = buttons;
+                stack.Children.Add(item);
+            }
+
+            var importItem = new MyListItem
+            {
+                Title = "导入已下载的整合包",
+                Info = "从网盘下载 .zip 或 .mrpack 后，点击此处本地导入安装",
+                Height = 42,
+                Type = MyListItem.CheckType.Clickable,
+                SvgIcon = "lucide/folder-input",
+                SnapsToDevicePixels = true
+            };
+            importItem.Click += (_, _) => ModModpack.ModpackInstall();
+            stack.Children.Add(importItem);
+
+            card.Children.Add(stack);
+            card.SwapControl = stack;
+            PanResults.Children.Insert(insertIndex++, card);
+        }
+
+        if (!hasPlatformVersionCards && netdiskLinks.Count == 0)
+        {
+            var platformLinks = _project.McmodQualifiedLinks
+                .Where(l => l.Kind is McmodDownloadLinkKind.CurseForge or McmodDownloadLinkKind.Modrinth)
+                .ToList();
+            if (platformLinks.Count > 0)
+            {
+                var card = new MyCard
+                {
+                    Title = "平台链接",
+                    Margin = new Thickness(0d, 0d, 0d, 15d)
+                };
+                var stack = new StackPanel
+                {
+                    Margin = new Thickness(20d, MyCard.SwapedHeight, 18d, 10d),
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                foreach (var link in platformLinks)
+                {
+                    var captured = link;
+                    var item = new MyListItem
+                    {
+                        Title = captured.Label,
+                        Info = $"点击在浏览器中打开  |  {captured.Url}",
+                        Height = 42,
+                        Type = MyListItem.CheckType.Clickable,
+                        SvgIcon = "lucide/external-link",
+                        SnapsToDevicePixels = true
+                    };
+                    item.Click += (_, _) => ModBase.OpenWebsite(captured.Url);
+                    stack.Children.Add(item);
+                }
+                card.Children.Add(stack);
+                card.SwapControl = stack;
+                PanResults.Children.Insert(insertIndex, card);
+            }
         }
     }
 

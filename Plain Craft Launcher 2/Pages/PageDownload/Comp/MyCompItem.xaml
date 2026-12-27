@@ -28,7 +28,7 @@
         <Border.Clip>
             <RectangleGeometry Rect="0,0,50,50" RadiusX="6" RadiusY="6" />
         </Border.Clip>
-        <local:MyImage x:Name="PathLogo" RenderOptions.BitmapScalingMode="HighQuality"
+        <local:MyImage x:Name="PathLogo" DecodePixelWidth="100" RenderOptions.BitmapScalingMode="HighQuality"
                        FallbackSource="pack://application:,,,/images/Icons/NoIcon.png" />
     </Border>
     <!-- 标题 -->

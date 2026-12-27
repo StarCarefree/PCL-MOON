@@ -13,7 +13,7 @@ using HtmlAgilityPack;
 
 namespace PCL.Core.Minecraft.Launcher;
 
-public sealed record McmodLink(string Name, string Url);
+public sealed record McmodLink(string Name, string Url, string Description = "");
 public sealed record McmodPack
 {
     public string Id => ResourceType == "datapack" ? "mcmod-datapack-" + WikiId : "mcmod-" + WikiId;
@@ -61,6 +61,20 @@ public sealed class McmodCatalog(HttpClient http)
     public void TrimCache()
     {
         _cache.Clear();
+    }
+
+    public bool TryGetCachedDetail(int id, out McmodPack pack, string resourceType = "modpack")
+    {
+        var key = "detail:" + resourceType + ":" + id;
+        if (_cache.TryGetValue(key, out var hit) &&
+            DateTimeOffset.UtcNow - hit.At < TimeSpan.FromMinutes(15) &&
+            hit.Value is McmodPack cachedPack)
+        {
+            pack = cachedPack;
+            return true;
+        }
+        pack = null!;
+        return false;
     }
 
     public async Task<McmodPage> GetPageAsync(int page, CancellationToken token = default, string minecraft = "", string loader = "", int category = 0, string resourceType = "modpack", string sort = "")
@@ -207,7 +221,7 @@ public sealed class McmodCatalog(HttpClient http)
                 memory.Write(buffer, 0, count);
             }
             var value = parse(Encoding.UTF8.GetString(memory.ToArray()));
-            if (_cache.Count >= 32)
+            if (_cache.Count >= 48)
             {
                 var oldest = _cache.MinBy(p => p.Value.At).Key;
                 if (oldest is not null) _cache.TryRemove(oldest, out _);
@@ -254,6 +268,18 @@ public sealed class McmodCatalog(HttpClient http)
             .GroupBy(x => x.Id).Select(g => g.First()).Take(512).ToArray();
     }
 
+    private static string CleanLinkTooltip(params string?[] candidates)
+    {
+        foreach (var raw in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var decoded = Regex.Replace(WebUtility.HtmlDecode(raw), @"\s+", " ").Trim();
+            if (decoded.Length == 0) continue;
+            return decoded.Length > 256 ? decoded[..256] : decoded;
+        }
+        return "";
+    }
+
     private static string CategoryName(HtmlNode node)
     {
         var name = Text(node);
@@ -278,8 +304,14 @@ public sealed class McmodCatalog(HttpClient http)
             var url = DecodeLink(a.GetAttributeValue("href", ""));
             if (url.Length == 0 || links.Any(l => l.Url == url)) continue;
             var label = Text(a.ParentNode?.Descendants("span").FirstOrDefault(n => HasClass(n, "name")));
-            if (label.Length == 0) label = a.GetAttributeValue("data-original-title", new Uri(url).Host);
-            links.Add(new McmodLink(label, url));
+            var tooltip = CleanLinkTooltip(
+                a.GetAttributeValue("data-original-title", ""),
+                a.GetAttributeValue("title", ""),
+                a.ParentNode?.GetAttributeValue("data-original-title", ""),
+                a.ParentNode?.GetAttributeValue("title", ""));
+            if (label.Length == 0) label = tooltip.Length > 0 ? tooltip : new Uri(url).Host;
+            var description = tooltip.Length > 0 && !string.Equals(tooltip, label, StringComparison.Ordinal) ? tooltip : "";
+            links.Add(new McmodLink(label, url, description));
         }
         var versions = ByClass(info, "mcver").SelectMany(n => n.Descendants("a"))
             .Where(n => resourceType != "datapack" || Regex.IsMatch(n.GetAttributeValue("href", ""), @"[?&]api=5(?:&|$)"))

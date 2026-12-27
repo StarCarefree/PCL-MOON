@@ -245,14 +245,14 @@ public partial class PageSetupLaunch
             : Lang.Text("Setup.Launch.DownloadCache.QuarkAutoDeleteLocal");
         BtnOpenQuarkDrive.Visibility = cloudDelete ? Visibility.Collapsed : Visibility.Visible;
         ModAnimation.AniControlEnabled += 1;
-        CheckQuarkAutoDelete.Checked = LauncherLibrary.DeleteQuarkSavedAfterDownload;
+        CheckQuarkAutoDelete.Checked = LauncherLibrary.DeleteNetdiskSavedAfterDownload;
         ModAnimation.AniControlEnabled -= 1;
     }
 
     private void CheckQuarkAutoDelete_Change(object senderRaw, bool user)
     {
         if (ModAnimation.AniControlEnabled == 0 && senderRaw is MyCheckBox cb)
-            LauncherLibrary.DeleteQuarkSavedAfterDownload = cb.Checked == true;
+            LauncherLibrary.DeleteNetdiskSavedAfterDownload = cb.Checked == true;
     }
 
     private void BtnOpenQuarkDrive_Click(object sender, MouseButtonEventArgs e)

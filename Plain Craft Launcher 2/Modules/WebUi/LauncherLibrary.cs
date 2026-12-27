@@ -22,6 +22,8 @@ internal sealed class LauncherLibrary : IDisposable
     private static bool _deleteSettingLoaded;
     private static readonly object SettingsLock = new();
     private readonly QuarkOpenSessionStore _quarkSessions = new(Basics.ExecutableDirectory);
+    private readonly Pan123SessionStore _pan123Sessions = new(Basics.ExecutableDirectory);
+    private readonly BaiduSessionStore _baiduSessions = new(Basics.ExecutableDirectory);
     private readonly HttpClient _http = new(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromMinutes(30) };
     private readonly PackTransfer _transfer;
     private readonly HttpClient _catalogHttp = new(new HttpClientHandler
@@ -44,7 +46,27 @@ internal sealed class LauncherLibrary : IDisposable
         : _downloadTask is not null ? .25 * _downloadTask.Progress : _progress;
     internal string CurrentTaskScope => _taskScope;
     internal bool IsQuarkAuthorized => HasQuarkSession();
+    internal bool IsPan123Authorized => HasPan123Session();
+    internal bool IsBaiduAuthorized => HasBaiduSession();
+    internal bool IsNetdiskAuthorized(NetdiskProviderKind kind) => kind switch
+    {
+        NetdiskProviderKind.Quark => HasQuarkSession(),
+        NetdiskProviderKind.Pan123 => HasPan123Session(),
+        NetdiskProviderKind.Baidu => HasBaiduSession(),
+        _ => false
+    };
     internal static bool QuarkCloudDeleteSupported => QuarkOpenClient.SupportsCloudDelete;
+    internal static bool NetdiskCloudDeleteSupported(NetdiskProviderKind kind) => kind switch
+    {
+        NetdiskProviderKind.Quark => QuarkOpenClient.SupportsCloudDelete,
+        NetdiskProviderKind.Pan123 or NetdiskProviderKind.Baidu => true,
+        _ => false
+    };
+    internal static bool DeleteNetdiskSavedAfterDownload
+    {
+        get => DeleteQuarkSavedAfterDownload;
+        set => DeleteQuarkSavedAfterDownload = value;
+    }
     internal static bool DeleteQuarkSavedAfterDownload
     {
         get
@@ -233,6 +255,47 @@ internal sealed class LauncherLibrary : IDisposable
         return await ListShareListingAsync(shareUrl, path, ct).ConfigureAwait(false);
     }
 
+    internal async Task<NetdiskShareListing> ListPresetNetdiskListingAsync(
+        string packId, string shareId, string path, string? passcodeOverride = null, CancellationToken ct = default)
+    {
+        var pack = _packs.FirstOrDefault(item => item.Id == packId);
+        if (pack is null || !NetdiskLinkParser.TryParse(pack.ShareUrl, out var parsed)
+            || !string.Equals(parsed.ShareId, shareId, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("这个预设没有对应的网盘分享，没有读取网盘。");
+        if (path.Length > 4096) throw new InvalidDataException("网盘目录无效，没有读取网盘。");
+        return await ListNetdiskListingAsync(parsed, path, passcodeOverride, ct).ConfigureAwait(false);
+    }
+
+    internal async Task<NetdiskShareListing> ListNetdiskListingAsync(
+        NetdiskShareLink link, string path, string? passcodeOverride = null, CancellationToken ct = default)
+    {
+        if (link is null || link.Kind == NetdiskProviderKind.None)
+            throw new InvalidDataException("网盘分享链接无效。");
+        if (path.Length > 4096) throw new InvalidDataException("网盘目录无效。");
+        var effectiveLink = !string.IsNullOrWhiteSpace(passcodeOverride) ? link.WithPasscode(passcodeOverride) : link;
+        switch (effectiveLink.Kind)
+        {
+            case NetdiskProviderKind.Quark:
+            {
+                var adapter = new QuarkNetdiskAdapter(new QuarkOpenClient(_http), new QuarkPackClient(_http), _quarkSessions);
+                return await adapter.ListShareAsync(effectiveLink, path, ct).ConfigureAwait(false);
+            }
+            case NetdiskProviderKind.Pan123:
+            {
+                var client = new Pan123Client(_http);
+                client.SessionRefreshed += _pan123Sessions.Save;
+                return await client.ListShareAsync(effectiveLink, path, _pan123Sessions.Load(), ct).ConfigureAwait(false);
+            }
+            case NetdiskProviderKind.Baidu:
+            {
+                var client = new BaiduNetdiskClient(_http);
+                return await client.ListShareAsync(effectiveLink, path, _baiduSessions.Load(), ct).ConfigureAwait(false);
+            }
+            default:
+                throw new InvalidDataException("不支持的网盘类型。");
+        }
+    }
+
     internal async Task<JsonObject> ListPresetQuarkAsync(string packId, string shareId, string path, CancellationToken ct)
     {
         var listing = await ListPresetQuarkListingAsync(packId, shareId, path, ct).ConfigureAwait(false);
@@ -271,6 +334,22 @@ internal sealed class LauncherLibrary : IDisposable
         if (pack is null || shareUrl is null) throw new InvalidDataException("这个预设没有对应的夸克分享，没有读取网盘。");
         if (path.Length > 4096) throw new InvalidDataException("夸克目录无效，没有读取网盘。");
         return await InstallBrowseQuarkAsync(1, pack.Name, shareUrl, path, shareFile, customInstanceName);
+    }
+
+    internal async Task<bool> DownloadPresetNetdiskAsync(
+        string packId,
+        string shareId,
+        string path,
+        NetdiskShareFile? shareFile = null,
+        string? passcodeOverride = null,
+        string? customInstanceName = null)
+    {
+        var pack = _packs.FirstOrDefault(item => item.Id == packId);
+        if (pack is null || !NetdiskLinkParser.TryParse(pack.ShareUrl, out var parsed)
+            || !string.Equals(parsed.ShareId, shareId, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("这个预设没有对应的网盘分享，没有读取网盘。");
+        if (path.Length > 4096) throw new InvalidDataException("网盘目录无效，没有读取网盘。");
+        return await InstallBrowseNetdiskAsync(1, pack.Name, parsed, path, shareFile, passcodeOverride, customInstanceName);
     }
 
     internal static bool HasDuplicateInstanceName(string fileName, out string defaultName, out string suggestedName)
@@ -355,6 +434,173 @@ internal sealed class LauncherLibrary : IDisposable
         _quarkSessions.Save(session);
         RaiseCatalogChanged();
         return session;
+    }
+
+    internal NetdiskAccountInfo? GetCachedNetdiskAccountInfo(NetdiskProviderKind kind) => kind switch
+    {
+        NetdiskProviderKind.Quark => _quarkSessions.LoadCachedAccountInfo() is { } q
+            ? new NetdiskAccountInfo
+            {
+                Kind = NetdiskProviderKind.Quark,
+                UserId = q.UserId,
+                Nickname = q.Nickname,
+                VipLabel = q.DisplayVipType,
+                IsVip = q.IsVip,
+                UsedBytes = q.UsedBytes,
+                CapacityBytes = q.CapacityBytes,
+                VipUrl = q.SkillVipUrl
+            }
+            : null,
+        NetdiskProviderKind.Pan123 => _pan123Sessions.LoadCachedAccountInfo(),
+        NetdiskProviderKind.Baidu => _baiduSessions.LoadCachedAccountInfo(),
+        _ => null
+    };
+
+    internal async Task<NetdiskAccountInfo?> GetNetdiskAccountInfoAsync(NetdiskProviderKind kind, CancellationToken ct = default)
+    {
+        switch (kind)
+        {
+            case NetdiskProviderKind.Quark:
+                var q = await GetQuarkAccountInfoAsync(ct).ConfigureAwait(false);
+                return q is null ? null : new NetdiskAccountInfo
+                {
+                    Kind = NetdiskProviderKind.Quark,
+                    UserId = q.UserId,
+                    Nickname = q.Nickname,
+                    VipLabel = q.DisplayVipType,
+                    IsVip = q.IsVip,
+                    UsedBytes = q.UsedBytes,
+                    CapacityBytes = q.CapacityBytes,
+                    VipUrl = q.SkillVipUrl
+                };
+            case NetdiskProviderKind.Pan123:
+                return await GetPan123AccountInfoAsync(ct).ConfigureAwait(false);
+            case NetdiskProviderKind.Baidu:
+                return await GetBaiduAccountInfoAsync(ct).ConfigureAwait(false);
+            default:
+                return null;
+        }
+    }
+
+    internal Task RevokeNetdiskAsync(NetdiskProviderKind kind, CancellationToken ct = default)
+    {
+        switch (kind)
+        {
+            case NetdiskProviderKind.Quark:
+                return RevokeQuarkAsync(ct);
+            case NetdiskProviderKind.Pan123:
+                RevokePan123();
+                return Task.CompletedTask;
+            case NetdiskProviderKind.Baidu:
+                RevokeBaidu();
+                return Task.CompletedTask;
+            default:
+                return Task.CompletedTask;
+        }
+    }
+
+    internal NetdiskAccountInfo? GetCachedPan123AccountInfo() => _pan123Sessions.LoadCachedAccountInfo();
+
+    internal async Task<NetdiskAccountInfo?> GetPan123AccountInfoAsync(CancellationToken ct = default)
+    {
+        var session = _pan123Sessions.Load();
+        if (session?.IsReusable != true) return null;
+        var client = new Pan123Client(_http);
+        client.SessionRefreshed += _pan123Sessions.Save;
+        var info = await client.GetAccountInfoAsync(session, ct).ConfigureAwait(false);
+        _pan123Sessions.SaveCachedAccountInfo(info);
+        return info;
+    }
+
+    internal async Task<(Pan123Session Session, NetdiskAccountInfo Account)> LoginPan123PasswordAsync(
+        string user, string pass, bool rememberPassword, CancellationToken ct = default)
+    {
+        var client = new Pan123Client(_http);
+        client.SessionRefreshed += _pan123Sessions.Save;
+        var loginUuid = _pan123Sessions.GetOrCreateLoginUuid();
+        var (session, account) = await client.LoginWithPasswordAsync(user, pass, rememberPassword, loginUuid, ct).ConfigureAwait(false);
+        _pan123Sessions.Save(session);
+        _pan123Sessions.SaveCachedAccountInfo(account);
+        RaiseCatalogChanged();
+        return (session, account);
+    }
+
+    internal async Task<(Pan123Session Session, NetdiskAccountInfo Account)> LoginPan123TokenAsync(
+        string authorToken, CancellationToken ct = default)
+    {
+        var client = new Pan123Client(_http);
+        client.SessionRefreshed += _pan123Sessions.Save;
+        var loginUuid = _pan123Sessions.GetOrCreateLoginUuid();
+        var (session, account) = await client.LoginWithTokenAsync(authorToken, loginUuid, ct).ConfigureAwait(false);
+        _pan123Sessions.Save(session);
+        _pan123Sessions.SaveCachedAccountInfo(account);
+        RaiseCatalogChanged();
+        return (session, account);
+    }
+
+    internal void RevokePan123()
+    {
+        _pan123Sessions.Clear();
+        _pan123Sessions.ClearCachedAccountInfo();
+        RaiseCatalogChanged();
+    }
+
+    internal NetdiskAccountInfo? GetCachedBaiduAccountInfo() => _baiduSessions.LoadCachedAccountInfo();
+
+    internal async Task<NetdiskAccountInfo?> GetBaiduAccountInfoAsync(CancellationToken ct = default)
+    {
+        var session = _baiduSessions.Load();
+        if (session?.HasCookie != true) return null;
+        var client = new BaiduNetdiskClient(_http);
+        var info = await client.GetAccountInfoAsync(session, ct).ConfigureAwait(false);
+        _baiduSessions.SaveCachedAccountInfo(info);
+        return info;
+    }
+
+    internal Task<BaiduQrSession> StartBaiduQrAsync(CancellationToken ct = default)
+    {
+        var client = new BaiduQrLoginClient(_http);
+        return client.StartQrAsync(ct);
+    }
+
+    internal Task<BaiduQrPollResult> PollBaiduQrAsync(BaiduQrSession qr, CancellationToken ct = default)
+    {
+        var client = new BaiduQrLoginClient(_http);
+        return client.PollQrAsync(qr, ct);
+    }
+
+    internal async Task<(BaiduSession Session, NetdiskAccountInfo Account)> CompleteBaiduQrAsync(
+        BaiduQrPollResult qrResult, CancellationToken ct = default)
+    {
+        var qrClient = new BaiduQrLoginClient(_http);
+        var deviceId = _baiduSessions.GetOrCreateDeviceId();
+        var session = await qrClient.ExchangeQrResultAsync(qrResult, deviceId, ct).ConfigureAwait(false);
+        var info = await new BaiduNetdiskClient(_http).GetAccountInfoAsync(session, ct).ConfigureAwait(false);
+        _baiduSessions.Save(session);
+        _baiduSessions.SaveCachedAccountInfo(info);
+        RaiseCatalogChanged();
+        return (session, info);
+    }
+
+    internal async Task<(BaiduSession Session, NetdiskAccountInfo Account)> LoginBaiduCookieAsync(
+        string cookie, CancellationToken ct = default)
+    {
+        var normalized = BaiduQrLoginClient.ValidateAndNormalizeCookie(cookie);
+        var deviceId = _baiduSessions.GetOrCreateDeviceId();
+        var temp = new BaiduSession(normalized, deviceId);
+        var info = await new BaiduNetdiskClient(_http).GetAccountInfoAsync(temp, ct).ConfigureAwait(false);
+        var enriched = new BaiduSession(normalized, deviceId, info.UserId, info.Nickname);
+        _baiduSessions.Save(enriched);
+        _baiduSessions.SaveCachedAccountInfo(info);
+        RaiseCatalogChanged();
+        return (enriched, info);
+    }
+
+    internal void RevokeBaidu()
+    {
+        _baiduSessions.Clear();
+        _baiduSessions.ClearCachedAccountInfo();
+        RaiseCatalogChanged();
     }
 
     internal Task JoinServerByIdAsync(string serverId, FormMain form) =>
@@ -447,6 +693,8 @@ internal sealed class LauncherLibrary : IDisposable
         long GameLinkVersion,
         long BrowseServersVersion,
         bool QuarkAuthorized,
+        bool Pan123Authorized,
+        bool BaiduAuthorized,
         bool DisableAds,
         string CustomAdFingerprint,
         string SelectedInstanceDir,
@@ -564,6 +812,8 @@ internal sealed class LauncherLibrary : IDisposable
             GameLinkVersion: GameLinkSession.ChangeVersion,
             BrowseServersVersion: BrowseServerStore.ChangeVersion,
             QuarkAuthorized: HasQuarkSession(),
+            Pan123Authorized: HasPan123Session(),
+            BaiduAuthorized: HasBaiduSession(),
             DisableAds: Config.System.DisableAds,
             CustomAdFingerprint: _customAdFingerprint,
             SelectedInstanceDir: ModInstanceList.McMcInstanceSelected?.PathInstance ?? "",
@@ -662,7 +912,9 @@ internal sealed class LauncherLibrary : IDisposable
                 ["catalogSource"] = _catalogSource, ["quarkServiceUrl"] = _settings.QuarkServiceUrl,
                 ["catalogDefaultActive"] = _settings.CatalogUrls!.Length == 0,
                 ["catalogDefaultUrls"] = new JsonArray(PackCatalogSources.DefaultUrls.Select(url => (JsonNode?)JsonValue.Create(url)).ToArray()),
-                ["quarkAuthorized"] = HasQuarkSession() }
+                ["quarkAuthorized"] = HasQuarkSession(),
+                ["pan123Authorized"] = HasPan123Session(),
+                ["baiduAuthorized"] = HasBaiduSession() }
         };
     }
 
@@ -980,6 +1232,16 @@ internal sealed class LauncherLibrary : IDisposable
             return;
         }
         var useQuark = operation == "installQuark";
+        if (NetdiskLinkParser.TryParse(pack.ShareUrl, out var parsedShare)
+            && parsedShare.Kind is NetdiskProviderKind.Pan123 or NetdiskProviderKind.Baidu
+            && (useQuark || string.IsNullOrEmpty(pack.DownloadUrl)))
+        {
+            if (!IsNetdiskAuthorized(parsedShare.Kind))
+                throw new NetdiskException(parsedShare.Kind, NetdiskErrorKind.AuthRequired,
+                    $"请先登录{NetdiskNativeDownload.ProviderLabel(parsedShare.Kind)}后再下载。");
+            await RunAsync(token => InstallNetdiskAsync(pack, parsedShare, null, null, token));
+            return;
+        }
         if (!string.IsNullOrEmpty(pack.ShareUrl) && !HasQuarkSession())
         {
             var ordinary = !useQuark && !string.IsNullOrEmpty(pack.DownloadUrl);
@@ -1199,6 +1461,12 @@ internal sealed class LauncherLibrary : IDisposable
     private bool HasQuarkSession() =>
         _quarkSessions.Load()?.IsReusable == true;
 
+    private bool HasPan123Session() =>
+        _pan123Sessions.Load()?.IsReusable == true;
+
+    private bool HasBaiduSession() =>
+        _baiduSessions.Load()?.HasCookie == true;
+
     private async Task AuthorizeQuarkAsync(CancellationToken token)
     {
         _phase = "正在请求夸克授权页";
@@ -1295,6 +1563,13 @@ internal sealed class LauncherLibrary : IDisposable
         => PCL.Core.IO.PackDownloadCache.Resolve(Config.Launch.PackDownloadRoot, Path.GetTempPath());
 
     internal static string QuarkDriveFolder => "夸克网盘根目录 / PCL-MOON";
+
+    internal static string NetdiskDriveFolder(NetdiskProviderKind kind) => kind switch
+    {
+        NetdiskProviderKind.Pan123 => "123 网盘根目录 / PCL-MOON",
+        NetdiskProviderKind.Baidu => "百度网盘根目录 / PCL-MOON",
+        _ => QuarkDriveFolder
+    };
 
     internal static bool TryClearDownloadCache(out string message)
     {
@@ -1528,6 +1803,26 @@ internal sealed class LauncherLibrary : IDisposable
         var path = message["path"]?.GetValue<string>() ?? "";
         var requestId = message["requestId"]?.GetValue<string>() ?? "";
         var pack = _packs.FirstOrDefault(item => item.Id == id);
+        if (pack is not null && NetdiskLinkParser.TryParse(pack.ShareUrl, out var parsedShare)
+            && parsedShare.Kind is NetdiskProviderKind.Pan123 or NetdiskProviderKind.Baidu
+            && string.Equals(parsedShare.ShareId, shareId, StringComparison.OrdinalIgnoreCase))
+        {
+            if (path.Length > 4096) throw new InvalidDataException("网盘目录无效，没有读取网盘。");
+            if (operation == "quarkList")
+            {
+                var listing = await ListNetdiskListingAsync(parsedShare, path, null, CancellationToken.None);
+                _presetQuarkReply = new JsonObject
+                {
+                    ["type"] = "quarkVersions", ["id"] = 1, ["shareId"] = shareId, ["requestId"] = requestId,
+                    ["path"] = listing.Path, ["truncated"] = listing.Truncated,
+                    ["entries"] = new JsonArray(listing.Entries.Select(entry => new JsonObject { ["name"] = entry.Name, ["path"] = entry.Path, ["directory"] = entry.Directory, ["size"] = entry.Size }).ToArray())
+                };
+                return;
+            }
+            var accepted = await InstallBrowseNetdiskAsync(1, pack.Name, parsedShare, path);
+            _presetQuarkReply = new JsonObject { ["type"] = "quarkDownload", ["id"] = id, ["shareId"] = shareId, ["requestId"] = requestId, ["accepted"] = accepted };
+            return;
+        }
         var shareUrl = pack is not null ? QuarkClientLaunch.MatchShare([pack.ShareUrl], shareId) : null;
         if (pack is null || shareUrl is null) throw new InvalidDataException("这个预设没有对应的夸克分享，没有读取网盘。");
         if (path.Length > 4096) throw new InvalidDataException("夸克目录无效，没有读取网盘。");
@@ -1579,6 +1874,506 @@ internal sealed class LauncherLibrary : IDisposable
         if (_lastException is QuarkOpenException quarkEx) throw quarkEx;
         if (_error.Length > 0) throw new InvalidOperationException(_error);
         return _phase != "已取消";
+    }
+
+    internal async Task<bool> InstallBrowseNetdiskAsync(
+        int wikiId,
+        string name,
+        NetdiskShareLink link,
+        string sharePath,
+        NetdiskShareFile? shareFile = null,
+        string? passcodeOverride = null,
+        string? customInstanceName = null)
+    {
+        if (link is null || link.Kind == NetdiskProviderKind.None)
+            throw new InvalidDataException("网盘分享链接无效，没有转存。");
+        var effectiveLink = !string.IsNullOrWhiteSpace(passcodeOverride) ? link.WithPasscode(passcodeOverride) : link;
+        if (effectiveLink.Kind == NetdiskProviderKind.Quark)
+        {
+            QuarkShareFile? quarkFile = shareFile is { Kind: NetdiskProviderKind.Quark }
+                && !string.IsNullOrEmpty(shareFile.Stoken)
+                && !string.IsNullOrEmpty(shareFile.ShareFidToken)
+                ? new QuarkShareFile(shareFile.ShareId, shareFile.Stoken, shareFile.FileId, shareFile.ShareFidToken, shareFile.FileName, shareFile.Size)
+                : null;
+            return await InstallBrowseQuarkAsync(wikiId, name, effectiveLink.CanonicalUrl, sharePath, quarkFile, customInstanceName);
+        }
+
+        if (_disposed || _work is not null) throw new InvalidOperationException("已有任务在进行，请稍候。");
+        if (!ModFolder.ValidateSelectedFolderForVersion(out var folderError, showHint: false))
+            throw new InvalidOperationException(folderError);
+        if (ModWatcher.hasRunningMinecraft || ModLaunch.isLaunching)
+            throw new InvalidOperationException("请先关闭游戏，再下载整合包。");
+        if (wikiId is < 1 or > 10000000) throw new InvalidDataException("整合包标识无效，没有转存。");
+
+        var fileName = !string.IsNullOrWhiteSpace(shareFile?.FileName) ? shareFile.FileName : sharePath.Split('/')[^1];
+        if (fileName.Length == 0 || !(fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("请选择一个 .mrpack 或 .zip。没有转存。");
+
+        if (!IsNetdiskAuthorized(effectiveLink.Kind))
+            throw new NetdiskException(effectiveLink.Kind, NetdiskErrorKind.AuthRequired, $"请先登录{NetdiskNativeDownload.ProviderLabel(effectiveLink.Kind)}后再下载。");
+
+        var pack = new PackDefinition
+        {
+            Id = "mcmod-" + wikiId,
+            Name = BrowsePackName(name),
+            ShareUrl = effectiveLink.CanonicalUrl,
+            SharePath = sharePath,
+            FileName = fileName
+        };
+        _selectCreatedInstance = true;
+        try
+        {
+            await RunAsync(token => InstallNetdiskAsync(pack, effectiveLink, shareFile, customInstanceName, token), "browseNetdisk");
+        }
+        finally { _selectCreatedInstance = false; }
+        if (_lastException is NetdiskException netEx) throw netEx;
+        if (_lastException is QuarkOpenException qEx) throw qEx;
+        if (_error.Length > 0) throw new InvalidOperationException(_error);
+        return _phase != "已取消";
+    }
+
+    private async Task InstallNetdiskAsync(
+        PackDefinition pack,
+        NetdiskShareLink link,
+        NetdiskShareFile? shareFile,
+        string? customInstanceName,
+        CancellationToken token)
+    {
+        if (!ModFolder.ValidateSelectedFolderForVersion(out var folderError, showHint: false))
+            throw new InvalidOperationException(folderError);
+        var folder = ModFolder.mcFolderSelected;
+        if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+            throw new InvalidOperationException("请先在底部选择游戏目录。");
+        var versions = Path.Combine(folder, "versions");
+        var version = pack.Version;
+        string? cacheDir = null;
+        NetdiskResolvedDownload? resolved = null;
+        var installSucceeded = false;
+
+        string instanceName;
+        if (!string.IsNullOrWhiteSpace(customInstanceName))
+        {
+            if (!ValidateInstanceName(customInstanceName, out var nameError))
+                throw new InvalidDataException(nameError);
+            instanceName = customInstanceName.Trim();
+        }
+        else
+        {
+            var precheckName = !string.IsNullOrWhiteSpace(shareFile?.FileName) ? shareFile.FileName : pack.FileName;
+            if (!string.IsNullOrWhiteSpace(precheckName) && HasDuplicateInstanceName(precheckName, out _, out var suggestedName))
+            {
+                instanceName = ModMain.MyMsgBoxInput("实例名称重复", "已存在同名实例，请修改本次安装的实例名称后再开始下载。", suggestedName,
+                    [new FolderNameValidator(versions)]) ?? "";
+                if (string.IsNullOrWhiteSpace(instanceName)) throw new ModBase.CancelledException();
+            }
+            else
+            {
+                instanceName = !string.IsNullOrWhiteSpace(precheckName) ? PackCatalog.InstanceFolderName(precheckName, versions) : "";
+            }
+        }
+
+        try
+        {
+            var targetFile = shareFile;
+            if (targetFile is null || targetFile.Kind != link.Kind)
+            {
+                _phase = $"解析{NetdiskNativeDownload.ProviderLabel(link.Kind)}分享文件";
+                var slash = pack.SharePath.LastIndexOf('/');
+                var parentDir = slash > 0 ? pack.SharePath[..slash] : "";
+                var targetName = slash >= 0 ? pack.SharePath[(slash + 1)..] : pack.SharePath;
+                var listing = await ListNetdiskListingAsync(link, parentDir, null, token).ConfigureAwait(false);
+                targetFile = listing.Entries.FirstOrDefault(e => !e.Directory && string.Equals(e.Name, targetName, StringComparison.Ordinal))?.ShareFile
+                    ?? throw new InvalidDataException("未在分享目录中找到指定文件。");
+            }
+
+            Func<CancellationToken, Task<NetdiskResolvedDownload>>? refreshAsync = null;
+            _phase = $"转存单个整合包到{NetdiskNativeDownload.ProviderLabel(link.Kind)}";
+
+            if (link.Kind == NetdiskProviderKind.Pan123)
+            {
+                var session = _pan123Sessions.Load();
+                if (session?.IsReusable != true)
+                    throw new NetdiskException(NetdiskProviderKind.Pan123, NetdiskErrorKind.AuthRequired, "请先登录 123 网盘。");
+                var client = new Pan123Client(_http);
+                client.SessionRefreshed += _pan123Sessions.Save;
+                resolved = await client.ResolveDownloadAsync(session, targetFile, token).ConfigureAwait(false);
+                var lastResolved = resolved;
+                if (!string.IsNullOrEmpty(resolved.RefreshToken))
+                {
+                    refreshAsync = async ct =>
+                    {
+                        var active = _pan123Sessions.Load() ?? session;
+                        var next = await client.RefreshDownloadAsync(active, lastResolved, ct).ConfigureAwait(false);
+                        lastResolved = next;
+                        return next;
+                    };
+                }
+            }
+            else if (link.Kind == NetdiskProviderKind.Baidu)
+            {
+                var session = _baiduSessions.Load();
+                if (session?.HasCookie != true)
+                    throw new NetdiskException(NetdiskProviderKind.Baidu, NetdiskErrorKind.AuthRequired, "请先登录百度网盘。");
+                var client = new BaiduNetdiskClient(_http);
+                resolved = await client.ResolveDownloadAsync(session, targetFile, token).ConfigureAwait(false);
+                var lastResolved = resolved;
+                if (!string.IsNullOrEmpty(resolved.RefreshToken))
+                {
+                    refreshAsync = async ct =>
+                    {
+                        var active = _baiduSessions.Load() ?? session;
+                        var next = await client.RefreshDownloadAsync(active, lastResolved, ct).ConfigureAwait(false);
+                        lastResolved = next;
+                        return next;
+                    };
+                }
+            }
+            else
+            {
+                throw new InvalidDataException("不支持的网盘类型。");
+            }
+
+            var cacheKey = !string.IsNullOrEmpty(targetFile.FileId) ? targetFile.FileId : link.ShareId + "|" + pack.SharePath;
+            cacheDir = NetdiskNativeDownload.DeterministicCacheDir(
+                PackDownloadRoot(),
+                NetdiskNativeDownload.ProviderCacheKey(link.Kind),
+                cacheKey,
+                resolved.FileName,
+                resolved.ExpectedSize);
+            Directory.CreateDirectory(cacheDir);
+            var archive = PackCatalog.SafePath(cacheDir, resolved.FileName);
+
+            _phase = "正在使用启动器原生下载任务";
+            var task = NetdiskNativeDownload.Create(pack.Name, archive, resolved, refreshAsync);
+            _downloadTask = task;
+            try
+            {
+                ModBase.RunInUiWait(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    task.Start(archive);
+                    ModLoader.LoaderTaskbarAdd(task);
+                    if (ModMain.frmMain is { } form)
+                    {
+                        form.BtnExtraDownload.ShowRefresh();
+                        form.BtnExtraDownload.Ribble();
+                    }
+                    HintWrapper.Show("已加入下载任务，点击右上角下载按钮查看进度。", HintTheme.Info);
+                });
+                await NetdiskNativeDownload.WaitAsync(task, token).ConfigureAwait(false);
+                _progress = .25;
+            }
+            finally { _downloadTask = null; }
+
+            token.ThrowIfCancellationRequested();
+            if (ModFolder.mcFolderSelected != folder) throw new InvalidOperationException("游戏目录已改变，请重新安装。");
+            if (string.IsNullOrWhiteSpace(instanceName))
+            {
+                if (HasDuplicateInstanceName(Path.GetFileName(archive), out var defaultName, out var suggestedName))
+                {
+                    instanceName = ModMain.MyMsgBoxInput("整合包实例名称", "已存在同名实例，请修改实例名称。", suggestedName,
+                        [new FolderNameValidator(versions)]) ?? "";
+                    if (string.IsNullOrWhiteSpace(instanceName)) throw new ModBase.CancelledException();
+                }
+                else
+                {
+                    instanceName = defaultName;
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(customInstanceName) && Directory.Exists(Path.Combine(versions, instanceName)))
+            {
+                var suggested = PackCatalog.InstanceFolderName(Path.GetFileName(archive), versions);
+                instanceName = ModMain.MyMsgBoxInput("整合包实例名称", "已存在同名实例，请修改实例名称。", suggested,
+                    [new FolderNameValidator(versions)]) ?? "";
+                if (string.IsNullOrWhiteSpace(instanceName)) throw new ModBase.CancelledException();
+            }
+
+            var target = Path.Combine(versions, instanceName);
+            var metadata = await Task.Run(() => PackArchive.ReadMetadata(archive), token);
+            if (!string.IsNullOrWhiteSpace(metadata?.Version)) version = metadata.Version;
+            _phase = "调用启动器导入整合包";
+            var mcmodId = pack.Id.StartsWith("mcmod-", StringComparison.Ordinal) && int.TryParse(pack.Id.AsSpan(6), out var wikiId) && wikiId > 0 ? wikiId.ToString() : null;
+            _installer = await Task.Run(() => ModModpack.ModpackInstall(archive, instanceName, mcmodId: mcmodId), token);
+            if (_installer is null) throw new InvalidOperationException("此包的原生安装器未返回任务，请使用手动导入。");
+            using var registration = token.Register(() => _installer?.Abort());
+            await Task.Run(() => _installer.WaitForExit());
+            token.ThrowIfCancellationRequested();
+            if (_installer.State != ModBase.LoadState.Finished) throw _installer.Error ?? new IOException("整合包安装未成功。");
+            if (!File.Exists(Path.Combine(target, instanceName + ".json")))
+                throw new IOException("原生导入未生成预期实例；请从实例管理检查导入结果。");
+            var instance = new McInstance(target);
+            WriteMarker(instance, pack.Id, version);
+            ModInstanceList.mcInstanceListForceRefresh = true;
+            await Task.Run(() => ModLoader.LoaderFolderRun(ModInstanceList.mcInstanceListLoader, folder, ModLoader.LoaderFolderRunType.ForceRun, 1, @"versions\", true));
+            installSucceeded = true;
+            _progress = 1;
+            try
+            {
+                SelectInstance(instance);
+                _selected = _selectCreatedInstance ? "instance:" + instance.Name : pack.Id;
+            }
+            catch (Exception ex)
+            {
+                _selected = _selectCreatedInstance ? "instance:" + instance.Name : pack.Id;
+                ModBase.Log(ex, "整合包已导入但自动选中实例失败", ModBase.LogLevel.Debug);
+            }
+
+            if (DeleteNetdiskSavedAfterDownload && resolved is { SavedToDrive: true, ReusedExisting: false }
+                && !string.IsNullOrWhiteSpace(resolved.CleanupToken))
+            {
+                await TryCleanupRemoteTempAsync(link.Kind, resolved.CleanupToken).ConfigureAwait(false);
+            }
+            _phase = !DeleteNetdiskSavedAfterDownload ? "安装完成（已保留转存文件与本地缓存）" : "安装完成";
+        }
+        finally
+        {
+            if (installSucceeded && DeleteNetdiskSavedAfterDownload && cacheDir is not null)
+                await TryDeleteDirectoryWithRetryAsync(cacheDir, $"{NetdiskNativeDownload.ProviderLabel(link.Kind)}本地缓存目录清理失败");
+        }
+    }
+
+    internal async Task<string?> DownloadNetdiskFileToFolderAsync(
+        NetdiskShareLink link,
+        string sharePath,
+        NetdiskShareFile? shareFile,
+        string targetFolder,
+        string? passcodeOverride = null)
+    {
+        if (link is null || link.Kind is not (NetdiskProviderKind.Quark or NetdiskProviderKind.Pan123 or NetdiskProviderKind.Baidu))
+            throw new InvalidDataException("网盘分享链接无效。");
+        if (_disposed || _work is not null)
+            throw new InvalidOperationException("已有任务在进行，请稍候。");
+
+        var normalizedFolder = (targetFolder ?? "").Replace("/", @"\").TrimEnd('\\');
+        if (string.IsNullOrWhiteSpace(normalizedFolder))
+            throw new InvalidDataException("请先选择保存目录。");
+        normalizedFolder += @"\";
+        Directory.CreateDirectory(normalizedFolder);
+        ModBase.CheckPermissionWithException(normalizedFolder);
+
+        var effectiveLink = !string.IsNullOrWhiteSpace(passcodeOverride)
+            ? link.WithPasscode(passcodeOverride.Trim())
+            : link;
+        if (!IsNetdiskAuthorized(effectiveLink.Kind))
+            throw new NetdiskException(effectiveLink.Kind, NetdiskErrorKind.AuthRequired,
+                $"请先登录{NetdiskNativeDownload.ProviderLabel(effectiveLink.Kind)}后再下载。");
+
+        string? finalPath = null;
+        await RunAsync(async token =>
+        {
+            var targetFile = shareFile;
+            if (targetFile is null || targetFile.Kind != effectiveLink.Kind)
+            {
+                _phase = $"解析{NetdiskNativeDownload.ProviderLabel(effectiveLink.Kind)}分享文件";
+                var slash = sharePath.LastIndexOf('/');
+                var parentDir = slash > 0 ? sharePath[..slash] : "";
+                var targetName = slash >= 0 ? sharePath[(slash + 1)..] : sharePath;
+                var listing = await ListNetdiskListingAsync(effectiveLink, parentDir, null, token).ConfigureAwait(false);
+                targetFile = listing.Entries.FirstOrDefault(e => !e.Directory && string.Equals(e.Name, targetName, StringComparison.Ordinal))?.ShareFile
+                    ?? throw new InvalidDataException("未在分享目录中找到指定文件。");
+            }
+
+            NetdiskResolvedDownload resolved;
+            Func<CancellationToken, Task<NetdiskResolvedDownload>>? refreshAsync = null;
+            Func<string, bool>? isExpiring = null;
+            _phase = $"转存文件到{NetdiskNativeDownload.ProviderLabel(effectiveLink.Kind)}";
+
+            if (effectiveLink.Kind == NetdiskProviderKind.Quark)
+            {
+                var session = _quarkSessions.Load();
+                if (session?.IsReusable != true)
+                    throw new NetdiskException(NetdiskProviderKind.Quark, NetdiskErrorKind.AuthRequired, "请先授权夸克网盘。");
+                if (string.IsNullOrEmpty(targetFile.Stoken) || string.IsNullOrEmpty(targetFile.ShareFidToken))
+                    throw new InvalidDataException("夸克分享文件身份无效，请刷新目录后重试。");
+                var qFile = new QuarkShareFile(
+                    targetFile.ShareId, targetFile.Stoken, targetFile.FileId, targetFile.ShareFidToken,
+                    targetFile.FileName, targetFile.Size);
+                var client = new QuarkOpenClient(_http);
+                client.SessionRefreshed += _quarkSessions.Save;
+                var owned = await client.ResolveOwnedAsync(session, qFile, token).ConfigureAwait(false);
+                _quarkSessions.Save(owned.Session);
+                resolved = new NetdiskResolvedDownload(
+                    NetdiskProviderKind.Quark,
+                    owned.Download.Url,
+                    owned.Download.FileName,
+                    owned.ExpectedSize,
+                    owned.Download.Headers,
+                    expectedMd5: null,
+                    savedToDrive: owned.SavedToDrive,
+                    reusedExisting: owned.ReusedExisting,
+                    cleanupToken: owned.OwnedFid,
+                    refreshToken: owned.OwnedFid,
+                    profile: "quark");
+                var currentSession = owned.Session;
+                isExpiring = static url => QuarkOpenClient.IsDownloadUrlExpiringSoon(url);
+                if (!string.IsNullOrEmpty(owned.OwnedFid))
+                {
+                    refreshAsync = async ct =>
+                    {
+                        var refreshed = await client.RefreshDownloadAsync(currentSession, owned.OwnedFid, owned.Download.FileName, owned.ExpectedSize, ct).ConfigureAwait(false);
+                        currentSession = refreshed.Session;
+                        _quarkSessions.Save(currentSession);
+                        return new NetdiskResolvedDownload(
+                            NetdiskProviderKind.Quark,
+                            refreshed.Download.Url,
+                            refreshed.Download.FileName,
+                            refreshed.ExpectedSize,
+                            refreshed.Download.Headers,
+                            expectedMd5: null,
+                            savedToDrive: false,
+                            reusedExisting: true,
+                            cleanupToken: owned.OwnedFid,
+                            refreshToken: owned.OwnedFid,
+                            profile: "quark");
+                    };
+                }
+            }
+            else if (effectiveLink.Kind == NetdiskProviderKind.Pan123)
+            {
+                var session = _pan123Sessions.Load();
+                if (session?.IsReusable != true)
+                    throw new NetdiskException(NetdiskProviderKind.Pan123, NetdiskErrorKind.AuthRequired, "请先登录 123 网盘。");
+                var client = new Pan123Client(_http);
+                client.SessionRefreshed += _pan123Sessions.Save;
+                resolved = await client.ResolveDownloadAsync(session, targetFile, token).ConfigureAwait(false);
+                var lastResolved = resolved;
+                if (!string.IsNullOrEmpty(resolved.RefreshToken))
+                {
+                    refreshAsync = async ct =>
+                    {
+                        var active = _pan123Sessions.Load() ?? session;
+                        var next = await client.RefreshDownloadAsync(active, lastResolved, ct).ConfigureAwait(false);
+                        lastResolved = next;
+                        return next;
+                    };
+                }
+            }
+            else
+            {
+                var session = _baiduSessions.Load();
+                if (session?.HasCookie != true)
+                    throw new NetdiskException(NetdiskProviderKind.Baidu, NetdiskErrorKind.AuthRequired, "请先登录百度网盘。");
+                var client = new BaiduNetdiskClient(_http);
+                resolved = await client.ResolveDownloadAsync(session, targetFile, token).ConfigureAwait(false);
+                var lastResolved = resolved;
+                if (!string.IsNullOrEmpty(resolved.RefreshToken))
+                {
+                    refreshAsync = async ct =>
+                    {
+                        var active = _baiduSessions.Load() ?? session;
+                        var next = await client.RefreshDownloadAsync(active, lastResolved, ct).ConfigureAwait(false);
+                        lastResolved = next;
+                        return next;
+                    };
+                }
+            }
+
+            var targetPath = PackCatalog.SafePath(normalizedFolder, resolved.FileName);
+            if (File.Exists(targetPath))
+            {
+                var choice = 0;
+                ModBase.RunInUiWait(() =>
+                {
+                    choice = ModMain.MyMsgBox(
+                        $"目标目录已存在同名文件「{resolved.FileName}」，请选择处理方式。",
+                        "文件已存在",
+                        "自动重命名",
+                        "覆盖",
+                        "取消");
+                });
+                if (choice == 1)
+                    targetPath = BuildUniqueFilePath(normalizedFolder, resolved.FileName);
+                else if (choice != 2)
+                    throw new OperationCanceledException("已取消下载。");
+            }
+
+            finalPath = targetPath;
+            var displayFileName = Path.GetFileName(targetPath);
+            _phase = "正在下载网盘文件";
+            var task = NetdiskNativeDownload.Create(displayFileName, targetPath, resolved, refreshAsync, isExpiring);
+            _downloadTask = task;
+            try
+            {
+                ModBase.RunInUiWait(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    task.Start(targetPath);
+                    ModLoader.LoaderTaskbarAdd(task);
+                    if (ModMain.frmMain is { } form)
+                    {
+                        form.BtnExtraDownload.ShowRefresh();
+                        form.BtnExtraDownload.Ribble();
+                    }
+                    HintWrapper.Show("已加入下载任务，点击右上角下载按钮查看进度。", HintTheme.Info);
+                });
+                await NetdiskNativeDownload.WaitAsync(task, token).ConfigureAwait(false);
+            }
+            finally { _downloadTask = null; }
+
+            if (DeleteNetdiskSavedAfterDownload && resolved is { SavedToDrive: true, ReusedExisting: false }
+                && !string.IsNullOrWhiteSpace(resolved.CleanupToken))
+            {
+                await TryCleanupRemoteTempAsync(effectiveLink.Kind, resolved.CleanupToken).ConfigureAwait(false);
+            }
+
+            _phase = "下载完成";
+            ModBase.RunInUi(() =>
+            {
+                HintService.Hint($"网盘文件已下载完成：{displayFileName}", HintType.Success);
+                Console.Beep();
+            });
+        }, "netdiskFile");
+
+        if (_lastException is NetdiskException netEx) throw netEx;
+        if (_lastException is QuarkOpenException qEx) throw qEx;
+        if (_error.Length > 0) throw new InvalidOperationException(_error);
+        return _phase == "已取消" ? null : finalPath;
+    }
+
+    private static string BuildUniqueFilePath(string folder, string fileName)
+    {
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var ext = Path.GetExtension(fileName);
+        for (var i = 1; i <= 9999; i++)
+        {
+            var candidate = Path.Combine(folder, $"{stem} ({i}){ext}");
+            if (!File.Exists(candidate)) return candidate;
+        }
+        return Path.Combine(folder, $"{stem}_{Guid.NewGuid().ToString("N")[..6]}{ext}");
+    }
+
+    private async Task TryCleanupRemoteTempAsync(NetdiskProviderKind kind, string cleanupToken)
+    {
+        try
+        {
+            if (kind == NetdiskProviderKind.Quark)
+            {
+                var active = _quarkSessions.Load();
+                if (active?.IsReusable != true) return;
+                var client = new QuarkOpenClient(_http);
+                client.SessionRefreshed += _quarkSessions.Save;
+                await client.DeleteOwnedFileAsync(active, cleanupToken, CancellationToken.None).ConfigureAwait(false);
+            }
+            else if (kind == NetdiskProviderKind.Pan123)
+            {
+                var active = _pan123Sessions.Load();
+                if (active?.IsReusable != true) return;
+                var client = new Pan123Client(_http);
+                client.SessionRefreshed += _pan123Sessions.Save;
+                await client.DeleteTemporaryFolderAsync(active, cleanupToken, CancellationToken.None).ConfigureAwait(false);
+            }
+            else if (kind == NetdiskProviderKind.Baidu)
+            {
+                var active = _baiduSessions.Load();
+                if (active?.HasCookie != true) return;
+                var client = new BaiduNetdiskClient(_http);
+                await client.DeleteTemporaryFolderAsync(active, cleanupToken, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            ModBase.Log(ex, $"{NetdiskNativeDownload.ProviderLabel(kind)}转存临时目录自动删除失败（不影响已完成的导入）", ModBase.LogLevel.Debug);
+        }
     }
 
     private static string BrowsePackName(string name)

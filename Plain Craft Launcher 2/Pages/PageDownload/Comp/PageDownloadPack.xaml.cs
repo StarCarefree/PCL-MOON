@@ -6,4 +6,10 @@ public partial class PageDownloadPack
     {
         InitializeComponent();
     }
+
+    public override void DetachForUnload()
+    {
+        Content?.DetachForUnload();
+        base.DetachForUnload();
+    }
 }

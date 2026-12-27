@@ -149,6 +149,15 @@ public partial class FormMain
         UpdateHybridShell();
     }
 
+    internal void SetBrowseOverlayVisible(bool visible)
+    {
+        if (PanBrowse is null) return;
+        PanBrowse.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        ModAnimation.AniStop("Hybrid Browse");
+        PanBrowse.Opacity = 1;
+        PanBrowse.RenderTransform = Transform.Identity;
+    }
+
     internal void SetMultiplayerVisible(bool visible)
     {
         HybridMultiplayerView.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;

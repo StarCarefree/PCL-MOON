@@ -172,6 +172,12 @@ public partial class HybridBrowseView : UserControl
 
     internal void OnPresented()
     {
+        if (_quarkOverlayOnlyMode)
+        {
+            _quarkOverlayOnlyMode = false;
+            SetResourceReference(BackgroundProperty, "Browse.Canvas");
+            MainScroll.Visibility = Visibility.Visible;
+        }
         _isPresented = true;
         SyncTheme();
         RefreshFromHost();

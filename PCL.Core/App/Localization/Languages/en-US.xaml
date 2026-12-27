@@ -3047,17 +3047,17 @@ Location: {5}</sys:String>
     <sys:String x:Key="Setup.Launch.SwitchToInstanceSetup">Instance settings</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Title">Download cache</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Local">Local download cache: {0} ({1} items)</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.Quark">Quark save folder: {0}. This is on your cloud drive; clearing does not delete it.</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.Quark">Cloud drive temp folder (Quark / 123 / Baidu): {0}. Clearing only removes local cache and does not delete files on your cloud drives.</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Unavailable">The local download cache is unavailable.</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Open">Open folder</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Change">Change folder</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Clear">Clear cache</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">This deletes only local modpack download cache. It does not delete files in the Quark PCL-MOON folder or installed games.</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">This deletes only local modpack download cache. It does not delete files in the Quark / 123 / Baidu PCL-MOON folder or installed games.</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.ChangeTitle">Choose the local download cache folder</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Changed">The download cache folder has changed. Files in the previous folder were not moved or deleted.</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">Automatically delete the saved Quark Drive file after download and import succeed (uncheck to keep)</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">Delete the local cached archive after download and import succeed (uncheck to keep)</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">Quark Drive folder {0} reuses existing files without duplicate saves (open platform does not support cloud deletion).</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">Automatically clean up temporary Quark / 123 / Baidu cloud saves and local cache after download and import succeed (uncheck to keep)</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">Clean up 123 / Baidu temp folders and local cached archives after download and import succeed (Quark clears local cache only; uncheck to keep)</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">Quark, 123, and Baidu share the cloud temp folder {0}: 123 and Baidu auto-clean per-download temp folders; Quark open platform does not support cloud deletion and reuses existing files.</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">Open Quark Drive</sys:String>
 
     <!-- Setup.Launch.Advanced -->
@@ -3790,6 +3790,13 @@ Click OK to open the Microsoft download page.</sys:String>
     <sys:String x:Key="Tools.Test.LaunchCount.Message">PCL-MOON has launched games for you {0} times.</sys:String>
     <sys:String x:Key="Tools.Test.LaunchCount.Title">View launch count</sys:String>
     <sys:String x:Key="Tools.Test.WebUi.Failed">The system WebView2 page failed to open. Install the WebView2 Runtime and try again.</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Description">Supports Quark, 123, and Baidu share links (or full share text containing a passcode). Browse and download files directly inside the launcher.</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Passcode">Passcode</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.PasscodeHint">Optional; leave empty if not required or already in link</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Start">Browse &amp; download</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Title">Download from cloud drive</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Url">Share link</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.UrlHint">Paste a Quark / 123 / Baidu share link or text with passcode</sys:String>
     <sys:String x:Key="Tools.Test.OfficialWebsite.Title">Official Website</sys:String>
     <sys:String x:Key="WebUi.Page.Host">Page host</sys:String>
     <sys:String x:Key="Tools.Test.ServerQuery.Title">Check server</sys:String>

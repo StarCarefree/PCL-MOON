@@ -3032,17 +3032,17 @@ PCL-MOON 可尝试升级这些版本的 Authlib 支持库以解决问题。
     <sys:String x:Key="Setup.Launch.SwitchToInstanceSetup">实例独立设置</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Title">下载缓存</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Local">本地下载缓存：{0}（{1} 项）</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.Quark">夸克转存目录：{0}。这是网盘里的文件夹，一键清空不会删除它。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.Quark">クラウド一時保存フォルダ（Quark / 123 / Baidu）：{0}。一括クリアはローカルキャッシュのみ削除し、クラウド上のファイルは削除しません。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Unavailable">本地下载缓存暂时不可用。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Open">打开文件夹</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Change">切换目录</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Clear">一键清空</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">只删除本机整合包下载缓存，不删除夸克网盘 PCL-MOON 里的文件，也不删除已安装的游戏。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">ローカルのMODパックキャッシュのみ削除します。Quark / 123 / Baidu の PCL-MOON フォルダや導入済みゲームは削除しません。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.ChangeTitle">选择本地下载缓存目录</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Changed">下载缓存目录已切换。旧目录里的文件没有移动，也没有删除。</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">ダウンロードとインポート成功後にQuarkドライブの保存ファイルを自動削除（チェックを外すと保持）</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">ダウンロードとインポート成功後にローカルキャッシュを削除（チェックを外すと保持）</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">Quarkドライブの {0} は既存ファイルを再利用し重複保存しません（オープンプラットフォームはクラウド削除未対応）。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">ダウンロードとインポート成功後に Quark / 123 / Baidu の一時保存ファイルとローカルキャッシュを自動削除（チェックを外すと保持）</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">ダウンロードとインポート成功後に 123 / Baidu の一時保存フォルダとローカルキャッシュを削除（Quark はローカルのみ；チェックを外すと保持）</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">Quark / 123 / Baidu は共通の一時フォルダ {0} を使用します。123 と Baidu は完了後に一時サブフォルダを自動削除し、Quark は既存ファイルを再利用します。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">Quarkドライブを開く</sys:String>
 
     <!-- Setup.Launch.Advanced -->
@@ -3766,6 +3766,13 @@ IPv6 优先：-Djava.net.preferIPv6Stack=true</sys:String>
     <sys:String x:Key="Tools.Test.LaunchCount.Message">PCL-MOON 已经为你启动了 {0} 次游戏了。</sys:String>
     <sys:String x:Key="Tools.Test.LaunchCount.Title">查看启动计数</sys:String>
     <sys:String x:Key="Tools.Test.WebUi.Failed">系统 WebView2 页面打不开。请确认 Windows 已安装 WebView2 运行时。</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Description">支持夸克、123、百度网盘分享链接（可直接粘贴含提取码的整段分享文本），在启动器内浏览并高速下载文件。</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Passcode">提取码</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.PasscodeHint">可选，无提取码或链接已含提取码可留空</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Start">浏览并下载</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Title">下载网盘文件</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Url">分享链接</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.UrlHint">粘贴夸克 / 123 / 百度分享链接或含提取码文本</sys:String>
     <sys:String x:Key="Tools.Test.OfficialWebsite.Title">启动器官网</sys:String>
     <sys:String x:Key="WebUi.Page.Host">页面宿主</sys:String>
     <sys:String x:Key="Tools.Test.ServerQuery.Title">瞅眼服务器</sys:String>
@@ -3818,7 +3825,7 @@ PCL-MOON 即将自动重启……</sys:String>
     <!-- Tools.Test.CustomDownload -->
 
     <sys:String x:Key="Tools.Test.CustomDownload.Aborted">{0}已取消！</sys:String>
-    <sys:String x:Key="Tools.Test.CustomDownload.Description">使用 PCL-MOON 的高速多线程下载引擎下载任意文件。请注意，部分网站（例如百度网盘）可能会报错 (403) 已禁止，无法正常下载。</sys:String>
+    <sys:String x:Key="Tools.Test.CustomDownload.Description">使用 PCL-MOON 的高速多线程下载引擎下载任意文件。请注意，部分网站可能会报错 (403) 已禁止，无法正常下载。</sys:String>
     <sys:String x:Key="Tools.Test.CustomDownload.FileName">文件名</sys:String>
     <sys:String x:Key="Tools.Test.CustomDownload.Finished">{0}完成！</sys:String>
     <sys:String x:Key="Tools.Test.CustomDownload.LoaderName">自定义下载文件：{0} </sys:String>
