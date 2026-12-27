@@ -3432,6 +3432,21 @@ For smoother playback, videos are recommended to use H.264 encoding.</sys:String
     <sys:String x:Key="Setup.Ui.Background.Title">Backgrounds</sys:String>
     <sys:String x:Key="Setup.Ui.Background.TitleDefault">Backgrounds</sys:String>
     <sys:String x:Key="Setup.Ui.Background.TitleWithCount">Backgrounds (total: {0})</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.Filter">图片文件(*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage">选择背景图片</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage.ToolTip">选择一张本地图片作为启动器全局背景，覆盖侧边栏、标题栏、主页与各功能页面</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearCustom">恢复默认背景</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme">根据背景图片自动适配主题</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme.ToolTip">选图时自动分析图片明暗与主色调，切换匹配的深浅模式并生成协调的强调色</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptyHint">尚未设置自定义背景图片</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptySubHint">应用后将全局展示于侧边栏、标题栏及所有页面，支持透明度和主题自动适配</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.CustomActive">当前背景：{0}</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.FolderActive">图库随机：{0}（共 {1} 项）</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedSuccess">已应用自定义全局背景图片</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedWithTheme">已应用背景并自动适配「{0}」主题</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearedCustom">已恢复默认纯色背景</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeDarkName">深色</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeLightName">浅色</sys:String>
 
     <!-- Setup.Ui.Background.Suit -->
 
