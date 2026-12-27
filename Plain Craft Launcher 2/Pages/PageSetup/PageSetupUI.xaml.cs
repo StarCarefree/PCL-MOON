@@ -2,9 +2,12 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PCL.Core.App;
 using PCL.Core.App.Configuration;
 using PCL.Core.UI;
+using PCL.Core.UI.Theme;
 using PCL.Core.Utils;
 using PCL.Core.App.Localization;
 
@@ -19,10 +22,31 @@ public partial class PageSetupUI
         InitializeComponent();
         Loaded += PageSetupUI_Loaded;
         Loaded += (_, _) => HiddenRefresh();
+        Unloaded += (_, _) => ThemeService.ColorModeChanged -= OnThemeColorModeChanged;
+    }
+
+    private void OnThemeColorModeChanged(bool isDarkMode, ColorTheme theme)
+    {
+        ModBase.RunInUi(() =>
+        {
+            ModAnimation.AniControlEnabled += 1;
+            try
+            {
+                RadioColorModeDark.Checked = isDarkMode;
+                RadioColorModeLight.Checked = !isDarkMode;
+            }
+            finally
+            {
+                ModAnimation.AniControlEnabled -= 1;
+            }
+            UpdateWallpaperPreviewUi();
+        });
     }
 
     private void PageSetupUI_Loaded(object sender, RoutedEventArgs e)
     {
+        ThemeService.ColorModeChanged -= OnThemeColorModeChanged;
+        ThemeService.ColorModeChanged += OnThemeColorModeChanged;
         // 重复加载部分
         PanBack.ScrollToHome();
 
@@ -69,6 +93,7 @@ public partial class PageSetupUI
             SliderBackgroundBlur.Value = Config.Preference.Background.WallpaperBlurRadius;
             ComboBackgroundSuit.SelectedIndex = Config.Preference.Background.WallpaperSuitMode;
             CheckBackgroundColorful.Checked = Config.Preference.Background.BackgroundColorful;
+            CheckBackgroundAutoTheme.Checked = Config.Preference.Background.AutoAdaptTheme;
             var autoPauseVideo = Config.Preference.Background.AutoPauseVideo;
             CheckAutoPauseVideo.Checked = autoPauseVideo;
             if (ModVideoBack.IsGaming)
@@ -256,28 +281,90 @@ public partial class PageSetupUI
     }
 
     // 背景图片
+    private static readonly string CustomBackgroundDir = Path.Combine(Paths.SharedData, "Backgrounds");
+    private static WallpaperThemeAnalysis? _currentWallpaperAnalysis;
+    private static string? _currentWallpaperPath;
+    private static BitmapSource? _currentWallpaperSource;
+    private static bool _currentWallpaperIsCustom;
+    private static bool _currentWallpaperIsVideo;
+    private static int _currentFolderCount;
+
     private void BtnUIBgOpen_Click(object sender, MouseButtonEventArgs e)
     {
         ModBase.OpenExplorer(ModBase.exePath + @"PCL\Pictures\");
     }
 
+    private void BtnBackgroundSelect_Click(object sender, MouseButtonEventArgs e)
+    {
+        var fileName = SystemDialogs.SelectFile(
+            Lang.Text("Setup.Ui.Background.Filter"),
+            Lang.Text("Setup.Ui.ImageFile.SelectTitle"));
+        if (string.IsNullOrEmpty(fileName) || !File.Exists(fileName))
+            return;
+
+        try
+        {
+            Directory.CreateDirectory(CustomBackgroundDir);
+            var ext = Path.GetExtension(fileName).ToLowerInvariant();
+            if (string.IsNullOrEmpty(ext) || ext is not (".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp" or ".gif"))
+                ext = ".png";
+            var targetPath = Path.Combine(CustomBackgroundDir, "custom-bg" + ext);
+            var sourceFull = Path.GetFullPath(fileName);
+            var targetFull = Path.GetFullPath(targetPath);
+
+            // 先校验图片可解码再替换旧背景，避免损坏文件覆盖当前背景
+            var testLoad = new MyBitmap(fileName, 1920);
+            if ((ImageSource)testLoad is not BitmapSource)
+                throw new InvalidDataException("无法解码图片文件");
+
+            foreach (var old in Directory.EnumerateFiles(CustomBackgroundDir, "custom-bg.*"))
+            {
+                if (!string.Equals(Path.GetFullPath(old), targetFull, StringComparison.OrdinalIgnoreCase))
+                {
+                    try { File.Delete(old); } catch { }
+                }
+            }
+            if (!string.Equals(sourceFull, targetFull, StringComparison.OrdinalIgnoreCase))
+                File.Copy(fileName, targetPath, overwrite: true);
+
+            Config.Preference.Background.CustomImagePath = targetPath;
+            BackgroundRefresh(isHint: true, refresh: true, allowAutoModeSwitch: true, transitionOrigin: BtnBackgroundSelect);
+        }
+        catch (Exception ex)
+        {
+            ModBase.Log(
+                ex,
+                "设置自定义背景图片失败",
+                ModBase.LogLevel.Msgbox,
+                userSummary: Lang.Text("Setup.Ui.Error.OperationFailed"));
+        }
+    }
+
     private void BtnBackgroundRefresh_Click(object sender, MouseButtonEventArgs e)
     {
-        BackgroundRefresh(true, true);
+        BackgroundRefresh(true, true, allowAutoModeSwitch: Config.Preference.Background.AutoAdaptTheme, transitionOrigin: BtnBackgroundRefresh);
     }
 
     public void BackgroundRefreshUI(bool show, int count)
     {
         if (PanBackgroundOpacity is null)
             return;
-        if (show)
+        _currentFolderCount = count;
+        var hasCustom = _currentWallpaperIsCustom && !string.IsNullOrWhiteSpace(_currentWallpaperPath);
+        var hasAny = show || hasCustom;
+        if (hasAny)
         {
             PanBackgroundOpacity.Visibility = Visibility.Visible;
             PanBackgroundBlur.Visibility = Visibility.Visible;
-            PanBackgroundSuit.Visibility = Visibility.Visible;
+            PanBackgroundSuit.Visibility = _currentWallpaperIsVideo ? Visibility.Collapsed : Visibility.Visible;
             BtnBackgroundClear.Visibility = Visibility.Visible;
-            CheckAutoPauseVideo.Visibility = Visibility.Visible;
-            CardBackground.Title = Lang.Text("Setup.Ui.Background.TitleWithCount", count);
+            BtnBackgroundClear.Text = hasCustom
+                ? Lang.Text("Setup.Ui.Background.ClearCustom")
+                : Lang.Text("Setup.Ui.Background.Clear");
+            CheckAutoPauseVideo.Visibility = _currentWallpaperIsVideo ? Visibility.Visible : Visibility.Collapsed;
+            CardBackground.Title = hasCustom
+                ? Lang.Text("Setup.Ui.Background.TitleDefault")
+                : Lang.Text("Setup.Ui.Background.TitleWithCount", count);
         }
         else
         {
@@ -289,11 +376,82 @@ public partial class PageSetupUI
             CardBackground.Title = Lang.Text("Setup.Ui.Background.TitleDefault");
         }
 
+        UpdateWallpaperPreviewUi();
         CardBackground.TriggerForceResize();
+    }
+
+    private void UpdateWallpaperPreviewUi()
+    {
+        if (LabBackgroundStatus is null || ImgBackgroundPreview is null)
+            return;
+        var hasImage = _currentWallpaperSource is not null && !string.IsNullOrWhiteSpace(_currentWallpaperPath);
+        ImgBackgroundPreview.Source = _currentWallpaperSource;
+        LabBackgroundPreviewPlaceholder.Visibility = hasImage ? Visibility.Collapsed : Visibility.Visible;
+
+        if (_currentWallpaperIsCustom && !string.IsNullOrWhiteSpace(_currentWallpaperPath))
+        {
+            LabBackgroundStatus.Text = Lang.Text("Setup.Ui.Background.CustomActive", Path.GetFileName(_currentWallpaperPath));
+            LabBackgroundDesc.Text = _currentWallpaperAnalysis is { } a && Config.Preference.Background.AutoAdaptTheme
+                ? Lang.Text("Setup.Ui.Background.AppliedWithTheme",
+                    Lang.Text(a.PreferDarkMode ? "Setup.Ui.Background.ThemeDarkName" : "Setup.Ui.Background.ThemeLightName"))
+                : Lang.Text("Setup.Ui.Background.EmptySubHint");
+        }
+        else if (!string.IsNullOrWhiteSpace(_currentWallpaperPath))
+        {
+            LabBackgroundStatus.Text = Lang.Text("Setup.Ui.Background.FolderActive", Path.GetFileName(_currentWallpaperPath), _currentFolderCount);
+            LabBackgroundDesc.Text = _currentWallpaperIsVideo
+                ? Lang.Text("Setup.Ui.Background.PauseVideo.ToolTip")
+                : Lang.Text("Setup.Ui.Background.EmptySubHint");
+        }
+        else
+        {
+            LabBackgroundStatus.Text = Lang.Text("Setup.Ui.Background.EmptyHint");
+            LabBackgroundDesc.Text = Lang.Text("Setup.Ui.Background.EmptySubHint");
+        }
+
+        if (_currentWallpaperAnalysis is { } analysis && Config.Preference.Background.AutoAdaptTheme && hasImage)
+        {
+            var swatchColor = analysis.HasAccentHue
+                ? analysis.SeedColor
+                : ThemeManager.IsDarkMode ? Color.FromRgb(0xFF, 0xB9, 0x42) : Color.FromRgb(0x9A, 0x60, 0x0D);
+            var brush = new SolidColorBrush(swatchColor);
+            brush.Freeze();
+            DotBackgroundAccent.Background = brush;
+            LabBackgroundAccentMode.Text = Lang.Text(analysis.PreferDarkMode
+                ? "Setup.Ui.Background.ThemeDarkName"
+                : "Setup.Ui.Background.ThemeLightName");
+            BadgeBackgroundAccent.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            BadgeBackgroundAccent.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void BtnBackgroundClear_Click(object sender, MouseButtonEventArgs e)
     {
+        if (!string.IsNullOrWhiteSpace(Config.Preference.Background.CustomImagePath))
+        {
+            try
+            {
+                if (Directory.Exists(CustomBackgroundDir))
+                {
+                    foreach (var old in Directory.EnumerateFiles(CustomBackgroundDir, "custom-bg.*"))
+                    {
+                        try { File.Delete(old); } catch { }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ModBase.Log(ex, "清理自定义背景图片失败", ModBase.LogLevel.Debug);
+            }
+            Config.Preference.Background.CustomImagePath = "";
+            BackgroundRefresh(false, true);
+            HintService.Hint(Lang.Text("Setup.Ui.Background.ClearedCustom"), HintType.Success);
+            return;
+        }
+
         if (ModMain.MyMsgBox(Lang.Text("Setup.Ui.Background.Clear.Confirm.Message"),
                 Lang.Text("Common.Dialog.Warning"), button2: Lang.Text("Common.Action.Cancel"),
                 isWarn: true) == 1)
@@ -302,6 +460,50 @@ public partial class PageSetupUI
             BackgroundRefresh(false, true);
             HintService.Hint(Lang.Text("Setup.Ui.Background.Clear.Success"), HintType.Success);
         }
+    }
+
+    public static void ApplyWallpaperThemeFromCurrent(bool allowModeSwitch = false, FrameworkElement? transitionOrigin = null)
+    {
+        var hasBackdrop = _currentWallpaperSource is not null || _currentWallpaperIsVideo;
+        var autoTheme = Config.Preference.Background.AutoAdaptTheme;
+
+        if (!hasBackdrop)
+        {
+            UnifiedDesktopPalette.SetWallpaperPalette(WallpaperPaletteConfig.None);
+            ThemeManager.ThemeRefresh();
+            ModMain.frmSetupUI?.UpdateWallpaperPreviewUi();
+            return;
+        }
+
+        if (_currentWallpaperAnalysis is { } analysis)
+        {
+            var palette = new WallpaperPaletteConfig(
+                HasBackdrop: true,
+                AdaptAccent: autoTheme && analysis.HasAccentHue,
+                AccentHue: analysis.AccentHue,
+                AccentChroma: analysis.AccentChroma);
+            UnifiedDesktopPalette.SetWallpaperPalette(palette);
+
+            if (allowModeSwitch && autoTheme)
+            {
+                var targetMode = analysis.PreferDarkMode ? ColorMode.Dark : ColorMode.Light;
+                if (Config.Preference.Theme.ColorMode != targetMode)
+                {
+                    if (transitionOrigin is not null)
+                        ModMain.frmMain?.MarkThemeTransitionOrigin(transitionOrigin);
+                    Config.Preference.Theme.ColorMode = targetMode;
+                    ModMain.frmSetupUI?.UpdateWallpaperPreviewUi();
+                    return;
+                }
+            }
+        }
+        else
+        {
+            UnifiedDesktopPalette.SetWallpaperPalette(new WallpaperPaletteConfig(true, false, 0, 0));
+        }
+
+        ThemeManager.ThemeRefresh();
+        ModMain.frmSetupUI?.UpdateWallpaperPreviewUi();
     }
 
     private static readonly EventHandler<ExceptionRoutedEventArgs> _VideoFailedHandler = OnVideoBackMediaFailed;
@@ -338,10 +540,22 @@ public partial class PageSetupUI
     /// <param name="isHint">是否显示刷新提示。</param>
     /// <param name="refresh">是否刷新图片显示。</param>
     public static void BackgroundRefresh(bool isHint, bool refresh)
+        => BackgroundRefresh(isHint, refresh, allowAutoModeSwitch: false, transitionOrigin: null);
+
+    public static void BackgroundRefresh(bool isHint, bool refresh, bool allowAutoModeSwitch, FrameworkElement? transitionOrigin = null)
     {
         try
         {
-            // 获取可用的图片文件
+            // 优先使用自定义全局背景图片
+            var customPath = Config.Preference.Background.CustomImagePath;
+            var hasValidCustom = !string.IsNullOrWhiteSpace(customPath) && File.Exists(customPath);
+            if (!string.IsNullOrWhiteSpace(customPath) && !hasValidCustom)
+            {
+                Config.Preference.Background.CustomImagePath = "";
+                customPath = "";
+            }
+
+            // 获取可用的旧版图库文件
             Directory.CreateDirectory(ModBase.exePath + @"PCL\Pictures\");
             var pic = ModBase.EnumerateFiles(ModBase.exePath + @"PCL\Pictures\").Where(file =>
                     !(file.Extension.Equals(".ini", StringComparison.OrdinalIgnoreCase) ||
@@ -358,11 +572,82 @@ public partial class PageSetupUI
             ModVideoBack.ForcePlayChanged += ModVideoBack.OnForcePlayChanged;
             if (!Config.Preference.Background.AutoPauseVideo)
                 ModVideoBack.ForcePlay = true;
-            // 加载
+
+            if (hasValidCustom)
+            {
+                _currentWallpaperIsCustom = true;
+                _currentWallpaperPath = customPath;
+                _currentWallpaperIsVideo = false;
+
+                if (refresh)
+                {
+                    try
+                    {
+                        ModMain.frmMain.ImgBack.Background = null;
+                        ModVideoBack.VideoStop();
+                        ModBase.Log("[UI] 加载自定义全局背景：" + customPath);
+                        var dpiX = VisualTreeHelper.GetDpi(ModMain.frmMain).DpiScaleX;
+                        var maxBgWidth = Math.Clamp((int)Math.Ceiling(SystemParameters.PrimaryScreenWidth * (dpiX > 0 ? dpiX : 1.0)), 1920, 3840);
+                        var bitmapSource = (ImageSource)new MyBitmap(customPath, maxBgWidth) as BitmapSource;
+                        _currentWallpaperSource = bitmapSource;
+                        ModMain.frmMain.ImgBack.Background = new ImageBrush(bitmapSource);
+                        ModSetup.UiBackgroundSuit(Config.Preference.Background.WallpaperSuitMode);
+                        ModSetup.UiBackgroundOpacity(Config.Preference.Background.WallpaperOpacity);
+                        ModSetup.UiBackgroundBlur(Config.Preference.Background.WallpaperBlurRadius);
+                        ModMain.frmMain.ImgBack.Visibility = Visibility.Visible;
+
+                        _currentWallpaperAnalysis = bitmapSource is not null
+                            ? WallpaperThemeAnalyzer.AnalyzeBitmap(bitmapSource)
+                            : WallpaperThemeAnalyzer.Default;
+
+                        ApplyWallpaperThemeFromCurrent(allowModeSwitch: allowAutoModeSwitch, transitionOrigin: transitionOrigin);
+
+                        if (isHint)
+                        {
+                            if (Config.Preference.Background.AutoAdaptTheme && _currentWallpaperAnalysis is { } a)
+                            {
+                                var modeName = Lang.Text(a.PreferDarkMode
+                                    ? "Setup.Ui.Background.ThemeDarkName"
+                                    : "Setup.Ui.Background.ThemeLightName");
+                                HintService.Hint(Lang.Text("Setup.Ui.Background.AppliedWithTheme", modeName), HintType.Success, false);
+                            }
+                            else
+                            {
+                                HintService.Hint(Lang.Text("Setup.Ui.Background.AppliedSuccess"), HintType.Success, false);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        ModBase.Log(ex, "[UI] 加载自定义全局背景失败：" + customPath, ModBase.LogLevel.Hint,
+                            userSummary: Lang.Text("Setup.Ui.Error.OperationFailed"));
+                        _currentWallpaperIsCustom = false;
+                        _currentWallpaperPath = null;
+                        _currentWallpaperSource = null;
+                        _currentWallpaperAnalysis = null;
+                        ModMain.frmMain.ImgBack.Background = null;
+                        ModMain.frmMain.ImgBack.Visibility = Visibility.Collapsed;
+                        ApplyWallpaperThemeFromCurrent();
+                    }
+                }
+
+                ModMain.frmSetupUI?.BackgroundRefreshUI(true, pic.Count);
+                return;
+            }
+
+            _currentWallpaperIsCustom = false;
+
+            // 加载旧版文件夹背景
             if (pic.Count == 0)
             {
                 if (refresh)
                 {
+                    _currentWallpaperPath = null;
+                    _currentWallpaperSource = null;
+                    _currentWallpaperAnalysis = null;
+                    _currentWallpaperIsVideo = false;
+                    ModVideoBack.VideoStop();
+                    ModMain.frmMain.ImgBack.Background = null;
                     if (ModMain.frmMain.ImgBack.Visibility == Visibility.Collapsed)
                     {
                         if (isHint)
@@ -374,28 +659,38 @@ public partial class PageSetupUI
                         if (isHint)
                             HintService.Hint(Lang.Text("Setup.Ui.Background.Cleared"), HintType.Success);
                     }
+                    ApplyWallpaperThemeFromCurrent();
                 }
 
-                if (ModMain.frmSetupUI is not null)
-                    ModMain.frmSetupUI.BackgroundRefreshUI(false, 0);
+                ModMain.frmSetupUI?.BackgroundRefreshUI(false, 0);
             }
             else
             {
                 if (refresh)
                 {
                     var address = RandomUtils.PickRandom(pic);
+                    _currentWallpaperPath = address;
                     try
                     {
                         ModMain.frmMain.ImgBack.Background = null;
                         ModVideoBack.VideoStop();
                         ModBase.Log("[UI] 加载背景内容：" + address);
-                        var dpiX = System.Windows.Media.VisualTreeHelper.GetDpi(ModMain.frmMain).DpiScaleX;
+                        var dpiX = VisualTreeHelper.GetDpi(ModMain.frmMain).DpiScaleX;
                         var maxBgWidth = Math.Clamp((int)Math.Ceiling(SystemParameters.PrimaryScreenWidth * (dpiX > 0 ? dpiX : 1.0)), 1920, 3840);
-                        ModMain.frmMain.ImgBack.Background = new MyBitmap(address, maxBgWidth);
-                        _ = Config.Preference.Background.WallpaperSuitMode;
+                        var bitmapSource = (ImageSource)new MyBitmap(address, maxBgWidth) as BitmapSource;
+                        _currentWallpaperSource = bitmapSource;
+                        _currentWallpaperIsVideo = false;
+                        ModMain.frmMain.ImgBack.Background = new ImageBrush(bitmapSource);
+                        ModSetup.UiBackgroundSuit(Config.Preference.Background.WallpaperSuitMode);
+                        ModSetup.UiBackgroundOpacity(Config.Preference.Background.WallpaperOpacity);
+                        ModSetup.UiBackgroundBlur(Config.Preference.Background.WallpaperBlurRadius);
                         ModMain.frmMain.ImgBack.Visibility = Visibility.Visible;
+                        _currentWallpaperAnalysis = bitmapSource is not null
+                            ? WallpaperThemeAnalyzer.AnalyzeBitmap(bitmapSource)
+                            : WallpaperThemeAnalyzer.Default;
+                        ApplyWallpaperThemeFromCurrent(allowModeSwitch: allowAutoModeSwitch, transitionOrigin: transitionOrigin);
                         if (isHint)
-                                HintService.Hint(Lang.Text("Setup.Ui.Background.Refresh.Success", ModBase.GetFileNameFromPath(address)), HintType.Success,
+                            HintService.Hint(Lang.Text("Setup.Ui.Background.Refresh.Success", ModBase.GetFileNameFromPath(address)), HintType.Success,
                                 false);
                     }
                     catch (Exception ex)
@@ -408,11 +703,15 @@ public partial class PageSetupUI
                             ModBase.Log(ex, "[UI] 加载背景图片失败" + address);
                             if (ModBase.modeDebug)
                                 HintService.Hint(Lang.Text("Setup.Ui.Background.ImageLoadFailed", address));
+                            _currentWallpaperSource = null;
+                            _currentWallpaperAnalysis = null;
+                            _currentWallpaperIsVideo = true;
                             ModMain.frmMain.ImgBack.Visibility = Visibility.Visible;
                             videoBack.Source = new Uri(address, UriKind.Absolute);
                             ModVideoBack.VideoPlay();
+                            ApplyWallpaperThemeFromCurrent();
                             if (isHint)
-                            HintService.Hint(Lang.Text("Setup.Ui.Background.Refresh.Success", ModBase.GetFileNameFromPath(address)), HintType.Success,
+                                HintService.Hint(Lang.Text("Setup.Ui.Background.Refresh.Success", ModBase.GetFileNameFromPath(address)), HintType.Success,
                                     false);
                         }
                         catch (Exception playEx)
@@ -422,8 +721,7 @@ public partial class PageSetupUI
                     }
                 }
 
-                if (ModMain.frmSetupUI is not null)
-                    ModMain.frmSetupUI.BackgroundRefreshUI(true, pic.Count);
+                ModMain.frmSetupUI?.BackgroundRefreshUI(true, pic.Count);
             }
         }
 

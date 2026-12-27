@@ -9,7 +9,7 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid Background="{DynamicResource Hybrid.Background}" ClipToBounds="True">
+    <Grid Background="{DynamicResource Hybrid.PageCanvas}" ClipToBounds="True">
         <ContentControl x:Name="ServerHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
     </Grid>
 </UserControl>

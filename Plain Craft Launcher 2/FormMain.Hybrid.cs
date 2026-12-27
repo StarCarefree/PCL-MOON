@@ -77,12 +77,15 @@ public partial class FormMain
         var isDark = ThemeManager.IsDarkMode;
         if (ModMain.frmLaunchLeft is { } launch)
         {
-            var btnFill = new SolidColorBrush(isDark ? Color.FromRgb(255, 185, 66) : Color.FromRgb(224, 155, 54));
-            var btnHover = new SolidColorBrush(isDark ? Color.FromRgb(255, 206, 112) : Color.FromRgb(206, 136, 35));
-            var btnInk = new SolidColorBrush(isDark ? Color.FromRgb(22, 24, 27) : Color.FromRgb(26, 20, 11));
-            btnFill.Freeze();
-            btnHover.Freeze();
-            btnInk.Freeze();
+            var btnFill = (System.Windows.Application.Current.TryFindResource("Hybrid.Button") as SolidColorBrush)
+                ?? new SolidColorBrush(isDark ? Color.FromRgb(255, 185, 66) : Color.FromRgb(224, 155, 54));
+            var btnHover = (System.Windows.Application.Current.TryFindResource("Hybrid.ButtonHover") as SolidColorBrush)
+                ?? new SolidColorBrush(isDark ? Color.FromRgb(255, 206, 112) : Color.FromRgb(206, 136, 35));
+            var btnInk = (System.Windows.Application.Current.TryFindResource("Hybrid.ButtonInk") as SolidColorBrush)
+                ?? new SolidColorBrush(isDark ? Color.FromRgb(22, 24, 27) : Color.FromRgb(26, 20, 11));
+            if (btnFill.CanFreeze && !btnFill.IsFrozen) btnFill.Freeze();
+            if (btnHover.CanFreeze && !btnHover.IsFrozen) btnHover.Freeze();
+            if (btnInk.CanFreeze && !btnInk.IsFrozen) btnInk.Freeze();
             foreach (var key in new[] { "ColorBrush2", "ColorBrush3", "ColorBrushHalfWhite" })
                 launch.BtnLaunch.Resources[key] = btnFill;
             launch.BtnLaunch.Resources["ColorBrush1"] = btnInk;

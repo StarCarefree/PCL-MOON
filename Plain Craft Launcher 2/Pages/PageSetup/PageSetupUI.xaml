@@ -125,6 +125,42 @@
             </local:MyCard>
             <local:MyCard x:Name="CardBackground" Margin="0,0,0,15" Title="{DynamicResource Setup.Ui.Background.TitleDefault}">
                 <StackPanel Margin="25,40,25,20">
+                    <Border x:Name="PanBackgroundPreview" Margin="0,0,0,14" Padding="12" CornerRadius="8"
+                            Background="{DynamicResource Hybrid.Surface2}" BorderBrush="{DynamicResource Hybrid.Line}" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="112" Height="64" CornerRadius="6" ClipToBounds="True"
+                                    Background="{DynamicResource Hybrid.ControlBg}" BorderBrush="{DynamicResource Hybrid.LineStrong}" BorderThickness="1">
+                                <Grid>
+                                    <TextBlock x:Name="LabBackgroundPreviewPlaceholder" FontFamily="Segoe MDL2 Assets" Text="&#xEB9F;"
+                                               FontSize="20" Foreground="{DynamicResource Hybrid.Muted}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.7" />
+                                    <Image x:Name="ImgBackgroundPreview" Stretch="UniformToFill"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Grid>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="LabBackgroundStatus" Text="{DynamicResource Setup.Ui.Background.EmptyHint}"
+                                           FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Hybrid.Text}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="LabBackgroundDesc" Text="{DynamicResource Setup.Ui.Background.EmptySubHint}"
+                                           FontSize="11.5" Foreground="{DynamicResource Hybrid.Muted}" Margin="0,4,0,0"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Border x:Name="BadgeBackgroundAccent" Grid.Column="2" VerticalAlignment="Center" Visibility="Collapsed"
+                                    Padding="8,4" CornerRadius="10" Background="{DynamicResource Hybrid.ControlBg}"
+                                    BorderBrush="{DynamicResource Hybrid.Line}" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border x:Name="DotBackgroundAccent" Width="10" Height="10" CornerRadius="5" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="LabBackgroundAccentMode" FontSize="11" Foreground="{DynamicResource Hybrid.Text}" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
                     <Grid x:Name="PanBackgroundSuit" Height="28" Margin="0,0,0,10" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" SharedSizeGroup="Name" />
@@ -164,28 +200,29 @@
                                         Grid.Column="1" Change="SliderChange"
                                          ToolTip="{DynamicResource Setup.Ui.Background.Blur.ToolTip}" />
                     </Grid>
+                    <local:MyCheckBox Text="{DynamicResource Setup.Ui.Background.AutoTheme}" Margin="-1,0,0,8" Height="22"
+                                      x:Name="CheckBackgroundAutoTheme" Tag="UiBackgroundAutoTheme" Change="CheckBoxChange"
+                                      ToolTip="{DynamicResource Setup.Ui.Background.AutoTheme.ToolTip}" />
                     <local:MyCheckBox Text="{DynamicResource Setup.Ui.Background.PauseVideo}" Margin="-1,0,0,8" Height="22"
                                       x:Name="CheckAutoPauseVideo" Tag="UiAutoPauseVideo" Change="CheckBoxChange"
-                                      ToolTip="{DynamicResource Setup.Ui.Background.PauseVideo.ToolTip}" IsEnabled="True" />
+                                      ToolTip="{DynamicResource Setup.Ui.Background.PauseVideo.ToolTip}" IsEnabled="True" Visibility="Collapsed" />
                     <local:MyCheckBox Text="{DynamicResource Setup.Ui.Background.ColorOverlay}" Margin="-1,0,0,8" Height="22" x:Name="CheckBackgroundColorful"
-                                      Tag="UiBackgroundColorful" Change="CheckBoxChange" />
-                    <Grid Height="35" Margin="0,2,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
-                        </Grid.ColumnDefinitions>
-                        <local:MyButton x:Name="BtnBackgroundOpen" MinWidth="140" Text="{DynamicResource Common.Action.OpenFolder}" Padding="13,0"
-                                        Margin="0,0,20,0" Click="BtnUIBgOpen_Click"
+                                      Tag="UiBackgroundColorful" Change="CheckBoxChange" Visibility="Collapsed" />
+                    <WrapPanel Margin="0,4,0,0">
+                        <local:MyButton x:Name="BtnBackgroundSelect" MinWidth="136" Height="35" ColorType="Highlight"
+                                        Text="{DynamicResource Setup.Ui.Background.SelectImage}" Padding="13,0"
+                                        Margin="0,0,12,8" Click="BtnBackgroundSelect_Click"
+                                        ToolTip="{DynamicResource Setup.Ui.Background.SelectImage.ToolTip}" />
+                        <local:MyButton x:Name="BtnBackgroundClear" MinWidth="128" Height="35" Text="{DynamicResource Setup.Ui.Background.ClearCustom}" Visibility="Collapsed"
+                                        Padding="13,0" Margin="0,0,12,8" ColorType="Red"
+                                        Click="BtnBackgroundClear_Click" />
+                        <local:MyButton x:Name="BtnBackgroundOpen" MinWidth="128" Height="35" Text="{DynamicResource Common.Action.OpenFolder}" Padding="13,0"
+                                        Margin="0,0,12,8" Click="BtnUIBgOpen_Click"
                                         ToolTip="{DynamicResource Setup.Ui.Background.OpenFolder.ToolTip}" />
-                        <local:MyButton x:Name="BtnBackgroundRefresh" MinWidth="140" Text="{DynamicResource Setup.Ui.Background.Refresh}" Padding="13,0"
-                                        Margin="0,0,20,0" Click="BtnBackgroundRefresh_Click"
-                                        ToolTip="{DynamicResource Setup.Ui.Background.Refresh.ToolTip}"
-                                        Grid.Column="1" />
-                        <local:MyButton x:Name="BtnBackgroundClear" MinWidth="140" Text="{DynamicResource Setup.Ui.Background.Clear}" Visibility="Collapsed"
-                                        Padding="13,0" Margin="0,0,20,0" ColorType="Red"
-                                        Click="BtnBackgroundClear_Click" Grid.Column="2" />
-                    </Grid>
+                        <local:MyButton x:Name="BtnBackgroundRefresh" MinWidth="128" Height="35" Text="{DynamicResource Setup.Ui.Background.Refresh}" Padding="13,0"
+                                        Margin="0,0,0,8" Click="BtnBackgroundRefresh_Click"
+                                        ToolTip="{DynamicResource Setup.Ui.Background.Refresh.ToolTip}" />
+                    </WrapPanel>
                 </StackPanel>
             </local:MyCard>
             <local:MyCard x:Name="CardMusic" Margin="0,0,0,15" Title="{DynamicResource Setup.Ui.Music.Title}">

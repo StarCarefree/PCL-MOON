@@ -3402,6 +3402,21 @@ IPv6 优先：-Djava.net.preferIPv6Stack=true</sys:String>
     <sys:String x:Key="Setup.Ui.Background.Title">背景内容</sys:String>
     <sys:String x:Key="Setup.Ui.Background.TitleDefault">背景图片/视频</sys:String>
     <sys:String x:Key="Setup.Ui.Background.TitleWithCount">背景图片/视频（{0} 张）</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.Filter">Fichiers image(*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage">Choisir une image</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage.ToolTip">Choisit une image locale comme arrière-plan global sur la barre latérale, la barre de titre et toutes les pages</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearCustom">Réinitialiser le fond</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme">Adapter automatiquement le thème à l'image</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme.ToolTip">Analyse la luminance et la teinte dominante pour basculer entre sombre/clair et harmoniser les couleurs d'accentuation</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptyHint">Aucun arrière-plan personnalisé</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptySubHint">S'applique globalement à tout le lanceur avec opacité réglable et adaptation automatique du thème</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.CustomActive">Actuel : {0}</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.FolderActive">Aléatoire du dossier : {0} ({1} éléments)</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedSuccess">Arrière-plan global personnalisé appliqué</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedWithTheme">Fond appliqué · thème « {0} » adapté</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearedCustom">Arrière-plan par défaut restauré</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeDarkName">Sombre</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeLightName">Clair</sys:String>
 
     <!-- Setup.Ui.Background.Suit -->
 

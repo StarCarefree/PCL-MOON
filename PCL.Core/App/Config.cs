@@ -297,6 +297,16 @@ public static partial class Config
             /// 视频自动暂停。
             /// </summary>
             [ConfigItem<bool>("UiAutoPauseVideo", true, ConfigSource.Local)] public partial bool AutoPauseVideo { get; set; }
+
+            /// <summary>
+            /// 自定义全局背景图片路径。
+            /// </summary>
+            [ConfigItem<string>("UiBackgroundImagePath", "", ConfigSource.Local)] public partial string CustomImagePath { get; set; }
+
+            /// <summary>
+            /// 根据背景图片自动适配深浅主题与强调色。
+            /// </summary>
+            [ConfigItem<bool>("UiBackgroundAutoTheme", true, ConfigSource.Local)] public partial bool AutoAdaptTheme { get; set; }
         }
 
         /// <summary>

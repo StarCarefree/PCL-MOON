@@ -3402,6 +3402,21 @@ IPv6 优先：-Djava.net.preferIPv6Stack=true</sys:String>
     <sys:String x:Key="Setup.Ui.Background.Title">背景内容</sys:String>
     <sys:String x:Key="Setup.Ui.Background.TitleDefault">背景图片/视频</sys:String>
     <sys:String x:Key="Setup.Ui.Background.TitleWithCount">背景图片/视频（{0} 张）</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.Filter">画像ファイル(*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage">背景画像を選択</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage.ToolTip">ローカル画像をサイドバー、タイトルバー、ホームおよび全ページの背景として適用します</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearCustom">既定に戻す</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme">背景画像に合わせてテーマを自動調整</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme.ToolTip">画像の明るさと主色を解析してダーク/ライトモードを切り替え、調和するアクセント色を生成します</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptyHint">カスタム背景画像が未設定です</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptySubHint">適用するとランチャー全体に反映され、不透明度とテーマ自動調整を利用できます</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.CustomActive">現在の背景：{0}</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.FolderActive">フォルダ内ランダム：{0}（{1} 件）</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedSuccess">カスタム背景画像を適用しました</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedWithTheme">背景を適用し「{0}」テーマに自動調整しました</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearedCustom">既定の背景に戻しました</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeDarkName">ダーク</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeLightName">ライト</sys:String>
 
     <!-- Setup.Ui.Background.Suit -->
 

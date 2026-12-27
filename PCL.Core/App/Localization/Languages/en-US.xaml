@@ -3427,6 +3427,21 @@ For smoother playback, videos are recommended to use H.264 encoding.</sys:String
     <sys:String x:Key="Setup.Ui.Background.Title">Backgrounds</sys:String>
     <sys:String x:Key="Setup.Ui.Background.TitleDefault">Backgrounds</sys:String>
     <sys:String x:Key="Setup.Ui.Background.TitleWithCount">Backgrounds (total: {0})</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.Filter">Image files(*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage">Choose Background</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage.ToolTip">Pick a local image as the global launcher background across the sidebar, title bar, home, and all pages</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearCustom">Reset Background</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme">Auto-adapt theme to background image</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme.ToolTip">Analyzes image luminance and dominant hue to switch dark/light mode and generate harmonious accent colors</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptyHint">No custom background selected</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptySubHint">Applies globally across the sidebar, title bar, and all views with adjustable opacity and auto theme adaptation</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.CustomActive">Current: {0}</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.FolderActive">Folder random: {0} ({1} items)</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedSuccess">Custom global background applied</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedWithTheme">Background applied · adapted to {0} theme</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearedCustom">Restored default background</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeDarkName">Dark</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeLightName">Light</sys:String>
 
     <!-- Setup.Ui.Background.Suit -->
 

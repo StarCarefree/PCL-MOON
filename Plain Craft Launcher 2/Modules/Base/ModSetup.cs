@@ -63,6 +63,8 @@ public class ModSetup
             e => UiBackgroundBlur((int)e.Value!)));
         Config.Preference.Background.WallpaperSuitModeConfig.Observe(new ConfigObserver(ConfigEvent.Changed,
             e => UiBackgroundSuit((int)e.Value!)));
+        Config.Preference.Background.AutoAdaptThemeConfig.Observe(new ConfigObserver(ConfigEvent.Changed,
+            e => PageSetupUI.ApplyWallpaperThemeFromCurrent(allowModeSwitch: (bool)e.Value!)));
 
         // UI - Font
         Config.Preference.FontConfig.Observe(new ConfigObserver(ConfigEvent.Changed,
@@ -273,33 +275,40 @@ public class ModSetup
     // 背景图片
     public static void UiBackgroundOpacity(int value)
     {
-        ModMain.frmMain.ImgBack.Opacity = value / 1000d;
+        if (ModMain.frmMain?.ImgBack is null) return;
+        ModMain.frmMain.ImgBack.Opacity = Math.Clamp(value, 0, 1000) / 1000d;
     }
 
     public static void UiBackgroundBlur(int value)
     {
+        if (ModMain.frmMain?.ImgBack is null) return;
+        value = Math.Clamp(value, 0, 40);
         ModMain.frmMain.ImgBack.Effect = value == 0 ? null : new BlurEffect { Radius = value + 1 };
         ModMain.frmMain.ImgBack.Margin = new Thickness(-(value + 1) / 1.8d);
     }
 
     public static void UiBackgroundSuit(int value)
     {
-        if (ModMain.frmMain.ImgBack.Background is null)
+        if (ModMain.frmMain?.ImgBack?.Background is not ImageBrush brush || brush.ImageSource is null)
             return;
-        var width = ((ImageBrush)ModMain.frmMain.ImgBack.Background).ImageSource.Width;
-        var height = ((ImageBrush)ModMain.frmMain.ImgBack.Background).ImageSource.Height;
+        var width = brush.ImageSource.Width;
+        var height = brush.ImageSource.Height;
         if (value == 0)
         {
+            var hostWidth = ModMain.frmMain.PanForm?.ActualWidth ?? 0;
+            if (hostWidth <= 0) hostWidth = ModMain.frmMain.Width;
+            var hostHeight = ModMain.frmMain.PanForm?.ActualHeight ?? 0;
+            if (hostHeight <= 0) hostHeight = ModMain.frmMain.Height;
             // 智能：当图片较小时平铺，较大时适应
-            if (width < ModMain.frmMain.PanMain.ActualWidth / 2d && height < ModMain.frmMain.PanMain.ActualHeight / 2d)
+            if (width < hostWidth / 2d && height < hostHeight / 2d)
                 value = 4; // 平铺
             else
                 value = 2; // 适应
         }
 
-        ((ImageBrush)ModMain.frmMain.ImgBack.Background).TileMode = TileMode.None;
-        ((ImageBrush)ModMain.frmMain.ImgBack.Background).Viewport = new Rect(0d, 0d, 1d, 1d);
-        ((ImageBrush)ModMain.frmMain.ImgBack.Background).ViewportUnits = BrushMappingMode.RelativeToBoundingBox;
+        brush.TileMode = TileMode.None;
+        brush.Viewport = new Rect(0d, 0d, 1d, 1d);
+        brush.ViewportUnits = BrushMappingMode.RelativeToBoundingBox;
         switch (value)
         {
             case 1: // 居中

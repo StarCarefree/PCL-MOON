@@ -5,16 +5,61 @@ using System.Windows.Media;
 
 namespace PCL.Core.UI.Theme;
 
+/// <summary>自定义壁纸给统一调色板叠加的透底与动态强调色参数。</summary>
+public readonly record struct WallpaperPaletteConfig(
+    bool HasBackdrop,
+    bool AdaptAccent,
+    double AccentHue,
+    double AccentChroma)
+{
+    public static readonly WallpaperPaletteConfig None = new(false, false, 0, 0);
+}
+
 /// <summary>Shared charcoal/gold (dark) and frost-moon (light) palette for the native launcher and hybrid shell.</summary>
 public static class UnifiedDesktopPalette
 {
     private static readonly List<WeakReference<ResourceDictionary>> HybridDictionaries = [];
     private static readonly object HybridSnapshotLock = new();
+    private static readonly HashSet<ResourceDictionary> ManagedSnapshots = new(ReferenceEqualityComparer.Instance);
     private static ResourceDictionary? _darkHybridSnapshot;
     private static ResourceDictionary? _lightHybridSnapshot;
+    private static ResourceDictionary? _activeWallpaperSnapshot;
+    private static (bool IsDark, WallpaperPaletteConfig Wallpaper) _activeWallpaperKey;
 
     /// <summary>默认为深色模式，保证独立冒烟测试与未初始化态维持原外观。</summary>
     public static bool CurrentIsDarkMode { get; private set; } = true;
+
+    public static WallpaperPaletteConfig CurrentWallpaper { get; private set; } = WallpaperPaletteConfig.None;
+
+    public static void SetWallpaperPalette(WallpaperPaletteConfig config)
+    {
+        if (config.HasBackdrop)
+        {
+            var normalizedHue = config.AccentHue % 360.0;
+            if (normalizedHue < 0) normalizedHue += 360.0;
+            config = config with
+            {
+                AccentHue = normalizedHue,
+                AccentChroma = config.AdaptAccent ? Math.Clamp(config.AccentChroma, 0.08, 0.16) : 0
+            };
+        }
+        else
+        {
+            config = WallpaperPaletteConfig.None;
+        }
+
+        if (CurrentWallpaper == config) return;
+        CurrentWallpaper = config;
+        if (!config.HasBackdrop)
+        {
+            lock (HybridSnapshotLock)
+            {
+                _activeWallpaperSnapshot = null;
+                _activeWallpaperKey = default;
+            }
+        }
+        SyncRegisteredHybridDictionaries(CurrentIsDarkMode);
+    }
 
     public static void RegisterHybridDictionary(ResourceDictionary dictionary)
     {
@@ -90,6 +135,8 @@ public static class UnifiedDesktopPalette
             SetColorAndBrush(resources, "ControlBorder", "#DFE4EC");
             SetColorAndBrush(resources, "Shadow", "#171B21");
         }
+        if (CurrentWallpaper.HasBackdrop)
+            ApplyWallpaperNeutralOverlay(resources, isDark, CurrentWallpaper);
         ApplyHybrid(resources, isDark);
         SyncRegisteredHybridDictionaries(isDark);
     }
@@ -125,12 +172,31 @@ public static class UnifiedDesktopPalette
             SetColorAndBrush(resources, "Bg1", "#EBEEF4");
             SetColorAndBrush(resources, "SemiTransparent", "#01F3F5F8");
         }
+        if (CurrentWallpaper.HasBackdrop)
+            ApplyWallpaperAccentOverlay(resources, isDark, CurrentWallpaper);
         ApplyHybrid(resources, isDark);
         SyncRegisteredHybridDictionaries(isDark);
     }
 
     private static ResourceDictionary GetHybridSnapshot(bool isDark)
     {
+        if (CurrentWallpaper.HasBackdrop)
+        {
+            var key = (isDark, CurrentWallpaper);
+            lock (HybridSnapshotLock)
+            {
+                if (_activeWallpaperSnapshot is not null && _activeWallpaperKey == key)
+                    return _activeWallpaperSnapshot;
+                var snapshot = new ResourceDictionary();
+                PopulateHybridTokens(snapshot, isDark);
+                ApplyWallpaperHybridOverlay(snapshot, isDark, CurrentWallpaper);
+                ManagedSnapshots.Add(snapshot);
+                _activeWallpaperSnapshot = snapshot;
+                _activeWallpaperKey = key;
+                return snapshot;
+            }
+        }
+
         var cached = isDark ? _darkHybridSnapshot : _lightHybridSnapshot;
         if (cached is not null) return cached;
         lock (HybridSnapshotLock)
@@ -139,6 +205,7 @@ public static class UnifiedDesktopPalette
             if (cached is not null) return cached;
             var snapshot = new ResourceDictionary();
             PopulateHybridTokens(snapshot, isDark);
+            ManagedSnapshots.Add(snapshot);
             if (isDark) _darkHybridSnapshot = snapshot;
             else _lightHybridSnapshot = snapshot;
             return snapshot;
@@ -148,16 +215,18 @@ public static class UnifiedDesktopPalette
     public static void ApplyHybrid(ResourceDictionary resources, bool isDark)
     {
         var target = GetHybridSnapshot(isDark);
-        var other = isDark ? _lightHybridSnapshot : _darkHybridSnapshot;
         var merged = resources.MergedDictionaries;
-        var otherIndex = -1;
-        for (var i = 0; i < merged.Count; i++)
+        var managedIndex = -1;
+        lock (HybridSnapshotLock)
         {
-            if (ReferenceEquals(merged[i], target)) return;
-            if (other is not null && ReferenceEquals(merged[i], other)) otherIndex = i;
+            for (var i = 0; i < merged.Count; i++)
+            {
+                if (ReferenceEquals(merged[i], target)) return;
+                if (ManagedSnapshots.Contains(merged[i])) managedIndex = i;
+            }
         }
         // 单次原子替换，避免逐键写入触发多次全视觉树 DynamicResource 失效遍历
-        if (otherIndex >= 0) merged[otherIndex] = target;
+        if (managedIndex >= 0) merged[managedIndex] = target;
         else merged.Add(target);
     }
 
@@ -166,6 +235,7 @@ public static class UnifiedDesktopPalette
         if (isDark)
         {
             SetBrush(resources, "Hybrid.Background", "#111315");
+            SetBrush(resources, "Hybrid.PageCanvas", "#111315");
             SetBrush(resources, "Hybrid.Sidebar", "#0A0B0D");
             SetBrush(resources, "Hybrid.Titlebar", "#151719");
             SetBrush(resources, "Hybrid.Surface", "#1B1D21");
@@ -333,6 +403,7 @@ public static class UnifiedDesktopPalette
         {
             // 霜月清晖（冷月灰白 + 沉琥珀文字金 + 暖金主按钮）
             SetBrush(resources, "Hybrid.Background", "#F3F5F8");
+            SetBrush(resources, "Hybrid.PageCanvas", "#F3F5F8");
             SetBrush(resources, "Hybrid.Sidebar", "#E8ECF2");
             SetBrush(resources, "Hybrid.Titlebar", "#EDF0F5");
             SetBrush(resources, "Hybrid.Surface", "#FFFFFF");
@@ -496,6 +567,349 @@ public static class UnifiedDesktopPalette
             SetLinearGradient(resources, "Launch.MoonFill", new Point(0, 0), new Point(1, 1),
                 ("#F2BD60", 0), ("#D08926", 0.58), ("#9A600D", 1));
         }
+    }
+
+    private static void ApplyWallpaperNeutralOverlay(ResourceDictionary r, bool isDark, WallpaperPaletteConfig cfg)
+    {
+        var h = cfg.AccentHue;
+        var tintC = cfg.AdaptAccent ? (isDark ? 0.014 : 0.008) : 0.0;
+        var bgSolid = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.175 : 0.968, tintC, h)
+            : ParseColor(isDark ? "#111315" : "#F3F5F8");
+        var surfaceBase = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.218 : 0.992, tintC * 0.9, h)
+            : ParseColor(isDark ? "#1B1D21" : "#FFFFFF");
+        var surface2Base = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.258 : 0.946, tintC * 1.1, h)
+            : ParseColor(isDark ? "#24262A" : "#EBEEF4");
+        var borderBase = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.345 : 0.898, tintC * 1.4, h)
+            : ParseColor(isDark ? "#3A3D42" : "#DFE4EC");
+
+        SetColorAndBrush(r, "Background", bgSolid);
+        SetColorAndBrush(r, "TransparentBackground", WithAlpha(surfaceBase, isDark ? 0.76 : 0.80));
+        SetColorAndBrush(r, "HalfWhite", WithAlpha(surface2Base, isDark ? 0.80 : 0.84));
+        SetColorAndBrush(r, "SemiWhite", WithAlpha(surface2Base, isDark ? 0.82 : 0.86));
+        SetColorAndBrush(r, "White", WithAlpha(surfaceBase, isDark ? 0.78 : 0.82));
+        SetColorAndBrush(r, "ToolTip", WithAlpha(surface2Base, 0.94));
+        SetColorAndBrush(r, "ControlBorder", WithAlpha(borderBase, isDark ? 0.62 : 0.78));
+    }
+
+    private static void ApplyWallpaperAccentOverlay(ResourceDictionary r, bool isDark, WallpaperPaletteConfig cfg)
+    {
+        if (!cfg.AdaptAccent) return;
+        var p = DeriveAccentPalette(isDark, cfg.AccentHue, cfg.AccentChroma);
+        SetColorAndBrush(r, "2", p.Color2);
+        SetColorAndBrush(r, "3", p.Color3);
+        SetColorAndBrush(r, "4", p.Color4);
+        SetColorAndBrush(r, "5", p.Color5);
+        SetColorAndBrush(r, "6", p.Color6);
+        SetColorAndBrush(r, "7", p.Color7);
+        SetColorAndBrush(r, "8", p.Color8);
+        SetColorAndBrush(r, "Bg0", p.Bg0);
+        SetColorAndBrush(r, "Bg1", WithAlpha(p.Surface2, isDark ? 0.80 : 0.84));
+    }
+
+    private static void ApplyWallpaperHybridOverlay(ResourceDictionary r, bool isDark, WallpaperPaletteConfig cfg)
+    {
+        var h = cfg.AccentHue;
+        var tintC = cfg.AdaptAccent ? (isDark ? 0.014 : 0.008) : 0.0;
+        var bgSolid = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.175 : 0.968, tintC, h)
+            : ParseColor(isDark ? "#111315" : "#F3F5F8");
+        var sidebarBase = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.148 : 0.936, tintC * 1.1, h)
+            : ParseColor(isDark ? "#0A0B0D" : "#E8ECF2");
+        var titlebarBase = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.190 : 0.948, tintC, h)
+            : ParseColor(isDark ? "#151719" : "#EDF0F5");
+        var surfaceBase = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.218 : 0.992, tintC * 0.9, h)
+            : ParseColor(isDark ? "#1B1D21" : "#FFFFFF");
+        var surface2Base = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.258 : 0.946, tintC * 1.1, h)
+            : ParseColor(isDark ? "#24262A" : "#EBEEF4");
+        var browsePanelBase = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.222 : 0.992, tintC * 0.9, h)
+            : ParseColor(isDark ? "#1C1C1C" : "#FFFFFF");
+        var browseRaised2Base = cfg.AdaptAccent
+            ? LchColor(isDark ? 0.264 : 0.946, tintC * 1.0, h)
+            : ParseColor(isDark ? "#242424" : "#EBEEF4");
+
+        // 保持底层窗体不透明，仅页面画布与结构面半透明透出全局壁纸
+        SetBrush(r, "Hybrid.Background", bgSolid);
+        SetBrush(r, "Hybrid.PageCanvas", WithAlpha(bgSolid, isDark ? 0.14 : 0.16));
+        SetBrush(r, "Hybrid.Sidebar", WithAlpha(sidebarBase, isDark ? 0.74 : 0.78));
+        SetBrush(r, "Hybrid.Titlebar", WithAlpha(titlebarBase, isDark ? 0.66 : 0.72));
+        SetBrush(r, "Hybrid.Surface", WithAlpha(surfaceBase, isDark ? 0.76 : 0.80));
+        SetBrush(r, "Hybrid.Surface2", WithAlpha(surface2Base, isDark ? 0.80 : 0.84));
+        SetBrush(r, "Hybrid.SurfaceHover", WithAlpha(surface2Base, isDark ? 0.78 : 0.82));
+        SetBrush(r, "Hybrid.SurfaceActive", WithAlpha(surface2Base, isDark ? 0.82 : 0.86));
+        SetBrush(r, "Hybrid.ControlBg", WithAlpha(surface2Base, isDark ? 0.78 : 0.82));
+        SetBrush(r, "Hybrid.ControlHover", WithAlpha(surface2Base, isDark ? 0.84 : 0.86));
+        SetBrush(r, "Hybrid.SelectedBg", WithAlpha(surface2Base, isDark ? 0.82 : 0.86));
+        SetBrush(r, "Hybrid.BrowseBg", WithAlpha(bgSolid, isDark ? 0.14 : 0.16));
+        SetBrush(r, "Hybrid.BrowsePanel", WithAlpha(browsePanelBase, isDark ? 0.76 : 0.80));
+        SetBrush(r, "Hybrid.BrowseBar", WithAlpha(browseRaised2Base, isDark ? 0.78 : 0.82));
+
+        SetBrush(r, "Browse.Canvas", WithAlpha(bgSolid, isDark ? 0.14 : 0.16));
+        SetBrush(r, "Browse.Raised", WithAlpha(browsePanelBase, isDark ? 0.76 : 0.80));
+        SetBrush(r, "Browse.Raised2", WithAlpha(browseRaised2Base, isDark ? 0.80 : 0.84));
+        SetBrush(r, "Browse.FilterBg", WithAlpha(browsePanelBase, isDark ? 0.76 : 0.80));
+        SetBrush(r, "Browse.RecBg", WithAlpha(browsePanelBase, isDark ? 0.76 : 0.80));
+        SetBrush(r, "Browse.ChipBg", WithAlpha(browseRaised2Base, isDark ? 0.78 : 0.82));
+        SetBrush(r, "Browse.CardHoverBg", WithAlpha(browseRaised2Base, isDark ? 0.82 : 0.86));
+        SetBrush(r, "Browse.GhostBg", WithAlpha(browseRaised2Base, isDark ? 0.78 : 0.82));
+        SetBrush(r, "Browse.InputBg", WithAlpha(isDark ? ParseColor("#101215") : surfaceBase, isDark ? 0.80 : 0.86));
+        SetBrush(r, "Browse.PopupBg", WithAlpha(browsePanelBase, 0.94));
+        SetBrush(r, "Browse.RecHoverBg", WithAlpha(browseRaised2Base, isDark ? 0.80 : 0.84));
+
+        if (!cfg.AdaptAccent)
+        {
+            var heroAlpha = isDark ? 0.80 : 0.82;
+            SetLinearGradientColors(r, "Dashboard.HeroBg", new Point(0, 0), new Point(1, 1),
+                (WithAlpha(ParseColor(isDark ? "#252B2D" : "#E8EEF6"), heroAlpha), 0),
+                (WithAlpha(ParseColor(isDark ? "#171B1E" : "#F5F7FA"), heroAlpha), 0.65),
+                (WithAlpha(ParseColor(isDark ? "#302A20" : "#F5EEE0"), heroAlpha), 1));
+            return;
+        }
+
+        var p = DeriveAccentPalette(isDark, h, cfg.AccentChroma);
+        SetBrush(r, "Hybrid.Accent", p.Accent);
+        SetBrush(r, "Hybrid.AccentHot", p.AccentHot);
+        SetBrush(r, "Hybrid.AccentSoft", WithAlpha(p.AccentSoft, isDark ? 0.80 : 0.84));
+        SetBrush(r, "Hybrid.AccentSoftStrong", WithAlpha(p.AccentSoftStrong, isDark ? 0.84 : 0.88));
+        SetBrush(r, "Hybrid.AccentBorder", p.AccentBorder);
+        SetBrush(r, "Hybrid.AccentBorderStrong", p.AccentBorderStrong);
+        SetBrush(r, "Hybrid.NavActiveFg", isDark ? p.Accent : ParseColor("#171B21"));
+        SetBrush(r, "Hybrid.SelectedBg", WithAlpha(p.SelectedBg, isDark ? 0.82 : 0.86));
+        SetBrush(r, "Hybrid.SelectedBorder", p.AccentBorder);
+        SetBrush(r, "Hybrid.SelectedText", isDark ? LchColor(0.90, p.Chroma * 0.35, h) : ParseColor("#171B21"));
+        SetBrush(r, "Hybrid.SelectedMarker", p.Accent);
+        SetBrush(r, "Hybrid.Button", p.Button);
+        SetBrush(r, "Hybrid.ButtonHover", p.ButtonHover);
+        SetBrush(r, "Hybrid.ButtonInk", p.ButtonInk);
+        SetBrush(r, "Hybrid.GearHoverBg", WithAlpha(p.AccentSoft, 0.90));
+        SetBrush(r, "Hybrid.ScrollThumbHoverBg", p.AccentBorderStrong);
+        SetBrush(r, "Hybrid.ScrollThumbDragBg", p.Accent);
+        SetBrush(r, "Hybrid.LogWarn", p.Accent);
+        SetBrush(r, "Hybrid.BrowseGold", p.Accent);
+        SetBrush(r, "Hybrid.BrowseTabActive", WithAlpha(p.AccentSoft, isDark ? 0.84 : 0.86));
+
+        SetBrush(r, "Browse.Gold", p.Accent);
+        SetBrush(r, "Browse.GoldHot", p.AccentHot);
+        SetBrush(r, "Browse.GoldDeep", p.Color5);
+        SetBrush(r, "Browse.FocusRing", p.Accent);
+        SetBrush(r, "Browse.Button", p.Button);
+        SetBrush(r, "Browse.ButtonBorder", p.AccentBorderStrong);
+        SetBrush(r, "Browse.ButtonHover", p.ButtonHover);
+        SetBrush(r, "Browse.ButtonHoverBorder", p.AccentHot);
+        SetBrush(r, "Browse.ButtonPressed", p.Color5);
+        SetBrush(r, "Browse.ButtonInk", p.ButtonInk);
+        SetBrush(r, "Browse.StatusDotLive", p.Accent);
+        SetBrush(r, "Browse.BtnHoverBorder", p.AccentBorderStrong);
+        SetBrush(r, "Browse.TabActiveBg", WithAlpha(p.AccentSoft, isDark ? 0.84 : 0.88));
+        SetBrush(r, "Browse.TabActiveBorder", p.AccentBorder);
+        SetBrush(r, "Browse.TabActiveFg", isDark ? LchColor(0.88, p.Chroma * 0.45, h) : ParseColor("#171B21"));
+        SetBrush(r, "Browse.ChipCheckedBg", WithAlpha(p.AccentSoft, isDark ? 0.84 : 0.88));
+        SetBrush(r, "Browse.ChipCheckedBorder", p.Accent);
+        SetBrush(r, "Browse.PopupItemCheckedBg", WithAlpha(p.AccentSoft, 0.92));
+        SetBrush(r, "Browse.PopupItemCheckedFg", isDark ? p.Accent : ParseColor("#171B21"));
+        SetBrush(r, "Browse.CardHoverBorder", p.AccentBorderStrong);
+        SetBrush(r, "Browse.CardHoverRing", WithAlpha(p.Accent, 0.22));
+        SetBrush(r, "Browse.BadgeGoldBg", WithAlpha(p.AccentSoft, isDark ? 0.86 : 0.90));
+        SetBrush(r, "Browse.BadgeGoldBorder", p.AccentBorder);
+        SetBrush(r, "Browse.BadgeGoldFg", isDark ? LchColor(0.90, p.Chroma * 0.35, h) : p.AccentHot);
+        SetBrush(r, "Browse.PillUpdateBorder", p.AccentBorder);
+        SetBrush(r, "Browse.PillUpdateFg", p.Accent);
+        SetBrush(r, "Browse.RecSelectedBorder", WithAlpha(p.Accent, 0.48));
+        SetBrush(r, "Browse.RecSelectedThumbBorder", WithAlpha(p.Accent, 0.40));
+        SetBrush(r, "Browse.RecSelectedTitle", isDark ? LchColor(0.90, p.Chroma * 0.35, h) : ParseColor("#171B21"));
+        SetLinearGradientColors(r, "Browse.RecSelectedBg", new Point(0, 0), new Point(1, 0),
+            (WithAlpha(p.Accent, isDark ? 0.16 : 0.14), 0),
+            (WithAlpha(p.Accent, 0.06), 0.55),
+            (WithAlpha(browseRaised2Base, isDark ? 0.82 : 0.86), 1));
+        SetLinearGradientColors(r, "Browse.RecSelectedMarker", new Point(0, 0), new Point(0, 1),
+            (p.Accent, 0), (p.Accent, 1));
+        SetBrush(r, "Browse.SponsorOfferBg", WithAlpha(p.AccentSoft, isDark ? 0.88 : 0.92));
+        SetBrush(r, "Browse.SponsorOfferBorder", p.AccentBorder);
+        SetBrush(r, "Browse.SponsorOfferMain", p.Accent);
+        SetBrush(r, "Browse.SponsorOfferSub", p.AccentHot);
+        SetBrush(r, "Browse.UrlWarn", p.Accent);
+
+        SetBrush(r, "Dashboard.ButtonPressedBg", WithAlpha(p.AccentSoft, 0.88));
+        SetBrush(r, "Dashboard.FilterSelectedBg", WithAlpha(p.AccentSoft, 0.88));
+        SetBrush(r, "Dashboard.EditBarBg", WithAlpha(p.AccentSoftStrong, 0.88));
+        SetBrush(r, "Dashboard.HeroBorder", p.AccentBorder);
+        SetBrush(r, "Dashboard.HeroKicker", p.Accent);
+        SetLinearGradientColors(r, "Dashboard.HeroBg", new Point(0, 0), new Point(1, 1),
+            (WithAlpha(LchColor(isDark ? 0.25 : 0.94, p.Chroma * 0.22, h), isDark ? 0.80 : 0.82), 0),
+            (WithAlpha(surfaceBase, isDark ? 0.78 : 0.80), 0.62),
+            (WithAlpha(LchColor(isDark ? 0.27 : 0.93, p.Chroma * 0.30, h), isDark ? 0.82 : 0.84), 1));
+        SetBrush(r, "LaunchDock.Border", p.AccentBorder);
+    }
+
+    private readonly record struct DerivedAccentPalette(
+        double Chroma,
+        Color Surface2,
+        Color Accent,
+        Color AccentHot,
+        Color AccentSoft,
+        Color AccentSoftStrong,
+        Color AccentBorder,
+        Color AccentBorderStrong,
+        Color SelectedBg,
+        Color Button,
+        Color ButtonHover,
+        Color ButtonInk,
+        Color Color2,
+        Color Color3,
+        Color Color4,
+        Color Color5,
+        Color Color6,
+        Color Color7,
+        Color Color8,
+        Color Bg0);
+
+    private static DerivedAccentPalette DeriveAccentPalette(bool isDark, double hue, double chroma)
+    {
+        var c = Math.Clamp(chroma, 0.08, 0.16);
+        var darkInk = ParseColor("#14161A");
+        var lightInk = ParseColor("#F7F8FA");
+        var refSurface = isDark ? LchColor(0.22, 0.012, hue) : LchColor(0.99, 0.008, hue);
+
+        if (isDark)
+        {
+            var accent = EnsureContrast(0.78, c, hue, refSurface, 4.5, lighten: true);
+            var accentHot = EnsureContrast(0.86, c * 0.85, hue, refSurface, 4.5, lighten: true);
+            var button = LchColor(0.75, c, hue);
+            var buttonHover = LchColor(0.82, c * 0.9, hue);
+            var buttonInk = PickHighContrastInk(button, darkInk, lightInk);
+            var surface2 = LchColor(0.258, 0.015, hue);
+            var soft = LchColor(0.26, c * 0.32, hue);
+            var softStrong = LchColor(0.24, c * 0.42, hue);
+            var border = LchColor(0.40, c * 0.45, hue);
+            var borderStrong = LchColor(0.52, c * 0.55, hue);
+            var selectedBg = LchColor(0.25, c * 0.25, hue);
+            return new DerivedAccentPalette(
+                Chroma: c,
+                Surface2: surface2,
+                Accent: accent,
+                AccentHot: accentHot,
+                AccentSoft: soft,
+                AccentSoftStrong: softStrong,
+                AccentBorder: border,
+                AccentBorderStrong: borderStrong,
+                SelectedBg: selectedBg,
+                Button: button,
+                ButtonHover: buttonHover,
+                ButtonInk: buttonInk,
+                Color2: EnsureContrast(0.72, c * 0.92, hue, refSurface, 4.5, lighten: true),
+                Color3: accent,
+                Color4: accentHot,
+                Color5: LchColor(0.58, c * 0.82, hue),
+                Color6: LchColor(0.38, c * 0.48, hue),
+                Color7: LchColor(0.29, c * 0.32, hue),
+                Color8: LchColor(0.22, c * 0.20, hue),
+                Bg0: LchColor(0.54, c * 0.65, hue));
+        }
+        else
+        {
+            var accent = EnsureContrast(0.46, c, hue, refSurface, 4.5, lighten: false);
+            var accentHot = EnsureContrast(0.39, c * 1.05, hue, refSurface, 4.5, lighten: false);
+            var button = LchColor(0.66, c, hue);
+            var buttonHover = LchColor(0.59, c * 1.02, hue);
+            var buttonInk = PickHighContrastInk(button, darkInk, lightInk);
+            var surface2 = LchColor(0.946, 0.010, hue);
+            var soft = LchColor(0.94, c * 0.26, hue);
+            var softStrong = LchColor(0.97, c * 0.16, hue);
+            var border = LchColor(0.80, c * 0.42, hue);
+            var borderStrong = LchColor(0.68, c * 0.56, hue);
+            var selectedBg = LchColor(0.96, c * 0.20, hue);
+            return new DerivedAccentPalette(
+                Chroma: c,
+                Surface2: surface2,
+                Accent: accent,
+                AccentHot: accentHot,
+                AccentSoft: soft,
+                AccentSoftStrong: softStrong,
+                AccentBorder: border,
+                AccentBorderStrong: borderStrong,
+                SelectedBg: selectedBg,
+                Button: button,
+                ButtonHover: buttonHover,
+                ButtonInk: buttonInk,
+                Color2: accent,
+                Color3: accentHot,
+                Color4: LchColor(0.55, c * 0.90, hue),
+                Color5: LchColor(0.68, c * 0.68, hue),
+                Color6: LchColor(0.88, c * 0.36, hue),
+                Color7: soft,
+                Color8: softStrong,
+                Bg0: LchColor(0.64, c * 0.60, hue));
+        }
+    }
+
+    private static Color EnsureContrast(double startL, double chroma, double hue, Color background, double minRatio, bool lighten)
+    {
+        var l = startL;
+        var candidate = LchColor(l, chroma, hue);
+        for (var i = 0; i < 24; i++)
+        {
+            if (WallpaperThemeAnalyzer.GetContrastRatio(candidate, background) >= minRatio)
+                return candidate;
+            l = lighten ? Math.Min(0.97, l + 0.025) : Math.Max(0.18, l - 0.025);
+            candidate = LchColor(l, chroma, hue);
+        }
+        return candidate;
+    }
+
+    private static Color PickHighContrastInk(Color background, Color darkInk, Color lightInk)
+        => WallpaperThemeAnalyzer.GetContrastRatio(background, darkInk) >= WallpaperThemeAnalyzer.GetContrastRatio(background, lightInk)
+            ? darkInk
+            : lightInk;
+
+    private static Color LchColor(double l, double c, double h, double alpha = 1.0)
+    {
+        var lab = LabColor.FromLch(Math.Clamp(l, 0, 1), Math.Max(0, c), h, Math.Clamp(alpha, 0, 1));
+        var (a, r, g, b) = lab.ToScRgb();
+        return Color.FromScRgb(a, Math.Clamp(r, 0f, 1f), Math.Clamp(g, 0f, 1f), Math.Clamp(b, 0f, 1f));
+    }
+
+    private static Color ParseColor(string hex) => (Color)ColorConverter.ConvertFromString(hex);
+
+    private static Color WithAlpha(Color color, double alpha)
+        => Color.FromArgb((byte)Math.Clamp(Math.Round(alpha * 255.0), 0, 255), color.R, color.G, color.B);
+
+    private static void SetColorAndBrush(ResourceDictionary resources, string suffix, Color color)
+    {
+        var colorKey = "ColorObject" + suffix;
+        var brushKey = "ColorBrush" + suffix;
+        if (!resources.Contains(colorKey) || resources[colorKey] is not Color existingColor || existingColor != color)
+            resources[colorKey] = color;
+        if (resources.Contains(brushKey) && resources[brushKey] is SolidColorBrush existingBrush && existingBrush.Color == color)
+            return;
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        resources[brushKey] = brush;
+    }
+
+    private static void SetBrush(ResourceDictionary resources, string key, Color color)
+    {
+        if (resources.Contains(key) && resources[key] is SolidColorBrush existing && existing.Color == color)
+            return;
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        resources[key] = brush;
+    }
+
+    private static void SetLinearGradientColors(ResourceDictionary resources, string key, Point start, Point end, params (Color Color, double Offset)[] stops)
+    {
+        var brush = new LinearGradientBrush { StartPoint = start, EndPoint = end };
+        foreach (var (color, offset) in stops)
+            brush.GradientStops.Add(new GradientStop(color, offset));
+        brush.Freeze();
+        resources[key] = brush;
     }
 
     private static void SyncRegisteredHybridDictionaries(bool isDark)

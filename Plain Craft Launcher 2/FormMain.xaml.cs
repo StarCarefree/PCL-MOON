@@ -98,8 +98,8 @@ public partial class FormMain
             IsHitTestVisible = false,
             Visibility = Visibility.Visible,
             Volume = 0,
-            Width = PanMain?.Width ?? Width,
-            Height = PanBack is not null ? PanBack.ActualHeight + 0.001d : Height
+            Width = PanForm?.ActualWidth > 0 ? PanForm.ActualWidth : Width,
+            Height = PanForm?.ActualHeight > 0 ? PanForm.ActualHeight : Height
         };
         video.MediaEnded += VideoEnded;
         ImgBack.Children.Add(video);
@@ -825,9 +825,11 @@ public partial class FormMain
 
             if (VideoBack is { } video)
             {
-                video.Width = PanMain.Width;
+                video.Width = formWidth;
                 video.Height = formHeight;
             }
+            if (ImgBack?.Background is ImageBrush && Config.Preference.Background.WallpaperSuitMode == 0)
+                ModSetup.UiBackgroundSuit(0);
         }
 
         if (WindowState == WindowState.Maximized)

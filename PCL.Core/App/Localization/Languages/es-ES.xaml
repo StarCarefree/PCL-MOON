@@ -37,4 +37,19 @@
     <sys:String x:Key="SystemTemp.VersionDirectoryNotAllowed">El directorio de versión no puede estar en la carpeta temporal del sistema. Elija otra ruta.</sys:String>
     <sys:String x:Key="SystemTemp.InstallerNotAllowed">El instalador no puede guardarse en la carpeta temporal del sistema. Elija otra ruta.</sys:String>
     <sys:String x:Key="Launch.Home.AccountRequiredHint">¡Inicia sesión o añade una cuenta para jugar!</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.Filter">Imágenes(*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage">Elegir fondo</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage.ToolTip">Elige una imagen local como fondo global del lanzador en la barra lateral, barra de título y todas las páginas</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearCustom">Restablecer fondo</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme">Adaptar tema automáticamente a la imagen</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme.ToolTip">Analiza el brillo y tono dominante para cambiar entre modo oscuro/claro y generar acentos armoniosos</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptyHint">Sin fondo personalizado</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptySubHint">Se aplica globalmente con opacidad ajustable y adaptación automática del tema</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.CustomActive">Actual: {0}</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.FolderActive">Aleatorio de carpeta: {0} ({1} elementos)</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedSuccess">Fondo global personalizado aplicado</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedWithTheme">Fondo aplicado · tema «{0}» adaptado</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearedCustom">Fondo predeterminado restaurado</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeDarkName">Oscuro</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeLightName">Claro</sys:String>
 </ResourceDictionary>

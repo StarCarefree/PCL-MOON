@@ -3415,6 +3415,21 @@ IPv6 優先：-Djava.net.preferIPv6Stack=true</sys:String>
     <sys:String x:Key="Setup.Ui.Background.Title">背景內容</sys:String>
     <sys:String x:Key="Setup.Ui.Background.TitleDefault">背景圖片/影片</sys:String>
     <sys:String x:Key="Setup.Ui.Background.TitleWithCount">背景圖片/影片（{0} 張）</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.Filter">圖片檔案(*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage">選擇背景圖片</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.SelectImage.ToolTip">選擇一張本機圖片作為啟動器全域背景，覆蓋側邊欄、標題列、主頁與各功能頁面</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearCustom">恢復預設背景</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme">依據背景圖片自動適配主題</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AutoTheme.ToolTip">選圖時自動分析圖片明暗與主色調，切換匹配的深淺模式並產生協調的強調色</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptyHint">尚未設定自訂背景圖片</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.EmptySubHint">套用後將全域顯示於側邊欄、標題列及所有頁面，支援透明度與主題自動適配</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.CustomActive">目前背景：{0}</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.FolderActive">圖庫隨機：{0}（共 {1} 項）</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedSuccess">已套用自訂全域背景圖片</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.AppliedWithTheme">已套用背景並自動適配「{0}」主題</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ClearedCustom">已恢復預設純色背景</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeDarkName">深色</sys:String>
+    <sys:String x:Key="Setup.Ui.Background.ThemeLightName">淺色</sys:String>
 
     <!-- Setup.Ui.Background.Suit -->
 

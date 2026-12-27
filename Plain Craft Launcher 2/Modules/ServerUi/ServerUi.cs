@@ -43,7 +43,7 @@ internal static class ServerUi
         };
         if (!root.Resources.MergedDictionaries.Contains(theme))
             root.Resources.MergedDictionaries.Add(theme);
-        root.SetResourceReference(Control.BackgroundProperty, "Hybrid.Background");
+        root.SetResourceReference(Control.BackgroundProperty, root is Window ? "Hybrid.Background" : "Hybrid.PageCanvas");
         root.SetResourceReference(Control.ForegroundProperty, "Hybrid.Text");
         root.SetResourceReference(Control.FontFamilyProperty, "LaunchFontFamily");
         void SharePalette()
