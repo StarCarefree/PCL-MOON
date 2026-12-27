@@ -67,10 +67,13 @@ internal sealed partial class PackUpdateDownloadWindow
     private NetdiskShareFile? _downloadedNetdiskFile;
     private bool _netdiskMode;
 
+    private LauncherLibrary? _fallbackLibrary;
+
     private NetdiskShareFile? SelectedNetdiskFile =>
         (_netdiskList.SelectedItem as NetdiskListItem)?.Entry is { Directory: false } entry ? entry.ShareFile : null;
 
-    private LauncherLibrary GetSharedLibrary() => ModMain.frmMain?.WebUi?.Library ?? new LauncherLibrary();
+    private LauncherLibrary GetSharedLibrary() =>
+        ModMain.frmMain?.WebUi?.Library ?? (_fallbackLibrary ??= new LauncherLibrary());
 
     private void SetMode(bool netdiskMode)
     {
@@ -490,7 +493,20 @@ internal sealed partial class PackUpdateDownloadWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         ServerUi.ApplyTheme(dialog);
-        var cts = new CancellationTokenSource();
+        CancellationTokenSource? cts = new();
+        var dialogClosed = false;
+        CancellationTokenSource? ResetCts(bool createNew)
+        {
+            if (createNew && dialogClosed) return null;
+            var next = createNew ? new CancellationTokenSource() : null;
+            var prev = Interlocked.Exchange(ref cts, next);
+            if (prev is not null)
+            {
+                try { prev.Cancel(); } catch { }
+                prev.Dispose();
+            }
+            return next;
+        }
         var body = new StackPanel { Margin = new Thickness(24) };
         var status = ServerUi.Text("请按提示完成登录。", 12, muted: true);
         body.Children.Add(ServerUi.Text($"登录 {NetdiskLabel(kind)}", 18));
@@ -506,14 +522,17 @@ internal sealed partial class PackUpdateDownloadWindow
             body.Children.Add(remember);
             var loginBtn = ServerUi.Button("登录", async (_, _) =>
             {
+                var current = Volatile.Read(ref cts);
+                if (dialogClosed || current is null) return;
                 status.Text = "正在登录……";
                 try
                 {
-                    await lib.LoginPan123PasswordAsync(userBox.Text.Trim(), pwdBox.Password, remember.IsChecked == true, cts.Token);
+                    await lib.LoginPan123PasswordAsync(userBox.Text.Trim(), pwdBox.Password, remember.IsChecked == true, current.Token);
                     pwdBox.Clear();
-                    dialog.DialogResult = true;
+                    if (!dialogClosed) dialog.DialogResult = true;
                 }
-                catch (Exception ex) { status.Text = ex.Message; }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { if (!dialogClosed) status.Text = ex.Message; }
             }, primary: true);
             body.Children.Add(loginBtn);
             var exp = new Expander { Header = "遇到安全验证？粘贴网页 authorToken 登录", Margin = new Thickness(0, 8, 0, 0) };
@@ -521,18 +540,21 @@ internal sealed partial class PackUpdateDownloadWindow
             var tokBox = ServerUi.Field(tokPanel, "authorToken", "");
             tokPanel.Children.Add(ServerUi.Button("提交 authorToken", async (_, _) =>
             {
+                var current = Volatile.Read(ref cts);
+                if (dialogClosed || current is null) return;
                 status.Text = "正在校验……";
                 try
                 {
-                    await lib.LoginPan123TokenAsync(tokBox.Text.Trim(), cts.Token);
+                    await lib.LoginPan123TokenAsync(tokBox.Text.Trim(), current.Token);
                     tokBox.Clear();
-                    dialog.DialogResult = true;
+                    if (!dialogClosed) dialog.DialogResult = true;
                 }
-                catch (Exception ex) { status.Text = ex.Message; }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { if (!dialogClosed) status.Text = ex.Message; }
             }));
             exp.Content = tokPanel;
             body.Children.Add(exp);
-            dialog.Closed += (_, _) => { pwdBox.Clear(); tokBox.Clear(); cts.Cancel(); cts.Dispose(); };
+            dialog.Closed += (_, _) => { dialogClosed = true; pwdBox.Clear(); tokBox.Clear(); ResetCts(createNew: false); };
         }
         else if (kind == NetdiskProviderKind.Baidu)
         {
@@ -549,8 +571,9 @@ internal sealed partial class PackUpdateDownloadWindow
             body.Children.Add(qrFrame);
             async Task RunQrAsync()
             {
-                cts.Cancel(); cts.Dispose(); cts = new CancellationTokenSource();
-                var tok = cts.Token;
+                var current = ResetCts(createNew: true);
+                if (current is null) return;
+                var tok = current.Token;
                 try
                 {
                     status.Text = "正在获取登录二维码……";
@@ -559,27 +582,32 @@ internal sealed partial class PackUpdateDownloadWindow
                     {
                         var bytes = await QrImageHttp.GetByteArrayAsync(qr.ImageUrl, tok);
                         var bmp = new BitmapImage();
-                        bmp.BeginInit(); bmp.StreamSource = new MemoryStream(bytes); bmp.CacheOption = BitmapCacheOption.OnLoad; bmp.EndInit(); bmp.Freeze();
-                        qrImage.Source = bmp;
+                        using (var ms = new MemoryStream(bytes))
+                        {
+                            bmp.BeginInit(); bmp.StreamSource = ms; bmp.CacheOption = BitmapCacheOption.OnLoad; bmp.EndInit(); bmp.Freeze();
+                        }
+                        if (!tok.IsCancellationRequested && !dialogClosed) qrImage.Source = bmp;
                     }
+                    if (tok.IsCancellationRequested || dialogClosed) return;
                     status.Text = "请使用百度网盘 App 扫码并确认登录……";
-                    while (!tok.IsCancellationRequested)
+                    while (!tok.IsCancellationRequested && !dialogClosed)
                     {
                         var poll = await lib.PollBaiduQrAsync(qr, tok);
+                        if (tok.IsCancellationRequested || dialogClosed) return;
                         if (poll.State == BaiduQrPollState.Scanned) status.Text = "已扫码，请在手机百度网盘 App 中确认……";
                         else if (poll.State == BaiduQrPollState.Expired) { status.Text = "二维码已过期，请点击刷新。"; return; }
                         else if (poll.State == BaiduQrPollState.Confirmed)
                         {
                             status.Text = "正在完成登录……";
                             await lib.CompleteBaiduQrAsync(poll, tok);
-                            dialog.DialogResult = true;
+                            if (!dialogClosed) dialog.DialogResult = true;
                             return;
                         }
                         await Task.Delay(2000, tok);
                     }
                 }
                 catch (OperationCanceledException) { }
-                catch (Exception ex) { status.Text = ex.Message; }
+                catch (Exception ex) { if (!dialogClosed) status.Text = ex.Message; }
             }
             body.Children.Add(ServerUi.Button("刷新二维码", async (_, _) => await RunQrAsync()));
             var exp = new Expander { Header = "或手动粘贴百度网盘 Cookie（需包含 BDUSS）", Margin = new Thickness(0, 8, 0, 0) };
@@ -587,19 +615,22 @@ internal sealed partial class PackUpdateDownloadWindow
             var ckBox = ServerUi.Field(ckPanel, "Cookie", "", multiline: true);
             ckPanel.Children.Add(ServerUi.Button("提交 Cookie", async (_, _) =>
             {
+                var current = Volatile.Read(ref cts);
+                if (dialogClosed || current is null) return;
                 status.Text = "正在校验 Cookie……";
                 try
                 {
-                    await lib.LoginBaiduCookieAsync(ckBox.Text.Trim(), cts.Token);
+                    await lib.LoginBaiduCookieAsync(ckBox.Text.Trim(), current.Token);
                     ckBox.Clear();
-                    dialog.DialogResult = true;
+                    if (!dialogClosed) dialog.DialogResult = true;
                 }
-                catch (Exception ex) { status.Text = ex.Message; }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { if (!dialogClosed) status.Text = ex.Message; }
             }));
             exp.Content = ckPanel;
             body.Children.Add(exp);
             dialog.Loaded += async (_, _) => await RunQrAsync();
-            dialog.Closed += (_, _) => { qrImage.Source = null; ckBox.Clear(); cts.Cancel(); cts.Dispose(); };
+            dialog.Closed += (_, _) => { dialogClosed = true; qrImage.Source = null; ckBox.Clear(); ResetCts(createNew: false); };
         }
         else
         {
@@ -608,39 +639,45 @@ internal sealed partial class PackUpdateDownloadWindow
             var codeBox = ServerUi.Field(codePanel, "授权码（如未能自动完成可手动粘贴）", "");
             var submitBtn = ServerUi.Button("提交授权码", async (_, _) =>
             {
-                if (start is null) return;
+                var current = Volatile.Read(ref cts);
+                if (start is null || dialogClosed || current is null) return;
                 status.Text = "正在校验授权码……";
                 try
                 {
-                    await lib.CompleteQuarkAuthCodeAsync(start, codeBox.Text.Trim(), cts.Token);
+                    await lib.CompleteQuarkAuthCodeAsync(start, codeBox.Text.Trim(), current.Token);
                     codeBox.Clear();
-                    dialog.DialogResult = true;
+                    if (!dialogClosed) dialog.DialogResult = true;
                 }
-                catch (Exception ex) { status.Text = ex.Message; }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { if (!dialogClosed) status.Text = ex.Message; }
             });
             codePanel.Children.Add(submitBtn);
             body.Children.Add(codePanel);
             dialog.Loaded += async (_, _) =>
             {
+                var current = Volatile.Read(ref cts);
+                if (dialogClosed || current is null) return;
+                var tok = current.Token;
                 try
                 {
                     status.Text = "正在打开夸克授权页……";
-                    start = await lib.BeginQuarkAuthorizeAsync(cts.Token);
+                    start = await lib.BeginQuarkAuthorizeAsync(tok);
+                    if (tok.IsCancellationRequested || dialogClosed) return;
                     QuarkClientLaunch.TryOpenAuthorizePage(start.PageUrl);
                     status.Text = "请在浏览器中完成夸克授权……";
                     var deadline = DateTime.UtcNow.AddMinutes(3);
-                    while (DateTime.UtcNow < deadline && !cts.Token.IsCancellationRequested)
+                    while (DateTime.UtcNow < deadline && !tok.IsCancellationRequested && !dialogClosed)
                     {
-                        var sess = await lib.PollQuarkAuthorizeAsync(start, cts.Token);
-                        if (sess is not null) { dialog.DialogResult = true; return; }
-                        await Task.Delay(2000, cts.Token);
+                        var sess = await lib.PollQuarkAuthorizeAsync(start, tok);
+                        if (sess is not null) { if (!dialogClosed) dialog.DialogResult = true; return; }
+                        await Task.Delay(2000, tok);
                     }
-                    if (!cts.Token.IsCancellationRequested) status.Text = "授权超时，可关闭重试或手动粘贴授权码。";
+                    if (!tok.IsCancellationRequested && !dialogClosed) status.Text = "授权超时，可关闭重试或手动粘贴授权码。";
                 }
                 catch (OperationCanceledException) { }
-                catch (Exception ex) { status.Text = ex.Message; }
+                catch (Exception ex) { if (!dialogClosed) status.Text = ex.Message; }
             };
-            dialog.Closed += (_, _) => { codeBox.Clear(); cts.Cancel(); cts.Dispose(); };
+            dialog.Closed += (_, _) => { dialogClosed = true; codeBox.Clear(); ResetCts(createNew: false); };
         }
 
         dialog.Content = body;

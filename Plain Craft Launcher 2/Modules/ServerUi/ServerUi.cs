@@ -32,13 +32,17 @@ internal static class ServerUi
     private static readonly Dictionary<string, ServerControlWindow> Windows = new();
 
     private static readonly HashSet<ServerSession> Sessions = [];
+    [ThreadStatic]
+    private static ResourceDictionary? _sharedTheme;
 
     internal static void ApplyTheme(Control root)
     {
-        root.Resources.MergedDictionaries.Add(new ResourceDictionary
+        var theme = _sharedTheme ??= new ResourceDictionary
         {
             Source = new Uri("/Plain Craft Launcher 2;component/Modules/ServerUi/ServerTheme.xaml", UriKind.Relative)
-        });
+        };
+        if (!root.Resources.MergedDictionaries.Contains(theme))
+            root.Resources.MergedDictionaries.Add(theme);
         root.SetResourceReference(Control.BackgroundProperty, "Hybrid.Background");
         root.SetResourceReference(Control.ForegroundProperty, "Hybrid.Text");
         root.SetResourceReference(Control.FontFamilyProperty, "LaunchFontFamily");
