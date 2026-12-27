@@ -472,7 +472,7 @@ Translation: {1}</sys:String>
     <sys:String x:Key="Download.Comp.Detail.DownloadFile">Download file</sys:String>
     <sys:String x:Key="Download.Comp.Detail.DownloadModpackFile">Download modpack file</sys:String>
     <sys:String x:Key="Download.Comp.Detail.DownloadResource">{0} download: {1}</sys:String>
-    <sys:String x:Key="Download.Comp.Detail.DownloadWorldFile">Download world file</sys:String>
+    <sys:String x:Key="Download.Comp.Detail.DownloadWorldFile">下载地图文件</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Favorite">Favourite</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Favorites.Add">Added {0} to {1}</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Favorites.BulkAdd">Added {0} resources to {1}!</sys:String>
@@ -483,7 +483,7 @@ Translation: {1}</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Favorites.UnfavoriteContextMenu">Unfavourite {0}</sys:String>
     <sys:String x:Key="Download.Comp.Detail.FindingApplicableInstance">Looking for an applicable instance...</sys:String>
     <sys:String x:Key="Download.Comp.Detail.InputInstanceName">Enter instance name</sys:String>
-    <sys:String x:Key="Download.Comp.Detail.InstallWorld">Install world</sys:String>
+    <sys:String x:Key="Download.Comp.Detail.InstallWorld">安装地图</sys:String>
     <sys:String x:Key="Download.Comp.Detail.InstanceFilter">Instance:</sys:String>
     <sys:String x:Key="Download.Comp.Detail.KnownButton">Got it</sys:String>
     <sys:String x:Key="Download.Comp.Detail.LoaderFilter">Mod loader:</sys:String>
@@ -494,7 +494,7 @@ Translation: {1}</sys:String>
     <sys:String x:Key="Download.Comp.Detail.PrepareModpackInstall">Prepare for modpack installation</sys:String>
     <sys:String x:Key="Download.Comp.Detail.ResourceFile.Filter">{0} file</sys:String>
     <sys:String x:Key="Download.Comp.Detail.SelectSaveLocation">Select save location</sys:String>
-    <sys:String x:Key="Download.Comp.Detail.SelectWorldInstallLocation">Select world install location (saves folder)</sys:String>
+    <sys:String x:Key="Download.Comp.Detail.SelectWorldInstallLocation">选择地图安装位置 (saves 文件夹)</sys:String>
     <sys:String x:Key="Download.Comp.Detail.SelectedVersion">Selected version: {0}{1}</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Task.Cancelled">Modpack installation cancelled: {0}</sys:String>
     <sys:String x:Key="Download.Comp.Detail.Task.Failed">Modpack installation failed.
@@ -509,8 +509,8 @@ Details:
     <sys:String x:Key="Download.Comp.Detail.VersionGroup.Other">Other</sys:String>
     <sys:String x:Key="Download.Comp.Detail.VersionGroup.Snapshot">Snapshot</sys:String>
     <sys:String x:Key="Download.Comp.Detail.VersionRecognitionDelayHint">Since the API updates slowly, it may not be able to recognise the Minecraft version that was just updated. It will be recognised normally after a few days.</sys:String>
-    <sys:String x:Key="Download.Comp.Detail.WorldDownload">World download</sys:String>
-    <sys:String x:Key="Download.Comp.Detail.WorldFile.Filter">World file|*.zip</sys:String>
+    <sys:String x:Key="Download.Comp.Detail.WorldDownload">地图下载</sys:String>
+    <sys:String x:Key="Download.Comp.Detail.WorldFile.Filter">地图文件|*.zip</sys:String>
 
     <!-- Download.Comp.Detail.CompItem -->
 
@@ -643,7 +643,7 @@ Please check your internet and try again.</sys:String>
     <sys:String x:Key="Download.Comp.List.Loading.Schematic">Getting schematic list...</sys:String>
     <sys:String x:Key="Download.Comp.List.Loading.Shader">Getting shader list...</sys:String>
     <sys:String x:Key="Download.Comp.List.Loading.Unknown">Getting unknown list...</sys:String>
-    <sys:String x:Key="Download.Comp.List.Loading.World">Getting world list...</sys:String>
+    <sys:String x:Key="Download.Comp.List.Loading.World">正在获取 地图 列表</sys:String>
 
     <!-- Download.Comp.List.Search -->
 
@@ -655,7 +655,7 @@ Please check your internet and try again.</sys:String>
     <sys:String x:Key="Download.Comp.List.Search.Schematic">Search schematics</sys:String>
     <sys:String x:Key="Download.Comp.List.Search.Shader">Search shaders</sys:String>
     <sys:String x:Key="Download.Comp.List.Search.Unknown">Search unknown</sys:String>
-    <sys:String x:Key="Download.Comp.List.Search.World">Search worlds</sys:String>
+    <sys:String x:Key="Download.Comp.List.Search.World">搜索 地图</sys:String>
 
     <!-- Download.Comp.QuickDownload -->
 
@@ -685,7 +685,7 @@ Please check your internet and try again.</sys:String>
     <sys:String x:Key="Download.Comp.Type.Schematic">Schematic</sys:String>
     <sys:String x:Key="Download.Comp.Type.Shader">Shader</sys:String>
     <sys:String x:Key="Download.Comp.Type.Unknown">Unknown</sys:String>
-    <sys:String x:Key="Download.Comp.Type.World">World</sys:String>
+    <sys:String x:Key="Download.Comp.Type.World">地图</sys:String>
 
     <!-- Download.Install -->
 
@@ -752,7 +752,7 @@ It is strongly recommended to enable instance isolation under 'Settings → Laun
     <sys:String x:Key="Download.Left.Optifine">OptiFine</sys:String>
     <sys:String x:Key="Download.Left.ResourcePack">Resource packs</sys:String>
     <sys:String x:Key="Download.Left.Shader">Shaders</sys:String>
-    <sys:String x:Key="Download.Left.World">Worlds</sys:String>
+    <sys:String x:Key="Download.Left.World">地图</sys:String>
 
     <!-- Download.Source -->
 
