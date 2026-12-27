@@ -3052,18 +3052,18 @@ Location: {5}</sys:String>
     <sys:String x:Key="Setup.Launch.SwitchToInstanceSetup">Instance settings</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Title">Download cache</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Local">Local download cache: {0} ({1} items)</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.Quark">Quark save folder: {0}. This is on your cloud drive; clearing does not delete it.</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.Quark">网盘转存临时目录（夸克 / 123 / 百度）：{0}。这是云端文件夹，一键清空仅清理本机缓存，不会删除网盘里的文件。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Unavailable">The local download cache is unavailable.</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Open">Open folder</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Change">Change folder</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Clear">Clear cache</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">This deletes only local modpack download cache. It does not delete files in the Quark PCL-MOON folder or installed games.</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.Confirm">只删除本机整合包下载缓存，不删除夸克 / 123 / 百度网盘 PCL-MOON 里的文件，也不删除已安装的游戏。</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.ChangeTitle">Choose the local download cache folder</sys:String>
     <sys:String x:Key="Setup.Launch.DownloadCache.Changed">The download cache folder has changed. Files in the previous folder were not moved or deleted.</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">下载并导入成功后自动删除网盘转存文件（取消勾选则保留）</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">下载并导入成功后删除本地缓存包（取消勾选则保留）</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">网盘 {0} 会复用已有文件、不重复转存（开放平台暂不支持代删云端文件）。</sys:String>
-    <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">打开网盘清理</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteCloud">下载并导入成功后自动清理夸克 / 123 / 百度网盘临时转存文件与本机缓存（取消勾选则保留）</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkAutoDeleteLocal">下载并导入成功后自动清理 123 / 百度临时转存目录与本机缓存包（夸克仅清理本机缓存；取消勾选则保留）</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.QuarkNoCloudDeleteHint">夸克 / 123 / 百度统一使用网盘 {0} 临时目录：123 与百度下载后可自动清理本次临时子目录；夸克开放平台暂不支持代删云端文件，复用已有文件不重复转存。</sys:String>
+    <sys:String x:Key="Setup.Launch.DownloadCache.OpenQuarkDrive">打开夸克网盘清理</sys:String>
 
     <!-- Setup.Launch.Advanced -->
 
@@ -3795,6 +3795,13 @@ Details:
     <sys:String x:Key="Tools.Test.LaunchCount.Message">PCL-MOON has launched games for you {0} times.</sys:String>
     <sys:String x:Key="Tools.Test.LaunchCount.Title">View launch count</sys:String>
     <sys:String x:Key="Tools.Test.WebUi.Failed">The system WebView2 page failed to open. Install the WebView2 Runtime and try again.</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Description">支持夸克、123、百度网盘分享链接（可直接粘贴含提取码的整段分享文本），在启动器内浏览并高速下载文件。</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Passcode">提取码</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.PasscodeHint">可选，无提取码或链接已含提取码可留空</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Start">浏览并下载</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Title">下载网盘文件</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.Url">分享链接</sys:String>
+    <sys:String x:Key="Tools.Test.NetdiskDownload.UrlHint">粘贴夸克 / 123 / 百度分享链接或含提取码文本</sys:String>
     <sys:String x:Key="Tools.Test.OfficialWebsite.Title">启动器官网</sys:String>
     <sys:String x:Key="WebUi.Page.Host">Page host</sys:String>
     <sys:String x:Key="Tools.Test.ServerQuery.Title">Check server</sys:String>
@@ -3847,7 +3854,7 @@ PCL-MOON will restart automatically after cleanup.</sys:String>
     <!-- Tools.Test.CustomDownload -->
 
     <sys:String x:Key="Tools.Test.CustomDownload.Aborted">{0} aborted!</sys:String>
-    <sys:String x:Key="Tools.Test.CustomDownload.Description">Use PCL-MOON's high-speed multi-threaded download engine to download any file. Note: some websites may return 403 Forbidden errors and cannot be downloaded.</sys:String>
+    <sys:String x:Key="Tools.Test.CustomDownload.Description">使用 PCL-MOON 的高速多线程下载引擎下载任意文件。请注意，部分网站可能会报错 (403) 已禁止，无法正常下载。</sys:String>
     <sys:String x:Key="Tools.Test.CustomDownload.FileName">File name</sys:String>
     <sys:String x:Key="Tools.Test.CustomDownload.Finished">{0} completed!</sys:String>
     <sys:String x:Key="Tools.Test.CustomDownload.LoaderName">Custom download file: {0} </sys:String>
