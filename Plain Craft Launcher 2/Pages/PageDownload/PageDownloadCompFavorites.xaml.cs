@@ -882,31 +882,85 @@ public partial class PageDownloadCompFavorites
     private bool allowSearch = true;
     private List<MyListItem> searchResult = new();
 
+    private sealed class SearchIndexCache(
+        MyListItem[] items,
+        ModComp.CompProject[] comps,
+        string?[] translatedNames,
+        int[] tagCounts,
+        ModBase.CompiledSearchIndex<MyListItem> index)
+    {
+        public readonly MyListItem[] Items = items;
+        public readonly ModComp.CompProject[] Comps = comps;
+        public readonly string?[] TranslatedNames = translatedNames;
+        public readonly int[] TagCounts = tagCounts;
+        public readonly ModBase.CompiledSearchIndex<MyListItem> Index = index;
+
+        public bool Matches(List<MyListItem> current)
+        {
+            var idx = 0;
+            for (var i = 0; i < current.Count; i++)
+            {
+                var item = current[i];
+                if (item.Tag is not ModComp.CompProject comp)
+                    continue;
+                if (idx >= Items.Length)
+                    return false;
+                if (!ReferenceEquals(Items[idx], item) ||
+                    !ReferenceEquals(Comps[idx], comp) ||
+                    !string.Equals(TranslatedNames[idx], comp.TranslatedName, StringComparison.Ordinal) ||
+                    TagCounts[idx] != (comp.Tags?.Count ?? 0))
+                    return false;
+                idx++;
+            }
+            return idx == Items.Length;
+        }
+    }
+
+    private SearchIndexCache? _searchIndexCache;
+
     public void SearchRun(object sender, EventArgs e)
     {
         if (!allowSearch)
             return;
         if (IsSearching)
         {
-            // 构造请求
-            var queryList = new List<ModBase.SearchEntry<MyListItem>>();
-            foreach (var Item in compItemList)
+            var cached = Volatile.Read(ref _searchIndexCache);
+            if (cached is null || !cached.Matches(compItemList))
             {
-                if (Item.Tag is not ModComp.CompProject)
-                    continue;
-                var entry = (ModComp.CompProject)Item.Tag;
-                var searchSource = new List<ModBase.SearchSource>();
-                searchSource.Add(new ModBase.SearchSource(entry.RawName, 1d));
-                if (entry.Description is not null && !string.IsNullOrEmpty(entry.Description))
-                    searchSource.Add(new ModBase.SearchSource(entry.Description, 0.4d));
-                if ((entry.TranslatedName ?? "") != (entry.RawName ?? ""))
-                    searchSource.Add(new ModBase.SearchSource(entry.TranslatedName, 1d));
-                searchSource.Add(new ModBase.SearchSource(string.Join("", entry.Tags), 0.2d));
-                queryList.Add(new ModBase.SearchEntry<MyListItem> { item = Item, searchSource = searchSource });
+                var items = new List<MyListItem>(compItemList.Count);
+                var comps = new List<ModComp.CompProject>(compItemList.Count);
+                var translatedNames = new List<string?>(compItemList.Count);
+                var tagCounts = new List<int>(compItemList.Count);
+                var queryList = new List<ModBase.SearchEntry<MyListItem>>(compItemList.Count);
+
+                foreach (var Item in compItemList)
+                {
+                    if (Item.Tag is not ModComp.CompProject entry)
+                        continue;
+                    items.Add(Item);
+                    comps.Add(entry);
+                    translatedNames.Add(entry.TranslatedName);
+                    tagCounts.Add(entry.Tags?.Count ?? 0);
+
+                    var searchSource = new List<ModBase.SearchSource>();
+                    searchSource.Add(new ModBase.SearchSource(entry.RawName, 1d));
+                    if (entry.Description is not null && !string.IsNullOrEmpty(entry.Description))
+                        searchSource.Add(new ModBase.SearchSource(entry.Description, 0.4d));
+                    if ((entry.TranslatedName ?? "") != (entry.RawName ?? ""))
+                        searchSource.Add(new ModBase.SearchSource(entry.TranslatedName, 1d));
+                    searchSource.Add(new ModBase.SearchSource(string.Join("", entry.Tags), 0.2d));
+                    queryList.Add(new ModBase.SearchEntry<MyListItem> { item = Item, searchSource = searchSource });
+                }
+
+                var next = new SearchIndexCache(
+                    items.ToArray(), comps.ToArray(), translatedNames.ToArray(), tagCounts.ToArray(),
+                    ModBase.CreateSearchIndex(queryList));
+                var old = Interlocked.Exchange(ref _searchIndexCache, next);
+                old?.Index.Dispose();
+                cached = next;
             }
 
-            // 进行搜索
-            searchResult = ModBase.Search(queryList, PanSearchBox.Text, ModBase.MaxLocalSearchDepth, 0.35d).Select(r => r.item).ToList();
+            searchResult = cached.Index.Search(PanSearchBox.Text, ModBase.MaxLocalSearchDepth, 0.35d).Select(r => r.item).ToList();
         }
 
         RefreshContent();

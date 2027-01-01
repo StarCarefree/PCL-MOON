@@ -1634,7 +1634,36 @@ public static class ModBase
         destDirectory = Path.GetFullPath(destDirectory);
         if (!destDirectory.EndsWith(Path.DirectorySeparatorChar.ToString()))
             destDirectory += Path.DirectorySeparatorChar.ToString();
+
+        var nativeReportedRatio = 0d;
+        Action<double>? nativeProgress = progressIncrementHandler is null
+            ? null
+            : ratio =>
+            {
+                var clamped = Math.Clamp(ratio, 0d, 1d);
+                var delta = clamped - nativeReportedRatio;
+                if (delta > 0d)
+                {
+                    nativeReportedRatio = clamped;
+                    progressIncrementHandler(delta);
+                }
+            };
+
         if (compressFilePath.EndsWithF(".gz", true))
+        {
+            if (PclNativeInterop.IsAvailable)
+            {
+                if (PclNativeInterop.TryExtractGZip(compressFilePath, destDirectory, out var gzStatus, nativeProgress))
+                {
+                    if (progressIncrementHandler is not null && nativeReportedRatio < 1d)
+                        progressIncrementHandler(1d - nativeReportedRatio);
+                    return;
+                }
+
+                if (gzStatus == PclNativeInterop.PclErrInvalidFormat)
+                    throw new InvalidDataException($"解压文件 {compressFilePath} 失败：格式非法或包含不安全路径");
+            }
+
             // 以 gz 方式解压
             using (var compressedFile = new FileStream(compressFilePath, FileMode.Open, FileAccess.Read))
             {
@@ -1650,30 +1679,57 @@ public static class ModBase
                     }
                 }
             }
+        }
         else
+        {
+            if (PclNativeInterop.IsAvailable)
+            {
+                if (PclNativeInterop.TryExtractZip(compressFilePath, destDirectory, out var zipStatus, nativeProgress))
+                {
+                    if (progressIncrementHandler is not null && nativeReportedRatio < 1d)
+                        progressIncrementHandler(1d - nativeReportedRatio);
+                    return;
+                }
+
+                if (zipStatus == PclNativeInterop.PclErrInvalidFormat)
+                    throw new InvalidDataException($"解压文件 {compressFilePath} 失败：格式非法或包含不安全路径");
+            }
+
             // 以 zip 方式解压
             using (var archive = ZipFile.Open(compressFilePath, ZipArchiveMode.Read,
                        encode ?? Encoding.GetEncoding("GB18030")))
             {
                 var totalCount = archive.Entries.Count;
+                var createdDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var progressScale = Math.Max(0d, 1d - nativeReportedRatio);
+                var step = Math.Max(1, totalCount / 100);
+                var processed = 0;
+                var reported = 0;
+
                 foreach (var entry in archive.Entries)
                 {
-                    if (progressIncrementHandler is not null)
-                        progressIncrementHandler(1d / totalCount);
                     var destinationPath = Path.GetFullPath(Path.Combine(destDirectory, entry.FullName));
                     if (!destinationPath.StartsWithF(destDirectory))
                         throw new Exception(
                             $"解压文件 {entry.FullName} 错误：解压文件路径 {destinationPath} 不在目标目录 {destDirectory} 内");
-                    if (destinationPath.EndsWithF(@"\") || destinationPath.EndsWithF("/"))
+                    if (!destinationPath.EndsWithF(@"\") && !destinationPath.EndsWithF("/"))
                     {
-                    }
-                    else
-                    {
-                        Directory.CreateDirectory(GetPathFromFullPath(destinationPath));
+                        var parentDir = GetPathFromFullPath(destinationPath);
+                        if (createdDirs.Add(parentDir))
+                            Directory.CreateDirectory(parentDir);
                         entry.ExtractToFile(destinationPath, true);
+                    }
+
+                    processed++;
+                    if (progressIncrementHandler is not null &&
+                        (processed - reported >= step || processed == totalCount))
+                    {
+                        progressIncrementHandler((processed - reported) / (double)totalCount * progressScale);
+                        reported = processed;
                     }
                 }
             }
+        }
     }
 
     /// <summary>
@@ -2428,7 +2484,8 @@ public static class ModBase
     {
         private readonly List<SearchEntry<T>> _entries;
         private NativeSearchIndex? _nativeIndex;
-        private bool _disposed;
+        private int _refCount = 1;
+        private int _disposedFlag;
 
         internal CompiledSearchIndex(IReadOnlyList<SearchEntry<T>> entries)
         {
@@ -2467,57 +2524,97 @@ public static class ModBase
         }
 
         public int Count => _entries.Count;
-        public bool IsNativeBacked => _nativeIndex is not null && PclNativeInterop.IsAvailable;
+        public bool IsNativeBacked => Volatile.Read(ref _nativeIndex) is not null && PclNativeInterop.IsAvailable;
 
         public List<SearchEntry<T>> Search(string query, int maxBlurCount = 5, double minBlurSimilarity = 0.1d)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_entries.Count == 0) return [];
-
-            var queryParts = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (queryParts.Length == 0)
+            if (string.IsNullOrWhiteSpace(query))
                 return [.. _entries];
 
-            if (_nativeIndex is not null &&
-                double.IsFinite(minBlurSimilarity) &&
-                _nativeIndex.TryQueryPooled(
-                    PclNativeInterop.SearchModeModBase,
-                    query.AsSpan(),
-                    maxBlurCount,
-                    minBlurSimilarity,
-                    out var rented,
-                    out var count) &&
-                rented is not null)
+            if (TryAddRef())
             {
                 try
                 {
-                    var results = new List<SearchEntry<T>>(count);
-                    for (var i = 0; i < count; i++)
+                    var nativeIndex = Volatile.Read(ref _nativeIndex);
+                    if (nativeIndex is not null &&
+                        double.IsFinite(minBlurSimilarity) &&
+                        nativeIndex.TryQueryPooled(
+                            PclNativeInterop.SearchModeModBase,
+                            query.AsSpan(),
+                            maxBlurCount,
+                            minBlurSimilarity,
+                            out var rented,
+                            out var count) &&
+                        rented is not null)
                     {
-                        var item = rented[i];
-                        var entry = _entries[(int)item.EntryIndex];
-                        entry.similarity = item.Similarity;
-                        entry.absoluteRight = item.AbsoluteRight != 0;
-                        results.Add(entry);
+                        try
+                        {
+                            var results = new List<SearchEntry<T>>(count);
+                            for (var i = 0; i < count; i++)
+                            {
+                                var item = rented[i];
+                                var entry = _entries[(int)item.EntryIndex];
+                                results.Add(new SearchEntry<T>
+                                {
+                                    item = entry.item,
+                                    searchSource = entry.searchSource,
+                                    similarity = item.Similarity,
+                                    absoluteRight = item.AbsoluteRight != 0
+                                });
+                            }
+                            return results;
+                        }
+                        finally
+                        {
+                            if (rented.Length > 0)
+                                ArrayPool<PclSearchResult>.Shared.Return(rented);
+                        }
                     }
-                    return results;
                 }
                 finally
                 {
-                    if (rented.Length > 0)
-                        ArrayPool<PclSearchResult>.Shared.Return(rented);
+                    ReleaseRef();
                 }
             }
 
-            return SearchManaged(_entries, query, maxBlurCount, minBlurSimilarity);
+            return SearchManaged(_CloneEntriesForManaged(), query, maxBlurCount, minBlurSimilarity);
+        }
+
+        private List<SearchEntry<T>> _CloneEntriesForManaged()
+        {
+            var copy = new List<SearchEntry<T>>(_entries.Count);
+            foreach (var entry in _entries)
+            {
+                var srcCopy = new List<SearchSource>(entry.searchSource.Count);
+                foreach (var src in entry.searchSource)
+                    srcCopy.Add(new SearchSource((string[])src.aliases.Clone(), src.weight));
+                copy.Add(new SearchEntry<T> { item = entry.item, searchSource = srcCopy });
+            }
+            return copy;
+        }
+
+        private bool TryAddRef()
+        {
+            while (true)
+            {
+                var current = Volatile.Read(ref _refCount);
+                if (current <= 0) return false;
+                if (Interlocked.CompareExchange(ref _refCount, current + 1, current) == current)
+                    return true;
+            }
+        }
+
+        private void ReleaseRef()
+        {
+            if (Interlocked.Decrement(ref _refCount) == 0)
+                Interlocked.Exchange(ref _nativeIndex, null)?.Dispose();
         }
 
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
-            _nativeIndex?.Dispose();
-            _nativeIndex = null;
+            if (Interlocked.Exchange(ref _disposedFlag, 1) == 0)
+                ReleaseRef();
         }
     }
 

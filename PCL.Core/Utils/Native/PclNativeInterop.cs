@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -96,7 +97,7 @@ public static unsafe partial class PclNativeInterop
 {
     public const string LibraryName = "pcl_native";
     public const string LibraryFileName = "pcl_native.dll";
-    public const uint ExpectedAbiVersion = 2;
+    public const uint ExpectedAbiVersion = 3;
     public const string DisableEnvVarName = "PCL_DISABLE_NATIVE";
 
     public const int PclOk = 0;
@@ -348,6 +349,200 @@ public static unsafe partial class PclNativeInterop
 
     [LibraryImport(LibraryName)]
     internal static partial int pcl_native_free_jar_scan_results(PclJarScanBatch* batch);
+
+    [LibraryImport(LibraryName)]
+    internal static partial int pcl_native_extract_zip(
+        ushort* zipPathPtr,
+        nuint zipPathLen,
+        ushort* destDirPtr,
+        nuint destDirLen,
+        uint maxThreads,
+        delegate* unmanaged[Cdecl]<ulong, ulong, void*, void> progressCb,
+        void* userData);
+
+    [LibraryImport(LibraryName)]
+    internal static partial int pcl_native_extract_gzip(
+        ushort* gzPathPtr,
+        nuint gzPathLen,
+        ushort* destDirPtr,
+        nuint destDirLen,
+        delegate* unmanaged[Cdecl]<ulong, ulong, void*, void> progressCb,
+        void* userData);
+
+    [LibraryImport(LibraryName)]
+    internal static partial int pcl_native_extract_tar(
+        ushort* tarPathPtr,
+        nuint tarPathLen,
+        ushort* destDirPtr,
+        nuint destDirLen,
+        delegate* unmanaged[Cdecl]<ulong, ulong, void*, void> progressCb,
+        void* userData);
+
+    [LibraryImport(LibraryName)]
+    internal static partial int pcl_native_extract_bzip2(
+        ushort* bz2PathPtr,
+        nuint bz2PathLen,
+        ushort* destDirPtr,
+        nuint destDirLen,
+        delegate* unmanaged[Cdecl]<ulong, ulong, void*, void> progressCb,
+        void* userData);
+
+    private sealed class ProgressBridge(Action<double> handler)
+    {
+        public readonly Action<double> Handler = handler;
+        public Exception? Error;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void _OnExtractProgress(ulong done, ulong total, void* userData)
+    {
+        if (userData is null) return;
+        try
+        {
+            var handle = GCHandle.FromIntPtr((nint)userData);
+            if (handle.Target is not ProgressBridge bridge) return;
+            var ratio = total == 0 ? 1.0 : Math.Clamp((double)done / total, 0.0, 1.0);
+            bridge.Handler(ratio);
+        }
+        catch (Exception ex)
+        {
+            // 阻止托管异常跨越 C ABI 边界 unwind，调用结束后重抛。
+            try
+            {
+                var handle = GCHandle.FromIntPtr((nint)userData);
+                if (handle.Target is ProgressBridge bridge)
+                    bridge.Error ??= ex;
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static bool _InvokeArchiveExtract(
+        string archivePath,
+        string destDirectory,
+        Action<double>? progressHandler,
+        Func<nint, nuint, nint, nuint, nint, nint, int> invoker,
+        out int statusCode)
+    {
+        statusCode = PclErrInvalidArg;
+        if (!IsAvailable || string.IsNullOrEmpty(archivePath) || string.IsNullOrEmpty(destDirectory))
+            return false;
+
+        GCHandle handle = default;
+        ProgressBridge? bridge = null;
+        try
+        {
+            delegate* unmanaged[Cdecl]<ulong, ulong, void*, void> cbPtr = null;
+            void* userPtr = null;
+            if (progressHandler is not null)
+            {
+                bridge = new ProgressBridge(progressHandler);
+                handle = GCHandle.Alloc(bridge);
+                cbPtr = &_OnExtractProgress;
+                userPtr = (void*)GCHandle.ToIntPtr(handle);
+            }
+
+            fixed (char* srcPtr = archivePath)
+            fixed (char* dstPtr = destDirectory)
+            {
+                statusCode = invoker(
+                    (nint)srcPtr,
+                    (nuint)archivePath.Length,
+                    (nint)dstPtr,
+                    (nuint)destDirectory.Length,
+                    (nint)cbPtr,
+                    (nint)userPtr);
+            }
+
+            if (bridge?.Error is { } callbackError)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(callbackError).Throw();
+
+            return statusCode == PclOk;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            if (bridge?.Error is not null)
+                throw;
+            statusCode = PclErrPanic;
+            return false;
+        }
+        finally
+        {
+            if (handle.IsAllocated)
+                handle.Free();
+        }
+    }
+
+    public static bool TryExtractZip(
+        string zipPath,
+        string destDirectory,
+        out int statusCode,
+        Action<double>? progressHandler = null,
+        uint maxThreads = 0)
+    {
+        return _InvokeArchiveExtract(
+            zipPath,
+            destDirectory,
+            progressHandler,
+            (src, srcLen, dst, dstLen, cb, ud) => pcl_native_extract_zip(
+                (ushort*)src, srcLen, (ushort*)dst, dstLen, maxThreads,
+                (delegate* unmanaged[Cdecl]<ulong, ulong, void*, void>)cb, (void*)ud),
+            out statusCode);
+    }
+
+    public static bool TryExtractGZip(
+        string gzPath,
+        string destDirectory,
+        out int statusCode,
+        Action<double>? progressHandler = null)
+    {
+        return _InvokeArchiveExtract(
+            gzPath,
+            destDirectory,
+            progressHandler,
+            (src, srcLen, dst, dstLen, cb, ud) => pcl_native_extract_gzip(
+                (ushort*)src, srcLen, (ushort*)dst, dstLen,
+                (delegate* unmanaged[Cdecl]<ulong, ulong, void*, void>)cb, (void*)ud),
+            out statusCode);
+    }
+
+    public static bool TryExtractTar(
+        string tarPath,
+        string destDirectory,
+        out int statusCode,
+        Action<double>? progressHandler = null)
+    {
+        return _InvokeArchiveExtract(
+            tarPath,
+            destDirectory,
+            progressHandler,
+            (src, srcLen, dst, dstLen, cb, ud) => pcl_native_extract_tar(
+                (ushort*)src, srcLen, (ushort*)dst, dstLen,
+                (delegate* unmanaged[Cdecl]<ulong, ulong, void*, void>)cb, (void*)ud),
+            out statusCode);
+    }
+
+    public static bool TryExtractBZip2(
+        string bz2Path,
+        string destDirectory,
+        out int statusCode,
+        Action<double>? progressHandler = null)
+    {
+        return _InvokeArchiveExtract(
+            bz2Path,
+            destDirectory,
+            progressHandler,
+            (src, srcLen, dst, dstLen, cb, ud) => pcl_native_extract_bzip2(
+                (ushort*)src, srcLen, (ushort*)dst, dstLen,
+                (delegate* unmanaged[Cdecl]<ulong, ulong, void*, void>)cb, (void*)ud),
+            out statusCode);
+    }
 
     public static bool TryBlurBgra32(
         ReadOnlySpan<byte> src,

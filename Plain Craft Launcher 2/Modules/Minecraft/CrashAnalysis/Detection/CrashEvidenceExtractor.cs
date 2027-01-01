@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace PCL;
 
-internal sealed class CrashEvidenceExtractor
+internal sealed partial class CrashEvidenceExtractor
 {
     public IEnumerable<CrashFinding> Extract(
         DetectionPhase phase,
@@ -429,24 +429,25 @@ internal sealed class CrashEvidenceExtractor
                text.Contains(".json] FAILED during )", StringComparison.Ordinal);
     }
 
+    [GeneratedRegex(@"(?<=from mod )[^.\/ ]+(?=\] from)")]
+    private static partial Regex MixinFromModRegex();
+
+    [GeneratedRegex(@"(?<=for mod )[^.\/ ]+(?= failed)")]
+    private static partial Regex MixinForModRegex();
+
+    [GeneratedRegex(@"(?<=^[^\t]+[ \[{(]{1})[^ \[{(]+\.[^ ]+(?=\.json)", RegexOptions.Multiline)]
+    private static partial Regex MixinJsonRegex();
+
+    private static readonly Regex[] MixinHintPatterns =
+    [
+        MixinFromModRegex(),
+        MixinForModRegex(),
+        MixinJsonRegex()
+    ];
+
     private static IEnumerable<string> _ExtractMixinModHints(string text)
     {
-        var patterns = new[]
-        {
-            new Regex(
-                @"(?<=from mod )[^.\/ ]+(?=\] from)",
-                RegexOptions.Compiled),
-
-            new Regex(
-                @"(?<=for mod )[^.\/ ]+(?= failed)",
-                RegexOptions.Compiled),
-
-            new Regex(
-                @"(?<=^[^\t]+[ \[{(]{1})[^ \[{(]+\.[^ ]+(?=\.json)",
-                RegexOptions.Compiled | RegexOptions.Multiline)
-        };
-
-        foreach (var pattern in patterns)
+        foreach (var pattern in MixinHintPatterns)
         foreach (Match match in pattern.Matches(text))
         {
             var value = match.Value

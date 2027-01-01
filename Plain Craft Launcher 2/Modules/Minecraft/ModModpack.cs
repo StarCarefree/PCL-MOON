@@ -258,6 +258,39 @@ public static class ModModpack
                 // 删除旧目录
                 ModBase.DeleteDirectory(installTemp);
 
+                if (PCL.Core.Utils.Native.PclNativeInterop.TryExtractZip(
+                        fileAddress,
+                        installTemp,
+                        out var nativeStatus,
+                        ratio =>
+                        {
+                            if (loader is not null && loader.LoadingState != MyLoading.MyLoadingState.Run)
+                                throw new OperationCanceledException();
+                            loader.Progress = initialProgress + ratio * progressIncrement;
+                        }))
+                {
+                    loader.Progress = initialProgress + progressIncrement;
+                    return;
+                }
+
+                if (loader is not null && loader.LoadingState != MyLoading.MyLoadingState.Run)
+                    return;
+
+                if (nativeStatus == PCL.Core.Utils.Native.PclNativeInterop.PclErrInvalidFormat &&
+                    PCL.Core.Utils.Native.PclNativeInterop.IsAvailable)
+                {
+                    ModBase.DeleteDirectory(installTemp);
+                    throw new InvalidDataException($"整合包归档损坏或存在非法路径：{fileAddress}");
+                }
+
+                if (nativeStatus != PCL.Core.Utils.Native.PclNativeInterop.PclOk &&
+                    PCL.Core.Utils.Native.PclNativeInterop.IsAvailable)
+                {
+                    ModBase.Log($"[ModPack] 原生并行解压返回状态 {nativeStatus}，回退托管解压");
+                    ModBase.DeleteDirectory(installTemp);
+                    loader.Progress = initialProgress;
+                }
+
                 // 解压文件，ProgressIncrementHandler 通过 Lambda 更新进度
                 ModBase.ExtractFile(fileAddress, installTemp, encode,
                     delta => loader.Progress += delta * progressIncrement);
@@ -265,6 +298,11 @@ public static class ModModpack
                 // 解压成功，更新进度并退出循环
                 loader.Progress = initialProgress + progressIncrement;
                 return;
+            }
+            catch (InvalidDataException)
+            {
+                ModBase.DeleteDirectory(installTemp);
+                throw;
             }
             catch (Exception ex)
             {

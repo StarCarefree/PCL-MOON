@@ -1,17 +1,17 @@
-using ICSharpCode.SharpZipLib.BZip2;
-using ICSharpCode.SharpZipLib.GZip;
-using ICSharpCode.SharpZipLib.Tar;
-using ICSharpCode.SharpZipLib.Zip;
 using PCL.Core.Logging;
 using PCL.Core.UI;
 using PCL.Core.Utils;
 using PCL.Core.Utils.Codecs;
+using PCL.Core.Utils.Diff;
 using PCL.Core.Utils.Exts;
 using PCL.Core.Utils.Hash;
+using PCL.Core.Utils.Native;
 using PCL.Core.App.Localization;
 using System;
 using System.Collections.Generic;
+using System.Formats.Tar;
 using System.IO;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -101,22 +101,22 @@ public static class Files {
                 LogWrapper.Info("Files", $"删除已有文件：{selectedPath}");
             }
 
-            await using var fileStream = new FileStream(selectedPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, true);
-            await using var zipStream = new ZipOutputStream(fileStream);
-            foreach (var item in sourceFiles) {
-                cancellationToken.ThrowIfCancellationRequested();
-                var itemFileName = Path.GetFileName(item);
-                var tempPath = Path.Combine(tempDirName, itemFileName);
+            await using (var fileStream = new FileStream(selectedPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, true))
+            using (var zipArchive = new ZipArchive(fileStream, ZipArchiveMode.Create, leaveOpen: false)) {
+                foreach (var item in sourceFiles) {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var itemFileName = Path.GetFileName(item);
+                    var tempPath = Path.Combine(tempDirName, itemFileName);
 
-                await CopyFileAsync(item, tempPath, cancellationToken);
-                await using (var sourceStream = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true)) {
-                    var entry = new ZipEntry(itemFileName);
-                    await zipStream.PutNextEntryAsync(entry, cancellationToken);
-                    await sourceStream.CopyToAsync(zipStream, cancellationToken);
+                    await CopyFileAsync(item, tempPath, cancellationToken);
+                    var entry = zipArchive.CreateEntry(itemFileName);
+                    await using (var sourceStream = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true))
+                    await using (var entryStream = entry.Open()) {
+                        await sourceStream.CopyToAsync(entryStream, cancellationToken);
+                    }
+                    File.Delete(tempPath);
                 }
-                File.Delete(tempPath);
             }
-            await zipStream.FinishAsync(cancellationToken);
             LogWrapper.Info("Files", $"导出 Zip 成功：{selectedPath}");
 
             return true;
@@ -407,27 +407,27 @@ public static class Files {
         Action<double>? progressIncrementHandler,
         CancellationToken cancellationToken)
     {
-        var outputFileName = Path.GetFileName(compressFilePath).ToLower();
-        var isTarGZip = outputFileName.EndsWithF(".tar.gz") || outputFileName.EndsWithF(".tgz");
+        var nativeOk = await Task.Run(() =>
+            PclNativeInterop.TryExtractGZip(compressFilePath, destDirectory, out var status, progressIncrementHandler)
+                ? PclNativeInterop.PclOk
+                : status,
+            cancellationToken).ConfigureAwait(false);
+        if (nativeOk == PclNativeInterop.PclOk)
+            return;
+        if (PclNativeInterop.IsAvailable && nativeOk == PclNativeInterop.PclErrInvalidFormat)
+            throw new InvalidDataException($"GZip 归档损坏或存在非法路径：{compressFilePath}");
 
-        if (isTarGZip)
-            outputFileName = outputFileName
-                .Replace(".tar.gz", "")
-                .Replace(".tgz", "");
-        else if (outputFileName.EndsWithF(".gz")) outputFileName = outputFileName.Replace(".gz", "");
+        var rawFileName = Path.GetFileName(compressFilePath);
+        var isTarGZip = rawFileName.EndsWithF(".tar.gz") || rawFileName.EndsWithF(".tgz");
 
-        var outputPath = _GetSafePath(destDirectory, outputFileName);
-
-        await using FileStream compressedFile = new(compressFilePath, FileMode.Open, FileAccess.Read);
-        await using GZipInputStream gzipStream = new(compressedFile);
+        await using FileStream compressedFile = new(compressFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        await using GZipStream gzipStream = new(compressedFile, CompressionMode.Decompress);
 
         if (isTarGZip)
         {
-            // 处理 .tgz / .tar.gz 文件
-            await using TarInputStream tarStream = new(gzipStream, Encoding.UTF8);
-
             await _ExtractTarStreamAsync(
-                    tarStream,
+                    gzipStream,
+                    compressedFile,
                     destDirectory,
                     progressIncrementHandler,
                     cancellationToken)
@@ -435,7 +435,8 @@ public static class Files {
         }
         else
         {
-            // 处理普通 .gz 文件
+            var outputFileName = _StripArchiveSuffix(rawFileName, ".gz");
+            var outputPath = _GetSafePath(destDirectory, outputFileName);
             await using FileStream outputStream = new(outputPath, FileMode.Create, FileAccess.Write);
 
             await gzipStream
@@ -455,14 +456,21 @@ public static class Files {
         Action<double>? progressIncrementHandler,
         CancellationToken cancellationToken)
     {
-        var outputFileName = Path.GetFileName(compressFilePath)
-            .ToLower()
-            .Replace(".bz2", "");
+        var nativeOk = await Task.Run(() =>
+            PclNativeInterop.TryExtractBZip2(compressFilePath, destDirectory, out var status, progressIncrementHandler)
+                ? PclNativeInterop.PclOk
+                : status,
+            cancellationToken).ConfigureAwait(false);
+        if (nativeOk == PclNativeInterop.PclOk)
+            return;
+        if (PclNativeInterop.IsAvailable && nativeOk == PclNativeInterop.PclErrInvalidFormat)
+            throw new InvalidDataException($"BZip2 归档损坏或存在非法路径：{compressFilePath}");
 
+        var outputFileName = _StripArchiveSuffix(Path.GetFileName(compressFilePath), ".bz2");
         var outputPath = _GetSafePath(destDirectory, outputFileName);
 
-        await using FileStream compressedFile = new(compressFilePath, FileMode.Open, FileAccess.Read);
-        await using BZip2InputStream bzip2Stream = new(compressedFile);
+        await using FileStream compressedFile = new(compressFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        await using ManagedBZip2Decoder bzip2Stream = new(compressedFile);
         await using FileStream outputStream = new(outputPath, FileMode.Create, FileAccess.Write);
 
         await bzip2Stream
@@ -481,128 +489,120 @@ public static class Files {
         Action<double>? progressIncrementHandler,
         CancellationToken cancellationToken)
     {
-        await using FileStream compressedFile = new(compressFilePath, FileMode.Open, FileAccess.Read);
-        await using TarInputStream tarStream = new(compressedFile, Encoding.UTF8);
+        var nativeOk = await Task.Run(() =>
+            PclNativeInterop.TryExtractTar(compressFilePath, destDirectory, out var status, progressIncrementHandler)
+                ? PclNativeInterop.PclOk
+                : status,
+            cancellationToken).ConfigureAwait(false);
+        if (nativeOk == PclNativeInterop.PclOk)
+            return;
+        if (PclNativeInterop.IsAvailable && nativeOk == PclNativeInterop.PclErrInvalidFormat)
+            throw new InvalidDataException($"Tar 归档损坏或存在非法路径：{compressFilePath}");
 
+        await using FileStream compressedFile = new(compressFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         await _ExtractTarStreamAsync(
-                tarStream,
+                compressedFile,
+                compressedFile,
                 destDirectory,
                 progressIncrementHandler,
                 cancellationToken)
             .ConfigureAwait(false);
     }
 
-    /// <summary>
-    ///     异步解压 Tar 流中的内容到指定目录。
-    /// </summary>
-    /// <param name="tarStream">要解压的 Tar 输入流。</param>
-    /// <param name="destDirectory">目标解压目录。</param>
-    /// <param name="progressIncrementHandler">进度更新回调，接收 0.0 到 1.0 的进度值（基于条目计数）。</param>
-    /// <param name="cancellationToken">用于取消操作的令牌。</param>
-    /// <exception cref="OperationCanceledException">如果操作被取消。</exception>
-    /// <exception cref="InvalidOperationException">如果路径不合法或解压失败。</exception>
-    /// <exception cref="IOException">如果发生 IO 相关错误。</exception>
+    private static string _StripArchiveSuffix(string fileName, string suffix)
+    {
+        if (fileName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && fileName.Length > suffix.Length)
+            return fileName[..^suffix.Length];
+        return fileName;
+    }
+
     private static async Task _ExtractTarStreamAsync(
-        TarInputStream tarStream,
+        Stream tarStream,
+        FileStream? underlyingFile,
         string destDirectory,
         Action<double>? progressIncrementHandler,
         CancellationToken cancellationToken)
     {
-        var entries = new List<TarEntry>();
-        long totalBytes = 0;
+        await using var reader = new TarReader(tarStream, leaveOpen: true);
+        var totalBytes = underlyingFile is { CanSeek: true, Length: > 0 } ? underlyingFile.Length : 0L;
+        var lastPercent = -1;
 
-        while (await _GetNextEntryAsync(tarStream, cancellationToken).ConfigureAwait(false) is { } entry)
+        while (await reader.GetNextEntryAsync(copyData: false, cancellationToken).ConfigureAwait(false) is { } entry)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            entries.Add(entry);
-            totalBytes += entry.Size;
-        }
+            if (_IsRootArchiveEntry(entry.Name))
+                continue;
 
-        long processedBytes = 0;
+            var destinationPath = _GetSafePath(destDirectory, entry.Name);
 
-        tarStream.Reset(); // 重置流以重新读取条目
-
-        foreach (var entry in entries)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            try
+            switch (entry.EntryType)
             {
-                var destinationPath = _GetSafePath(destDirectory, entry.Name);
+                case TarEntryType.Directory:
+                    Directory.CreateDirectory(destinationPath);
+                    break;
+                case TarEntryType.RegularFile:
+                case TarEntryType.V7RegularFile:
+                case TarEntryType.ContiguousFile:
+                    var parentDir = Path.GetDirectoryName(destinationPath);
+                    if (!string.IsNullOrEmpty(parentDir))
+                        Directory.CreateDirectory(parentDir);
 
-                if (entry.IsDirectory)
-                {
-                    await _CreateDirectoryAsync(destinationPath, cancellationToken)
-                        .ConfigureAwait(false);
-
-                    continue;
-                }
-
-                await _CreateDirectoryAsync(Path.GetDirectoryName(destinationPath)!, cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (entry.Size == 0)
-                {
-                    await File.Create(destinationPath).DisposeAsync();
-                    continue;
-                }
-
-                await using FileStream outputStream = new(destinationPath, FileMode.Create, FileAccess.Write);
-
-                await tarStream
-                    .CopyEntryContentsAsync(outputStream, cancellationToken)
-                    .ConfigureAwait(false);
-
-                processedBytes += entry.Size;
-                progressIncrementHandler?.Invoke((double)processedBytes / totalBytes);
+                    await using (var outputStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write))
+                    {
+                        if (entry.DataStream is not null)
+                        {
+                            await entry.DataStream
+                                .CopyToAsync(outputStream, cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+                    }
+                    break;
+                default:
+                    break;
             }
-            catch (IOException ex)
+
+            if (totalBytes > 0 && underlyingFile is not null && progressIncrementHandler is not null)
             {
-                throw new InvalidOperationException(
-                    $"Failed to extract entry {entry.Name}: {ex.Message}",
-                    ex);
+                var pct = (int)Math.Clamp(underlyingFile.Position * 100 / totalBytes, 0, 100);
+                if (pct > lastPercent)
+                {
+                    lastPercent = pct;
+                    progressIncrementHandler((double)underlyingFile.Position / totalBytes);
+                }
             }
         }
+
+        progressIncrementHandler?.Invoke(1.0);
     }
 
-    private static async Task<TarEntry?> _GetNextEntryAsync(
-        TarInputStream tarStream,
-        CancellationToken cancellationToken)
+    private static bool _IsRootArchiveEntry(string entryName)
     {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
-        var task = Task.Run(tarStream.GetNextEntry, cts.Token);
-
-        if (await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10), cts.Token)).ConfigureAwait(false) == task)
-            return await task.ConfigureAwait(false);
-
-        throw new TimeoutException("Operation timed out while reading next Tar entry.");
+        var trimmed = entryName.Replace('\\', '/').Trim('/');
+        return trimmed.Length == 0 || trimmed == ".";
     }
 
     private static string _GetSafePath(
         string destDirectory,
         string entryName)
     {
+        if (entryName.Contains('\0'))
+            throw new InvalidOperationException($"Invalid path detected: {entryName}");
+
+        var normalized = entryName.Replace('\\', '/');
+        if (normalized.StartsWith('/') || normalized.Contains(':') || Path.IsPathRooted(normalized))
+            throw new InvalidOperationException($"Invalid path detected: {entryName}");
+
         var destinationRoot =
             Path.GetFullPath(destDirectory)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) +
             Path.DirectorySeparatorChar;
 
-        var fullPath = Path.GetFullPath(Path.Combine(destinationRoot, entryName));
+        var fullPath = Path.GetFullPath(Path.Combine(destinationRoot, normalized));
 
         return fullPath.StartsWith(destinationRoot, StringComparison.OrdinalIgnoreCase)
             ? fullPath
             : throw new InvalidOperationException($"Invalid path detected: {entryName}");
-    }
-
-    private static async Task _CreateDirectoryAsync(
-        string path,
-        CancellationToken cancellationToken)
-    {
-        await Task
-            .Run(() => Directory.CreateDirectory(path), cancellationToken)
-            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -614,24 +614,43 @@ public static class Files {
         Action<double>? progressIncrementHandler,
         CancellationToken cancellationToken)
     {
-        using ZipFile zipFile = new(compressFilePath);
+        var nativeOk = await Task.Run(() =>
+            PclNativeInterop.TryExtractZip(compressFilePath, destDirectory, out var status, progressIncrementHandler)
+                ? PclNativeInterop.PclOk
+                : status,
+            cancellationToken).ConfigureAwait(false);
+        if (nativeOk == PclNativeInterop.PclOk)
+            return;
+        if (PclNativeInterop.IsAvailable && nativeOk == PclNativeInterop.PclErrInvalidFormat)
+            throw new InvalidOperationException($"Zip 归档损坏或存在非法路径：{compressFilePath}");
 
-        var totalEntries = zipFile.Count;
+        using var archive = _OpenZipWithEncodingFallback(compressFilePath);
+
+        var totalEntries = archive.Entries.Count;
         long currentEntry = 0;
 
-        foreach (ZipEntry entry in zipFile)
+        foreach (var entry in archive.Entries)
         {
-            var destinationPath = _GetSafePath(destDirectory, entry.Name);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_IsRootArchiveEntry(entry.FullName))
+            {
+                currentEntry++;
+                continue;
+            }
+            var destinationPath = _GetSafePath(destDirectory, entry.FullName);
 
-            if (entry.IsDirectory)
+            if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
             {
                 Directory.CreateDirectory(destinationPath);
+                currentEntry++;
                 continue;
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+            var parentDir = Path.GetDirectoryName(destinationPath);
+            if (!string.IsNullOrEmpty(parentDir))
+                Directory.CreateDirectory(parentDir);
 
-            await using var zipStream = zipFile.GetInputStream(entry);
+            await using var zipStream = entry.Open();
             await using FileStream outputStream = new(destinationPath, FileMode.Create, FileAccess.Write);
 
             await zipStream
@@ -639,8 +658,32 @@ public static class Files {
                 .ConfigureAwait(false);
 
             currentEntry++;
-            progressIncrementHandler?.Invoke((double)currentEntry / totalEntries);
+            if (totalEntries > 0)
+                progressIncrementHandler?.Invoke((double)currentEntry / totalEntries);
         }
+
+        if (totalEntries == 0)
+            progressIncrementHandler?.Invoke(1.0);
+    }
+
+    private static ZipArchive _OpenZipWithEncodingFallback(string compressFilePath)
+    {
+        var archive = ZipFile.OpenRead(compressFilePath);
+        var hasReplacement = false;
+        foreach (var entry in archive.Entries)
+        {
+            if (entry.FullName.Contains('\uFFFD'))
+            {
+                hasReplacement = true;
+                break;
+            }
+        }
+        if (!hasReplacement)
+            return archive;
+
+        archive.Dispose();
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        return ZipFile.Open(compressFilePath, ZipArchiveMode.Read, Encoding.GetEncoding("GB18030"));
     }
 
     #endregion

@@ -6,6 +6,8 @@ namespace PCL;
 
 internal sealed class CrashLogPreparer(CrashAnalysisContext context)
 {
+    private const string LauncherOutputMarker = "以下为游戏输出的最后一段内容";
+
     private static readonly HashSet<string> KnownGameLogNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "latest.log",
@@ -116,7 +118,7 @@ internal sealed class CrashLogPreparer(CrashAnalysisContext context)
         {
             var name = file.FileName.ToLowerInvariant();
 
-            if (!file.Lines.Any())
+            if (!file.HasContent)
             {
                 LogWrapper.Info("Crash", $"{name} 由于内容为空跳过");
                 continue;
@@ -154,7 +156,9 @@ internal sealed class CrashLogPreparer(CrashAnalysisContext context)
             return CrashLogKind.Game;
 
         if (KnownLauncherLogNames.Contains(name) &&
-            file.Lines.Any(line => line.Contains("以下为游戏输出的最后一段内容")))
+            (file.InMemoryLines is not null
+                ? file.InMemoryLines.Any(line => line.Contains(LauncherOutputMarker, StringComparison.Ordinal))
+                : CrashFileIo.ContainsText(file.FullPath, LauncherOutputMarker)))
             return CrashLogKind.Game;
 
         return null;
@@ -222,7 +226,7 @@ internal sealed class CrashLogPreparer(CrashAnalysisContext context)
             if (!byName.TryGetValue(name, out var currentLog))
                 continue;
 
-            text += _GetHeadTailLines(currentLog.Lines, 1500, 500);
+            text += _GetHeadTailLines(currentLog, 1500, 500);
 
             context.OutputFiles.Add(currentLog.FullPath);
             LogWrapper.Info("Crash", $"导入分析：{currentLog.FullPath}，作为 Minecraft 日志");
@@ -236,7 +240,7 @@ internal sealed class CrashLogPreparer(CrashAnalysisContext context)
                 .OrderBy(_GetLastWriteTime)
                 .Last();
 
-            text = _GetHeadTailLines(fallback.Lines, 1500, 500);
+            text = _GetHeadTailLines(fallback, 1500, 500);
 
             context.OutputFiles.Add(fallback.FullPath);
             LogWrapper.Info("Crash", $"导入分析：{fallback.FullPath}，作为兜底日志");
@@ -278,7 +282,7 @@ internal sealed class CrashLogPreparer(CrashAnalysisContext context)
         return new CrashLogText
         {
             Kind = CrashLogKind.Debug,
-            Text = _GetHeadTailLines(selected.Lines, 1000, 0),
+            Text = _GetHeadTailLines(selected, 1000, 0),
             FilePath = selected.FullPath
         };
     }
@@ -314,30 +318,42 @@ internal sealed class CrashLogPreparer(CrashAnalysisContext context)
         return new CrashLogText
         {
             Kind = kind,
-            Text = _GetHeadTailLines(selected.Lines, head, tail),
+            Text = _GetHeadTailLines(selected, head, tail),
             FilePath = selected.FullPath
         };
     }
 
     private static string _ExtractLauncherGameOutput(CrashLogEntry log)
     {
-        var text = "";
-        var hasLauncherMark = false;
+        if (log.InMemoryLines is not null)
+        {
+            var text = "";
+            var hasLauncherMark = false;
 
-        foreach (var line in log.Lines)
-            if (hasLauncherMark)
-            {
-                text += line + "\n";
-            }
-            else if (line.Contains("以下为游戏输出的最后一段内容"))
-            {
-                hasLauncherMark = true;
-                LogWrapper.Info("Crash", "找到 PCL 输出的游戏实时日志头");
-            }
+            foreach (var line in log.InMemoryLines)
+                if (hasLauncherMark)
+                {
+                    text += line + "\n";
+                }
+                else if (line.Contains(LauncherOutputMarker, StringComparison.Ordinal))
+                {
+                    hasLauncherMark = true;
+                    LogWrapper.Info("Crash", "找到 PCL 输出的游戏实时日志头");
+                }
 
-        return hasLauncherMark
-            ? text.TrimEnd('\r', '\n')
-            : _GetHeadTailLines(log.Lines, 0, 500);
+            return hasLauncherMark
+                ? text.TrimEnd('\r', '\n')
+                : _GetHeadTailLines(log.InMemoryLines, 0, 500);
+        }
+
+        var linesAfter = CrashFileIo.ReadLinesAfterLastMarker(log.FullPath, LauncherOutputMarker);
+        if (linesAfter is not null)
+        {
+            LogWrapper.Info("Crash", "找到 PCL 输出的游戏实时日志头");
+            return string.Join("\n", linesAfter).TrimEnd('\r', '\n');
+        }
+
+        return _GetHeadTailLines(log, 0, 500);
     }
 
     private static DateTime _GetLastWriteTime(CrashLogEntry file)
@@ -355,6 +371,31 @@ internal sealed class CrashLogPreparer(CrashAnalysisContext context)
 
     private bool _IsGeneratedLog(CrashLogEntry file) =>
         file.FullPath.StartsWith(context.TempFolder, StringComparison.OrdinalIgnoreCase);
+
+    private static string _GetHeadTailLines(
+        CrashLogEntry entry,
+        int headLines,
+        int tailLines)
+    {
+        if (entry.InMemoryLines is not null)
+            return _GetHeadTailLines(entry.InMemoryLines, headLines, tailLines);
+
+        var raw = CrashFileIo.ReadHeadTailLines(entry.FullPath, headLines, tailLines);
+        if (raw.Length == 0)
+            return string.Empty;
+
+        var seen = new HashSet<string>();
+        var result = new StringBuilder();
+        foreach (var line in raw)
+        {
+            if (string.IsNullOrEmpty(line) || !seen.Add(line))
+                continue;
+            result.Append(line);
+            result.Append('\n');
+        }
+
+        return result.ToString();
+    }
 
     private static string _GetHeadTailLines(
         IReadOnlyList<string> raw,

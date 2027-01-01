@@ -13,7 +13,6 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
-using ICSharpCode.SharpZipLib.BZip2;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PCL.Core.UI.Effects;
@@ -675,15 +674,7 @@ public sealed class PclNativeEquivalenceTest
         BinaryPrimitives.WriteUInt64LittleEndian(buf, encoded);
     }
 
-    private static byte[] CompressBz2(byte[] raw)
-    {
-        using var ms = new MemoryStream();
-        using (var bz = new BZip2OutputStream(ms, 9) { IsStreamOwner = false })
-        {
-            bz.Write(raw, 0, raw.Length);
-        }
-        return ms.ToArray();
-    }
+    private static byte[] CompressBz2(byte[] raw) => ArchiveExtractionTest.CompressBz2(raw);
 
     private static async Task AssertThrowsAnyAsync<TException>(Func<Task> action) where TException : Exception
     {

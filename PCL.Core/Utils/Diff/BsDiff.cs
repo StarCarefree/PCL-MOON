@@ -50,7 +50,6 @@ POSSIBILITY OF SUCH DAMAGE.
 using System;
 using System.IO;
 using System.Threading.Tasks;
-using ICSharpCode.SharpZipLib.BZip2;
 using PCL.Core.Utils.Native;
 
 namespace PCL.Core.Utils.Diff;
@@ -133,19 +132,19 @@ extra block; seek forwards in oldfile by z bytes".
 			// 获取 Control 数据
 			long curOffset = HeaderSize;
 			Array.Copy(diffData, curOffset, ctrlContent, 0, ctrlLen);
-			using var ctrlStream = new BZip2InputStream(new MemoryStream(ctrlContent));
+			using var ctrlStream = new ManagedBZip2Decoder(new MemoryStream(ctrlContent));
 			using var ctrlReader = new BinaryReader(ctrlStream);
 			// 获取 Diff 数据
 			curOffset += ctrlLen;
 			var diffContent = new byte[diffLen];
 			Array.Copy(diffData, curOffset, diffContent, 0, diffLen);
-			using var diffStream = new BZip2InputStream(new MemoryStream(diffContent));
+			using var diffStream = new ManagedBZip2Decoder(new MemoryStream(diffContent));
 			using var diffReader = new BinaryReader(diffStream);
 			// 获取 Extra 数据
 			curOffset += diffLen;
 			var extraContent = new byte[extraLen];
 			Array.Copy(diffData, curOffset, extraContent, 0, extraLen);
-			using var extraStream = new BZip2InputStream(new MemoryStream(extraContent));
+			using var extraStream = new ManagedBZip2Decoder(new MemoryStream(extraContent));
 			using var extraReader = new BinaryReader(extraStream);
 			
 			var ret = new byte[newLen];

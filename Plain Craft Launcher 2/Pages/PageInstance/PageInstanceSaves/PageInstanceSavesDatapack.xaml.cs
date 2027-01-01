@@ -46,6 +46,7 @@ public partial class PageInstanceSavesDatapack : IRefreshable
     private void Page_Unloaded(object sender, RoutedEventArgs e)
     {
         datapackFileInfoCache.Clear();
+        Interlocked.Exchange(ref _searchIndexCache, null)?.Index.Dispose();
     }
 
     #endregion
@@ -1676,40 +1677,123 @@ public partial class PageInstanceSavesDatapack : IRefreshable
     public bool IsSearching => !string.IsNullOrWhiteSpace(SearchBox.Text);
     private List<ModLocalComp.LocalCompFile> searchResult;
 
+    private sealed class SearchIndexCache(
+        ModLocalComp.LocalCompFile[] entries,
+        ModComp.CompProject?[] comps,
+        string?[] names,
+        string?[] fileNames,
+        string?[] versions,
+        string?[] descriptions,
+        string?[] compRawNames,
+        string?[] compTranslatedNames,
+        string?[] compDescriptions,
+        int[] compTagCounts,
+        ModBase.CompiledSearchIndex<ModLocalComp.LocalCompFile> index)
+    {
+        public readonly ModLocalComp.LocalCompFile[] Entries = entries;
+        public readonly ModComp.CompProject?[] Comps = comps;
+        public readonly string?[] Names = names;
+        public readonly string?[] FileNames = fileNames;
+        public readonly string?[] Versions = versions;
+        public readonly string?[] Descriptions = descriptions;
+        public readonly string?[] CompRawNames = compRawNames;
+        public readonly string?[] CompTranslatedNames = compTranslatedNames;
+        public readonly string?[] CompDescriptions = compDescriptions;
+        public readonly int[] CompTagCounts = compTagCounts;
+        public readonly ModBase.CompiledSearchIndex<ModLocalComp.LocalCompFile> Index = index;
+
+        public bool Matches(List<ModLocalComp.LocalCompFile> current)
+        {
+            if (Entries.Length != current.Count) return false;
+            for (var i = 0; i < current.Count; i++)
+            {
+                var entry = current[i];
+                if (!ReferenceEquals(Entries[i], entry)) return false;
+                if (!string.Equals(Names[i], entry.Name, StringComparison.Ordinal)) return false;
+                if (!string.Equals(FileNames[i], entry.FileName, StringComparison.Ordinal)) return false;
+                if (!string.Equals(Versions[i], entry.Version, StringComparison.Ordinal)) return false;
+                if (!string.Equals(Descriptions[i], entry.Description, StringComparison.Ordinal)) return false;
+                var comp = entry.Comp;
+                if (!ReferenceEquals(Comps[i], comp)) return false;
+                if (comp is null) continue;
+                if (!string.Equals(CompRawNames[i], comp.RawName, StringComparison.Ordinal)) return false;
+                if (!string.Equals(CompTranslatedNames[i], comp.TranslatedName, StringComparison.Ordinal)) return false;
+                if (!string.Equals(CompDescriptions[i], comp.Description, StringComparison.Ordinal)) return false;
+                if (CompTagCounts[i] != (comp.Tags?.Count ?? 0)) return false;
+            }
+            return true;
+        }
+    }
+
+    private SearchIndexCache? _searchIndexCache;
+
     public void SearchRun(object sender, EventArgs e)
     {
         try
         {
             if (IsSearching)
             {
-                // 构造请求
-                var queryList = new List<ModBase.SearchEntry<ModLocalComp.LocalCompFile>>();
-                foreach (var Entry in ModLocalComp.compResourceListLoader.output)
+                var output = ModLocalComp.compResourceListLoader.output;
+                var cached = Volatile.Read(ref _searchIndexCache);
+                if (cached is null || !cached.Matches(output))
                 {
-                    var searchSource = new List<ModBase.SearchSource>();
-                    searchSource.Add(new ModBase.SearchSource(Entry.Name, 1d));
-                    searchSource.Add(new ModBase.SearchSource(Entry.FileName, 1d));
-                    if (Entry.Version is not null)
-                        searchSource.Add(new ModBase.SearchSource(Entry.Version, 0.2d));
-                    if (Entry.Description is not null && !string.IsNullOrEmpty(Entry.Description))
-                        searchSource.Add(new ModBase.SearchSource(Entry.Description, 0.4d));
-                    if (Entry.Comp is not null)
+                    var entries = output.ToArray();
+                    var len = entries.Length;
+                    var comps = new ModComp.CompProject?[len];
+                    var names = new string?[len];
+                    var fileNames = new string?[len];
+                    var versions = new string?[len];
+                    var descriptions = new string?[len];
+                    var compRawNames = new string?[len];
+                    var compTranslatedNames = new string?[len];
+                    var compDescriptions = new string?[len];
+                    var compTagCounts = new int[len];
+                    var queryList = new List<ModBase.SearchEntry<ModLocalComp.LocalCompFile>>(len);
+
+                    for (var i = 0; i < len; i++)
                     {
-                        if ((Entry.Comp.RawName ?? "") != (Entry.Name ?? ""))
-                            searchSource.Add(new ModBase.SearchSource(Entry.Comp.RawName, 1d));
-                        if ((Entry.Comp.TranslatedName ?? "") != (Entry.Comp.RawName ?? ""))
-                            searchSource.Add(new ModBase.SearchSource(Entry.Comp.TranslatedName, 1d));
-                        if ((Entry.Comp.Description ?? "") != (Entry.Description ?? ""))
-                            searchSource.Add(new ModBase.SearchSource(Entry.Comp.Description, 0.4d));
-                        searchSource.Add(new ModBase.SearchSource(string.Join("", Entry.Comp.Tags), 0.2d));
+                        var Entry = entries[i];
+                        names[i] = Entry.Name;
+                        fileNames[i] = Entry.FileName;
+                        versions[i] = Entry.Version;
+                        descriptions[i] = Entry.Description;
+                        var searchSource = new List<ModBase.SearchSource>();
+                        searchSource.Add(new ModBase.SearchSource(Entry.Name, 1d));
+                        searchSource.Add(new ModBase.SearchSource(Entry.FileName, 1d));
+                        if (Entry.Version is not null)
+                            searchSource.Add(new ModBase.SearchSource(Entry.Version, 0.2d));
+                        if (Entry.Description is not null && !string.IsNullOrEmpty(Entry.Description))
+                            searchSource.Add(new ModBase.SearchSource(Entry.Description, 0.4d));
+                        if (Entry.Comp is not null)
+                        {
+                            comps[i] = Entry.Comp;
+                            compRawNames[i] = Entry.Comp.RawName;
+                            compTranslatedNames[i] = Entry.Comp.TranslatedName;
+                            compDescriptions[i] = Entry.Comp.Description;
+                            compTagCounts[i] = Entry.Comp.Tags?.Count ?? 0;
+                            if ((Entry.Comp.RawName ?? "") != (Entry.Name ?? ""))
+                                searchSource.Add(new ModBase.SearchSource(Entry.Comp.RawName, 1d));
+                            if ((Entry.Comp.TranslatedName ?? "") != (Entry.Comp.RawName ?? ""))
+                                searchSource.Add(new ModBase.SearchSource(Entry.Comp.TranslatedName, 1d));
+                            if ((Entry.Comp.Description ?? "") != (Entry.Description ?? ""))
+                                searchSource.Add(new ModBase.SearchSource(Entry.Comp.Description, 0.4d));
+                            searchSource.Add(new ModBase.SearchSource(string.Join("", Entry.Comp.Tags), 0.2d));
+                        }
+
+                        queryList.Add(new ModBase.SearchEntry<ModLocalComp.LocalCompFile>
+                            { item = Entry, searchSource = searchSource });
                     }
 
-                    queryList.Add(new ModBase.SearchEntry<ModLocalComp.LocalCompFile>
-                        { item = Entry, searchSource = searchSource });
+                    var next = new SearchIndexCache(
+                        entries, comps, names, fileNames, versions, descriptions,
+                        compRawNames, compTranslatedNames, compDescriptions, compTagCounts,
+                        ModBase.CreateSearchIndex(queryList));
+                    var old = Interlocked.Exchange(ref _searchIndexCache, next);
+                    old?.Index.Dispose();
+                    cached = next;
                 }
 
-                // 进行搜索
-                searchResult = ModBase.Search(queryList, SearchBox.Text, ModBase.MaxLocalSearchDepth, 0.35d).Select(r => r.item).ToList();
+                searchResult = cached.Index.Search(SearchBox.Text, ModBase.MaxLocalSearchDepth, 0.35d).Select(r => r.item).ToList();
             }
 
             RefreshUI();

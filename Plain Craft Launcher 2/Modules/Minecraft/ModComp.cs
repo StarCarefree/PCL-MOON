@@ -13,17 +13,16 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
-using Dapper;
 using Microsoft.Data.Sqlite;
 using PCL.Core.App;
 using PCL.Core.IO.Net;
 using PCL.Core.Logging;
 using PCL.Core.Minecraft.Launcher;
 using PCL.Core.Utils;
+using PCL.Core.Utils.Codecs;
 using PCL.Core.Utils.Hash;
 using PCL.Network;
 using PCL.Network.Loaders;
-using ProtoBuf;
 using PCL.Core.App.Localization;
 using PCL.Core.UI;
 
@@ -723,7 +722,10 @@ public static class ModComp
                     if (!File.Exists(dbPath))
                     {
                         ms.Seek(0L, SeekOrigin.Begin);
-                        var entries = Serializer.Deserialize<List<CompDatabaseEntry>>(ms);
+                        var rawBytes = ms.TryGetBuffer(out var bufferSegment)
+                            ? bufferSegment.AsSpan()
+                            : ms.ToArray().AsSpan();
+                        var entries = CompDatabaseWireReader.ReadEntries(rawBytes);
 
                         Directory.CreateDirectory(dbDir);
 
@@ -737,24 +739,44 @@ public static class ModComp
                             // 不用事务的话构建会非常慢
                             using (var transaction = buildDbConnection.BeginTransaction())
                             {
-                                buildDbConnection.Execute(@"
-                                    CREATE TABLE ModTranslation (
-                                        WikiId INTEGER,
-                                        ChineseName TEXT,
-                                        CurseForgeSlug TEXT,
-                                        ModrinthSlug TEXT
-                                    );
-                                    CREATE INDEX idx_curseforge ON ModTranslation (CurseForgeSlug);
-                                    CREATE INDEX idx_modrinth ON ModTranslation (ModrinthSlug);
-                                    CREATE INDEX idx_chinesename ON ModTranslation (ChineseName);
-                                ");
+                                using (var createCmd = buildDbConnection.CreateCommand())
+                                {
+                                    createCmd.Transaction = transaction;
+                                    createCmd.CommandText = @"
+                                        CREATE TABLE ModTranslation (
+                                            WikiId INTEGER,
+                                            ChineseName TEXT,
+                                            CurseForgeSlug TEXT,
+                                            ModrinthSlug TEXT
+                                        );
+                                        CREATE INDEX idx_curseforge ON ModTranslation (CurseForgeSlug);
+                                        CREATE INDEX idx_modrinth ON ModTranslation (ModrinthSlug);
+                                        CREATE INDEX idx_chinesename ON ModTranslation (ChineseName);
+                                    ";
+                                    createCmd.ExecuteNonQuery();
+                                }
 
-                                var insertSql =
-                                    @"INSERT INTO ModTranslation (WikiId, ChineseName, CurseForgeSlug, ModrinthSlug) 
-                                    VALUES (@WikiId, @ChineseName, @CurseForgeSlug, @ModrinthSlug)";
+                                using (var insertCmd = buildDbConnection.CreateCommand())
+                                {
+                                    insertCmd.Transaction = transaction;
+                                    insertCmd.CommandText =
+                                        @"INSERT INTO ModTranslation (WikiId, ChineseName, CurseForgeSlug, ModrinthSlug)
+                                        VALUES (@WikiId, @ChineseName, @CurseForgeSlug, @ModrinthSlug)";
+                                    var wikiIdParam = insertCmd.Parameters.Add("@WikiId", SqliteType.Integer);
+                                    var chineseNameParam = insertCmd.Parameters.Add("@ChineseName", SqliteType.Text);
+                                    var curseForgeSlugParam = insertCmd.Parameters.Add("@CurseForgeSlug", SqliteType.Text);
+                                    var modrinthSlugParam = insertCmd.Parameters.Add("@ModrinthSlug", SqliteType.Text);
+                                    insertCmd.Prepare();
 
-                                foreach (var entry in entries)
-                                    buildDbConnection.Execute(insertSql, entry, transaction);
+                                    foreach (var entry in entries)
+                                    {
+                                        wikiIdParam.Value = entry.WikiId;
+                                        chineseNameParam.Value = entry.ChineseName;
+                                        curseForgeSlugParam.Value = (object?)entry.CurseForgeSlug ?? DBNull.Value;
+                                        modrinthSlugParam.Value = (object?)entry.ModrinthSlug ?? DBNull.Value;
+                                        insertCmd.ExecuteNonQuery();
+                                    }
+                                }
 
                                 transaction.Commit();
                             }
@@ -781,12 +803,17 @@ public static class ModComp
             {
                 conn.Open();
                 // 检查表是否存在
-                var tableCheck = conn.ExecuteScalar<int>(
-                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='ModTranslation'");
-                if (tableCheck == 0) return false;
+                using (var tableCmd = conn.CreateCommand())
+                {
+                    tableCmd.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='ModTranslation'";
+                    if (Convert.ToInt64(tableCmd.ExecuteScalar()) == 0) return false;
+                }
                 // 检查表中是否有数据
-                var rowCount = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM ModTranslation");
-                return rowCount > 0;
+                using (var countCmd = conn.CreateCommand())
+                {
+                    countCmd.CommandText = "SELECT COUNT(*) FROM ModTranslation";
+                    return Convert.ToInt64(countCmd.ExecuteScalar()) > 0;
+                }
             }
         }
         catch (Exception ex)
@@ -806,15 +833,26 @@ public static class ModComp
         }
     }
 
+    private static CompDatabaseEntry ReadCompDatabaseEntry(SqliteDataReader reader) => new()
+    {
+        WikiId = reader.IsDBNull(0) ? 0 : reader.GetInt32(0),
+        ChineseName = reader.IsDBNull(1) ? "" : reader.GetString(1),
+        CurseForgeSlug = reader.IsDBNull(2) ? null : reader.GetString(2),
+        ModrinthSlug = reader.IsDBNull(3) ? null : reader.GetString(3)
+    };
+
     private static CompDatabaseEntry GetCompWikiEntryBySlug(string slug)
     {
         try
         {
             using (var conn = CompDB)
+            using (var cmd = conn.CreateCommand())
             {
-                return conn.QueryFirstOrDefault<CompDatabaseEntry>(
-                    "SELECT * FROM ModTranslation WHERE CurseForgeSlug = @s OR ModrinthSlug = @s LIMIT 1",
-                    new { s = slug });
+                cmd.CommandText =
+                    "SELECT WikiId, ChineseName, CurseForgeSlug, ModrinthSlug FROM ModTranslation WHERE CurseForgeSlug = @s OR ModrinthSlug = @s LIMIT 1";
+                cmd.Parameters.AddWithValue("@s", (object?)slug ?? DBNull.Value);
+                using var reader = cmd.ExecuteReader();
+                return reader.Read() ? ReadCompDatabaseEntry(reader) : null;
             }
         }
         catch (Exception ex)
@@ -828,31 +866,26 @@ public static class ModComp
         }
     }
 
-    [ProtoContract]
     private class CompDatabaseEntry
     {
         /// <summary>
         ///     McMod 的对应 ID。
         /// </summary>
-        [ProtoMember(1)]
         public int WikiId { get; set; }
 
         /// <summary>
         ///     中文译名。空字符串代表没有翻译。
         /// </summary>
-        [ProtoMember(2)]
         public string ChineseName { get; set; } = "";
 
         /// <summary>
         ///     CurseForge Slug（例如 advanced-solar-panels）。
         /// </summary>
-        [ProtoMember(3)]
         public string CurseForgeSlug { get; set; }
 
         /// <summary>
         ///     Modrinth Slug（例如 advanced-solar-panels）。
         /// </summary>
-        [ProtoMember(4)]
         public string ModrinthSlug { get; set; }
 
         public override string ToString()
@@ -2554,13 +2587,16 @@ public static class ModComp
         {
             var searchEntries = new List<ModBase.SearchEntry<CompDatabaseEntry>>();
             using (var conn = CompDB)
+            using (var cmd = conn.CreateCommand())
             {
                 var likeEscaped = rawFilter.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
-                var searchRes = conn.Query<CompDatabaseEntry>(
-                    "SELECT * FROM ModTranslation WHERE ChineseName LIKE @p ESCAPE '\\' OR CurseForgeSlug LIKE @p ESCAPE '\\' OR ModrinthSlug LIKE @p ESCAPE '\\'",
-                    new { p = $"%{likeEscaped}%" }).ToList();
-                foreach (var searchItem in searchRes)
+                cmd.CommandText =
+                    "SELECT WikiId, ChineseName, CurseForgeSlug, ModrinthSlug FROM ModTranslation WHERE ChineseName LIKE @p ESCAPE '\\' OR CurseForgeSlug LIKE @p ESCAPE '\\' OR ModrinthSlug LIKE @p ESCAPE '\\'";
+                cmd.Parameters.AddWithValue("@p", $"%{likeEscaped}%");
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read())
                 {
+                    var searchItem = ReadCompDatabaseEntry(reader);
                     if (searchItem.ChineseName.Contains("动态的树")) continue;
                     searchEntries.Add(new ModBase.SearchEntry<CompDatabaseEntry>
                     {

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
-using Humanizer;
 using PCL.Core.App.IoC;
 using PCL.Core.IO;
 
@@ -184,11 +183,7 @@ public static class Lang
         var isPast = span.TotalMilliseconds < 0;
         if (isPast) span = span.Negate();
 
-        var text = span.Humanize(
-            precision,
-            maxUnit: maxUnit,
-            minUnit: minUnit,
-            culture: Culture);
+        var text = TimeSpanFormatter.Format(span, precision, maxUnit, minUnit, Culture);
 
         return addAffixes
             ? Text(isPast ? "Common.Format.TimeSpan.Past" : "Common.Format.TimeSpan.Future", text)

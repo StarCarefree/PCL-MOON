@@ -103,8 +103,7 @@ internal sealed class CrashLogCollector(CrashAnalysisContext context)
     {
         try
         {
-            context.RawFiles.Add(
-                new CrashLogEntry(filePath, CrashFileIo.ReadText(filePath).Split("\r\n".ToCharArray())));
+            context.RawFiles.Add(new CrashLogEntry(filePath));
         }
         catch (Exception ex)
         {

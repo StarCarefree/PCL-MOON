@@ -13,7 +13,6 @@ using PCL.Core.IO.Net;
 using PCL.Core.IO.Net.Dns;
 using PCL.Core.Logging;
 using PCL.Core.Utils.OS;
-using STUN.Client;
 using Sentry;
 using Sentry.Extensibility;
 
@@ -159,7 +158,7 @@ public sealed partial class TelemetryService
         var appDataFolder = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
 
         // stun test
-        StunClient5389UDP? natTest = null;
+        StunProbeResult? natResult = null;
         var miWifiIps = await DnsQuery.Instance.QueryForIpAsync(STUN_SERVER_ADDR).ConfigureAwait(false);
         try
         {
@@ -168,9 +167,9 @@ public sealed partial class TelemetryService
         
         if (miWifiIps is not null && miWifiIps.Length != 0)
         {
-            natTest = new StunClient5389UDP(new IPEndPoint(miWifiIps.First(), 3478),
-                new IPEndPoint(IPAddress.Any, 0));
-            await natTest.QueryAsync().ConfigureAwait(false);
+            natResult = await UdpStunClient.QueryAsync(
+                new IPEndPoint(miWifiIps.First(), 3478),
+                new IPEndPoint(IPAddress.Any, 0)).ConfigureAwait(false);
         }
 
         var telemetry = new TelemetryDeviceEnvironment
@@ -194,8 +193,8 @@ public sealed partial class TelemetryService
             UsedHmcl = Directory.Exists(Path.Combine(appDataFolder, ".hmcl")),
             UsedBakaXl = Directory.Exists(Path.Combine(appDataFolder, "BakaXL")),
             Memory = KernelInterop.GetPhysicalMemoryBytes().Total,
-            NatMapBehaviour = natTest?.State.MappingBehavior.ToString(),
-            NatFilterBehaviour = natTest?.State.FilteringBehavior.ToString(),
+            NatMapBehaviour = natResult?.MappingBehavior.ToString(),
+            NatFilterBehaviour = natResult?.FilteringBehavior.ToString(),
             Ipv6Status = NetworkInterfaceUtils.GetIPv6Status().ToString()
         };
         

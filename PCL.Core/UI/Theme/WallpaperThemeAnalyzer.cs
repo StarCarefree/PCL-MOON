@@ -2,7 +2,6 @@ using System;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Wacton.Unicolour;
 
 namespace PCL.Core.UI.Theme;
 
@@ -170,8 +169,7 @@ public static class WallpaperThemeAnalyzer
         var avgG = Math.Clamp((int)Math.Round(mergedG / mergedW), 0, 255);
         var avgB = Math.Clamp((int)Math.Round(mergedB / mergedW), 0, 255);
 
-        var uni = new Unicolour(ColourSpace.Rgb255, avgR, avgG, avgB);
-        var oklch = uni.Oklch;
+        var oklch = OklabColorMath.Rgb255ToOklch(avgR, avgG, avgB);
         if (double.IsNaN(oklch.H) || oklch.C < 0.035)
         {
             return new WallpaperThemeAnalysis(preferDark, avgLuma, false, 0, 0, Default.SeedColor);

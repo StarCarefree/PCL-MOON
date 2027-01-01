@@ -131,6 +131,7 @@ public partial class PageInstanceSaves : IRefreshable
 
         fileSystemRefreshTimer.Stop();
         searchTimer.Stop();
+        Interlocked.Exchange(ref _searchIndexCache, null)?.Index.Dispose();
     }
 
     /// <summary>
@@ -513,22 +514,55 @@ public partial class PageInstanceSaves : IRefreshable
         PerformSearch();
     }
 
+    private sealed class SearchIndexCache(
+        string[] folders,
+        ModBase.CompiledSearchIndex<string> index)
+    {
+        public readonly string[] Folders = folders;
+        public readonly ModBase.CompiledSearchIndex<string> Index = index;
+
+        public bool Matches(List<string> current)
+        {
+            if (Folders.Length != current.Count) return false;
+            for (var i = 0; i < current.Count; i++)
+            {
+                if (!string.Equals(Folders[i], current[i], StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
+        }
+    }
+
+    private SearchIndexCache? _searchIndexCache;
+
     private void PerformSearch()
     {
         try
         {
             if (IsSearching)
             {
-                var queryList = new List<ModBase.SearchEntry<string>>();
-                foreach (var saveFolder in saveFolders)
+                var cached = Volatile.Read(ref _searchIndexCache);
+                if (cached is null || !cached.Matches(saveFolders))
                 {
-                    var folderName = GetFolderNameFromPath(saveFolder);
-                    var searchSource = new List<ModBase.SearchSource>();
-                    searchSource.Add(new ModBase.SearchSource(folderName, 1d));
-                    queryList.Add(new ModBase.SearchEntry<string> { item = saveFolder, searchSource = searchSource });
+                    var foldersSnapshot = saveFolders.ToArray();
+                    var queryList = new List<ModBase.SearchEntry<string>>(foldersSnapshot.Length);
+                    foreach (var saveFolder in foldersSnapshot)
+                    {
+                        var folderName = GetFolderNameFromPath(saveFolder);
+                        var searchSource = new List<ModBase.SearchSource>
+                        {
+                            new(folderName, 1d)
+                        };
+                        queryList.Add(new ModBase.SearchEntry<string> { item = saveFolder, searchSource = searchSource });
+                    }
+
+                    var next = new SearchIndexCache(foldersSnapshot, ModBase.CreateSearchIndex(queryList));
+                    var old = Interlocked.Exchange(ref _searchIndexCache, next);
+                    old?.Index.Dispose();
+                    cached = next;
                 }
 
-                _searchResult = ModBase.Search(queryList, SearchBox.Text, ModBase.MaxLocalSearchDepth, 0.35d).Select(r => r.item).ToList();
+                _searchResult = cached.Index.Search(SearchBox.Text, ModBase.MaxLocalSearchDepth, 0.35d).Select(r => r.item).ToList();
             }
             else
             {

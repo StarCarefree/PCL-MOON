@@ -33,6 +33,53 @@ internal static class CrashFileIo
             : encoding.GetString(bytes);
     }
 
+    public static string[] ReadHeadTailLines(
+        string filePath,
+        int headLines,
+        int tailLines,
+        Encoding? encoding = null)
+    {
+        try
+        {
+            return TextLogReader.ReadHeadTailLines(filePath, headLines, tailLines, encoding);
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "Crash IO", "流式读取日志文件头尾时出错");
+            return [];
+        }
+    }
+
+    public static bool ContainsText(string filePath, string needle, Encoding? encoding = null)
+    {
+        try
+        {
+            return TextLogReader.ContainsTextStreaming(filePath, needle, encoding);
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "Crash IO", "流式检索日志文件标记时出错");
+            return false;
+        }
+    }
+
+    public static string[]? ReadLinesAfterLastMarker(
+        string filePath,
+        string marker,
+        int maxTailBytes = TextLogReader.DefaultMaxTailBytes,
+        Encoding? encoding = null)
+    {
+        try
+        {
+            return TextLogReader.ReadLinesAfterLastMarker(filePath, marker, maxTailBytes, encoding);
+        }
+        catch (Exception ex)
+        {
+            LogWrapper.Warn(ex, "Crash IO", "流式提取日志文件标记后内容时出错");
+            return null;
+        }
+    }
+
     public static void WriteText(string filePath, string text, Encoding? encoding = null)
     {
         Files.WriteFileAsync(filePath, text, encoding: encoding).GetAwaiter().GetResult();

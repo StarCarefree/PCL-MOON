@@ -29,8 +29,7 @@ internal sealed class CrashLogImporter(CrashAnalysisContext context)
 
                 var ext = targetFile.Extension.ToLowerInvariant();
                 if (ext is ".log" or ".txt")
-                    context.RawFiles.Add(new CrashLogEntry(targetFile.FullName,
-                        CrashFileIo.ReadText(targetFile.FullName).Split("\r\n".ToCharArray())));
+                    context.RawFiles.Add(new CrashLogEntry(targetFile.FullName));
                 else
                     File.Delete(targetFile.FullName);
             }
