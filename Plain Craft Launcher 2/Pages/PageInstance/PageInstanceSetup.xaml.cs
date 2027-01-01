@@ -1098,19 +1098,9 @@ public partial class PageInstanceSetup
         });
     }
 
-     private void UpdateOption_Change(object sender, bool user)
-     {
-         if (!user) return;
-         if (ReferenceEquals(sender, CheckUpdateDeleteOld) && CheckUpdateDeleteOld.Checked == true)
-             CheckUpdateKeepOld.Checked = false;
-         else if (ReferenceEquals(sender, CheckUpdateKeepOld) && CheckUpdateKeepOld.Checked == true)
-             CheckUpdateDeleteOld.Checked = false;
-     }
- 
     private async void PackProject_Click(object sender, MouseButtonEventArgs e)
     {
         var instance = PageInstanceLeft.McInstance;
-        var deleteOld = CheckUpdateDeleteOld.Checked == true;
         var keepOld = CheckUpdateKeepOld.Checked == true;
         BtnPackProject.IsEnabled = BtnClientUpdate.IsEnabled = false;
         try
@@ -1119,7 +1109,7 @@ public partial class PageInstanceSetup
             var useDownload = window.ShowDialog() == true;
             if (PageInstanceLeft.McInstance?.PathInstance == instance.PathInstance) ShowPackIdentity();
             if (useDownload && window.SelectedArchive is not null && window.DownloadedIdentity is not null)
-                await InstanceClientUpdate.StartAsync(instance, deleteOld, keepOld, window.SelectedArchive, window.DownloadedIdentity);
+                await InstanceClientUpdate.StartAsync(instance, keepOld, window.SelectedArchive, window.DownloadedIdentity, window.ManagedArchiveRoot);
         }
         catch (Exception ex)
         {
@@ -1132,15 +1122,14 @@ public partial class PageInstanceSetup
     private async void ClientUpdate_Click(object sender, MouseButtonEventArgs e)
     {
         var instance = PageInstanceLeft.McInstance;
-        var deleteOld = CheckUpdateDeleteOld.Checked == true;
         var keepOld = CheckUpdateKeepOld.Checked == true;
-        BtnClientUpdate.IsEnabled = false;
-        try { await InstanceClientUpdate.StartAsync(instance, deleteOld, keepOld); }
+        BtnPackProject.IsEnabled = BtnClientUpdate.IsEnabled = false;
+        try { await InstanceClientUpdate.StartAsync(instance, keepOld); }
         catch (Exception ex)
         {
             ModBase.Log(ex, "准备整合包更新失败", ModBase.LogLevel.Debug);
             HintService.Hint("更新没有开始，旧版本没有改动。");
         }
-        finally { BtnClientUpdate.IsEnabled = true; }
+        finally { BtnPackProject.IsEnabled = BtnClientUpdate.IsEnabled = true; }
     }
 }

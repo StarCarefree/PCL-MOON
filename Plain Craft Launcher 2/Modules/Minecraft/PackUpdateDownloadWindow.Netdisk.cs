@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -11,7 +10,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Microsoft.Win32;
 using PCL.Core.App;
 using PCL.Core.Minecraft.Launcher;
 
@@ -63,8 +61,6 @@ internal sealed partial class PackUpdateDownloadWindow
 
     private NetdiskShareLink? _activeNetdiskLink;
     private string _activeNetdiskPath = "";
-    private string? _downloadedSha256;
-    private NetdiskShareFile? _downloadedNetdiskFile;
     private bool _netdiskMode;
 
     private LauncherLibrary? _fallbackLibrary;
@@ -242,7 +238,7 @@ internal sealed partial class PackUpdateDownloadWindow
             if (firstFile is not null) _netdiskList.SelectedItem = firstFile;
             _status.Text = visible.Count == 0
                 ? "此目录下没有 .zip 或 .mrpack 整合包文件。"
-                : $"当前目录：{(string.IsNullOrEmpty(path) ? "/" : path)} · 共 {visible.Count} 项（双击文件夹进入，选中整合包后点击「下载所选版本」）。";
+                : $"当前目录：{(string.IsNullOrEmpty(path) ? "/" : path)} · 共 {visible.Count} 项（双击文件夹进入，选中整合包后点击「下载并更新」）。";
         }
         catch (NetdiskException nex) when (nex.ErrorKind is NetdiskErrorKind.PasscodeRequired or NetdiskErrorKind.InvalidPasscode)
         {
@@ -303,34 +299,21 @@ internal sealed partial class PackUpdateDownloadWindow
             RefreshNetdiskAccountBar();
             if (!IsAuthorized(_activeNetdiskLink.Kind)) return;
         }
-        var ext = Path.GetExtension(file.FileName);
-        var save = new SaveFileDialog
-        {
-            Title = "保存网盘整合包", FileName = file.FileName, DefaultExt = ext,
-            Filter = ext.Equals(".mrpack", StringComparison.OrdinalIgnoreCase)
-                ? "Modrinth 整合包 (*.mrpack)|*.mrpack"
-                : "客户端整合包 (*.zip)|*.zip",
-            AddExtension = true, OverwritePrompt = true
-        };
-        if (save.ShowDialog(this) != true) return;
-        if (!Path.GetExtension(save.FileName).Equals(ext, StringComparison.OrdinalIgnoreCase))
-        {
-            _status.Text = "请保持整合包文件扩展名 " + ext;
-            return;
-        }
-        await DownloadNetdiskFileAsync(_activeNetdiskLink, file, save.FileName);
+        await DownloadNetdiskFileAsync(_activeNetdiskLink, file);
     }
 
-    private async Task DownloadNetdiskFileAsync(NetdiskShareLink link, NetdiskShareFile file, string target)
+    private async Task DownloadNetdiskFileAsync(NetdiskShareLink link, NetdiskShareFile file)
     {
-        if (_work is not null) return;
+        if (_work is not null || _closeRequested) return;
         _work = new CancellationTokenSource(TimeSpan.FromHours(2));
         var token = _work.Token;
-        SelectedArchive = null; DownloadedIdentity = null; _downloadedVersion = null;
-        _downloadedSha256 = null; _downloadedNetdiskFile = null;
+        var readyToUpdate = false;
+        var shouldCloseWithSuccess = false;
+        SelectedArchive = null; DownloadedIdentity = null; ManagedArchiveRoot = null;
         _progress.IsIndeterminate = true; _progress.Value = 0;
         UpdateControls();
         NetdiskResolvedDownload? resolved = null;
+        PackUpdateDownloadTarget? target = null;
         try
         {
             _status.Text = $"正在从{NetdiskLabel(link.Kind)}转存并获取下载直链……";
@@ -399,17 +382,45 @@ internal sealed partial class PackUpdateDownloadWindow
                 }
             }
 
-            _progress.IsIndeterminate = false;
-            var task = NetdiskNativeDownload.Create(file.FileName, target, resolved, refreshAsync, isExpiring);
-            task.Start(target);
-            var waitTask = NetdiskNativeDownload.WaitAsync(task, token);
-            while (!waitTask.IsCompleted)
+            var shareKey = !string.IsNullOrEmpty(file.FileId) ? file.FileId : $"{link.ShareId}|{file.Path}";
+            target = PackUpdateDownloadPaths.BuildNetdiskTarget(
+                LauncherLibrary.PackDownloadRoot(),
+                link.Kind,
+                shareKey,
+                resolved.FileName,
+                resolved.ExpectedSize);
+            Directory.CreateDirectory(target.SubDir);
+
+            PackClues? clues = null;
+            var reused = false;
+            if (PackUpdateDownloadPaths.CanReuseNetdiskFile(target.FilePath, resolved.ExpectedSize, resolved.ExpectedMd5))
             {
-                _progress.Value = Math.Clamp(task.Progress, 0, 1);
-                _status.Text = $"正在下载 {file.FileName} · {_progress.Value:P0}";
-                await Task.Delay(120, token);
+                _progress.IsIndeterminate = false;
+                _progress.Value = 1;
+                _status.Text = "检测到已下载的安装包，正在验证格式……";
+                try
+                {
+                    clues = await Task.Run(() => PackCluesReader.Read(target.FilePath), token).WaitAsync(token);
+                    reused = true;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { TryDeleteCorruptCacheFile(target.FilePath, target.ManagedRoot); }
             }
-            await waitTask;
+
+            if (!reused)
+            {
+                _progress.IsIndeterminate = false;
+                var task = NetdiskNativeDownload.Create(file.FileName, target.FilePath, resolved, refreshAsync, isExpiring);
+                task.Start(target.FilePath);
+                var waitTask = NetdiskNativeDownload.WaitAsync(task, token);
+                while (!waitTask.IsCompleted)
+                {
+                    _progress.Value = Math.Clamp(task.Progress, 0, 1);
+                    _status.Text = $"正在下载 {file.FileName} · {_progress.Value:P0}";
+                    await Task.Delay(120, token);
+                }
+                await waitTask;
+            }
 
             if (LauncherLibrary.DeleteNetdiskSavedAfterDownload && resolved is { SavedToDrive: true, ReusedExisting: false }
                 && !string.IsNullOrWhiteSpace(resolved.CleanupToken))
@@ -417,25 +428,49 @@ internal sealed partial class PackUpdateDownloadWindow
                 await CleanupTempBestEffortAsync(link.Kind, resolved.CleanupToken);
             }
 
-            _progress.Value = 1;
-            _status.Text = "下载完成，正在读取整合包元数据与校验摘要……";
-            var sha256 = await ComputeSha256Async(target, token);
-            var clues = await Task.Run(() => PackCluesReader.Read(target), token).WaitAsync(token);
-            SelectedArchive = target;
-            _downloadedSha256 = sha256;
-            _downloadedNetdiskFile = file;
-            DownloadedIdentity = (_identity ?? new PackIdentity()) with
+            if (!reused)
             {
-                Source = NetdiskLabel(link.Kind),
-                Version = clues.Version.Length > 0 ? clues.Version : "",
-                MinecraftVersion = clues.MinecraftVersion.Length > 0 ? clues.MinecraftVersion : (_identity?.MinecraftVersion ?? ""),
-                Website = link.CanonicalUrl
-            };
-            _status.Text = "下载完成：" + SelectedArchive + "\n可点击「使用此包更新」，也可关闭窗口稍后手动导入。旧版本尚未改动。";
+                _progress.Value = 1;
+                _status.Text = "下载完成，正在验证整合包格式……";
+                try
+                {
+                    clues = await Task.Run(() => PackCluesReader.Read(target.FilePath), token).WaitAsync(token);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch
+                {
+                    TryDeleteCorruptCacheFile(target.FilePath, target.ManagedRoot);
+                    throw;
+                }
+            }
+
+            if (!_closeRequested && !token.IsCancellationRequested && clues is not null)
+            {
+                SelectedArchive = target.FilePath;
+                ManagedArchiveRoot = target.ManagedRoot;
+                DownloadedIdentity = (_identity ?? new PackIdentity()) with
+                {
+                    Source = NetdiskLabel(link.Kind),
+                    Version = clues.Version.Length > 0 ? clues.Version : "",
+                    MinecraftVersion = clues.MinecraftVersion.Length > 0 ? clues.MinecraftVersion : (_identity?.MinecraftVersion ?? ""),
+                    Website = link.CanonicalUrl
+                };
+                _status.Text = "下载和校验完成，正在开始更新……";
+                readyToUpdate = true;
+            }
         }
         catch (OperationCanceledException) { _status.Text = "下载已取消，可重试。"; }
-        catch (Exception ex) { Failed("网盘下载失败", ex); }
-        finally { EndWork(); }
+        catch (Exception ex)
+        {
+            SelectedArchive = null; DownloadedIdentity = null; ManagedArchiveRoot = null;
+            Failed("网盘下载失败", ex);
+        }
+        finally
+        {
+            shouldCloseWithSuccess = readyToUpdate && !_closeRequested && !token.IsCancellationRequested;
+            EndWork();
+            if (shouldCloseWithSuccess) DialogResult = true;
+        }
     }
 
     private async Task CleanupTempBestEffortAsync(NetdiskProviderKind kind, string cleanupToken)
@@ -470,17 +505,6 @@ internal sealed partial class PackUpdateDownloadWindow
         {
             ModBase.Log(ex, $"{NetdiskLabel(kind)}临时转存自动清理失败（不影响下载结果）", ModBase.LogLevel.Debug);
         }
-    }
-
-    private static async Task<string> ComputeSha256Async(string path, CancellationToken token)
-    {
-        await using var input = File.OpenRead(path);
-        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = new byte[131072];
-        int read;
-        while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
-            sha.AppendData(buffer, 0, read);
-        return Convert.ToHexString(sha.GetHashAndReset());
     }
 
     private bool ShowNetdiskLoginDialog(NetdiskProviderKind kind)

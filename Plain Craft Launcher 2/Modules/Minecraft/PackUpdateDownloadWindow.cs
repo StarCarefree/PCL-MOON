@@ -4,13 +4,11 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using Microsoft.Win32;
 using PCL.Core.Minecraft.Launcher;
 
 namespace PCL;
@@ -30,20 +28,20 @@ internal sealed partial class PackUpdateDownloadWindow : Window
     private readonly CheckBox _onlyCurrent;
     private readonly TextBlock _project, _summary, _details, _status, _netdiskAccountText, _netdiskBaiduHint;
     private readonly ProgressBar _progress;
-    private readonly Button _refresh, _btnPackSearch, _btnNetdiskLoad, _btnNetdiskUp, _btnNetdiskAuth, _more, _download, _update, _cancel, _website;
+    private readonly Button _refresh, _btnPackSearch, _btnNetdiskLoad, _btnNetdiskUp, _btnNetdiskAuth, _more, _download, _cancel, _website;
     private readonly List<PackDownloadVersion> _allVersions = [];
     private readonly Dictionary<string, bool> _expandedGroups = new(StringComparer.Ordinal);
     private PackDownloadVersion? SelectedVersion => (_versions.SelectedItem as TreeViewItem)?.Tag as PackDownloadVersion;
     private SourceChoice? SelectedSource => _sources.SelectedItem as SourceChoice;
     private CancellationTokenSource? _work;
     private PackIdentity? _identity;
-    private PackDownloadVersion? _downloadedVersion;
     private int _page;
     private bool _hasMore, _initializing, _closeRequested;
     private string _lastSearchWebsiteUrl = "";
     private string _lastSearchWarning = "";
     internal string? SelectedArchive { get; private set; }
     internal PackIdentity? DownloadedIdentity { get; private set; }
+    internal string? ManagedArchiveRoot { get; private set; }
 
     internal PackUpdateDownloadWindow(McInstance instance)
     {
@@ -297,13 +295,10 @@ internal sealed partial class PackUpdateDownloadWindow : Window
         var rightActions = new StackPanel { Orientation = Orientation.Horizontal };
         _cancel = ServerUi.Button("取消", (_, _) => _work?.Cancel());
         _cancel.Margin = new Thickness(0, 0, 8, 0);
-        _download = ServerUi.Button("下载所选版本", Download_Click, primary: true);
-        _download.Margin = new Thickness(0, 0, 8, 0);
-        _update = ServerUi.Button("使用此包更新", Update_Click, primary: true);
-        _update.Margin = new Thickness(0);
+        _download = ServerUi.Button("下载并更新", Download_Click, primary: true);
+        _download.Margin = new Thickness(0);
         rightActions.Children.Add(_cancel);
         rightActions.Children.Add(_download);
-        rightActions.Children.Add(_update);
         DockPanel.SetDock(rightActions, Dock.Right);
 
         actions.Children.Add(leftActions);
@@ -556,8 +551,7 @@ internal sealed partial class PackUpdateDownloadWindow : Window
             if (!more)
             {
                 _allVersions.Clear(); _versions.Items.Clear(); _expandedGroups.Clear(); _hasMore = false;
-                SelectedArchive = null; DownloadedIdentity = null; _downloadedVersion = null;
-                _downloadedSha256 = null; _downloadedNetdiskFile = null;
+                SelectedArchive = null; DownloadedIdentity = null; ManagedArchiveRoot = null;
                 if (_identity is null)
                 {
                     _identity = await Task.Run(() => PackIdentityLookup.ResolveInstalled(_instance), token).WaitAsync(token);
@@ -675,121 +669,127 @@ internal sealed partial class PackUpdateDownloadWindow : Window
             return;
         }
         if (_work is not null || SelectedVersion is not { } version) return;
-        var extension = Path.GetExtension(version.FileName);
-        var save = new SaveFileDialog
+        PackUpdateDownloadTarget target;
+        try
         {
-            Title = "保存客户端整合包", FileName = version.FileName, DefaultExt = extension,
-            Filter = extension.Equals(".mrpack", StringComparison.OrdinalIgnoreCase) ? "Modrinth 整合包 (*.mrpack)|*.mrpack" : "客户端整合包 (*.zip)|*.zip",
-            AddExtension = true, OverwritePrompt = true
-        };
-        if (save.ShowDialog(this) != true) return;
-        if (!Path.GetExtension(save.FileName).Equals(extension, StringComparison.OrdinalIgnoreCase))
-        {
-            _status.Text = "请保持整合包文件扩展名 " + extension; return;
+            target = PackUpdateDownloadPaths.BuildPlatformTarget(
+                LauncherLibrary.PackDownloadRoot(),
+                version.Source,
+                version.ProjectId,
+                version.Id,
+                version.Hash,
+                version.FileName);
         }
-        await DownloadAsync(version, save.FileName);
+        catch (Exception ex)
+        {
+            Failed("无法准备下载目录", ex);
+            return;
+        }
+        await DownloadAsync(version, target);
     }
 
-    private async Task DownloadAsync(PackDownloadVersion version, string target)
+    private async Task DownloadAsync(PackDownloadVersion version, PackUpdateDownloadTarget target)
     {
-        if (_work is not null) return;
+        if (_work is not null || _closeRequested) return;
         _work = new CancellationTokenSource(TimeSpan.FromHours(2));
         var token = _work.Token;
-        SelectedArchive = null; DownloadedIdentity = null; _downloadedVersion = null;
-        _downloadedSha256 = null; _downloadedNetdiskFile = null;
+        var readyToUpdate = false;
+        var shouldCloseWithSuccess = false;
+        SelectedArchive = null; DownloadedIdentity = null; ManagedArchiveRoot = null;
         _progress.IsIndeterminate = false; _progress.Value = 0;
         UpdateControls();
         try
         {
-            using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("PCL-MOON/2.15 (Minecraft launcher)");
-            var transfer = new PackTransfer(http);
-            var work = _work;
-            var progress = new Progress<double>(value =>
+            Directory.CreateDirectory(target.SubDir);
+            PackClues? clues = null;
+            var reused = false;
+            if (PackUpdateDownloadPaths.CanReusePlatformFile(target.FilePath, version.Hash, version.Algorithm))
             {
-                if (!ReferenceEquals(_work, work)) return;
-                _progress.Value = value;
-                _status.Text = value >= 1 ? "下载完成，正在校验整合包格式……" : $"正在下载 {version.FileName} · {value:P0}";
-            });
-            Exception? last = null;
-            var downloaded = false;
-            foreach (var url in ModDownload.DlSourceModDownloadGet(version.Url).Distinct())
-            {
-                token.ThrowIfCancellationRequested();
+                _progress.Value = 1;
+                _status.Text = "检测到已下载且校验一致的安装包，正在验证格式……";
                 try
                 {
-                    await transfer.DownloadAsync(url, target, version.Hash, version.Algorithm, progress, token);
-                    downloaded = true; last = null; break;
+                    clues = await Task.Run(() => PackCluesReader.Read(target.FilePath, version.ProjectId, version.Source), token).WaitAsync(token);
+                    reused = true;
                 }
                 catch (OperationCanceledException) { throw; }
-                catch (Exception ex) { last = ex; }
+                catch { TryDeleteCorruptCacheFile(target.FilePath, target.ManagedRoot); }
             }
-            if (last is not null) throw last;
-            if (!downloaded || !File.Exists(target)) throw new IOException("下载源未返回文件。");
-            var clues = await Task.Run(() => PackCluesReader.Read(target, version.ProjectId, version.Source), token).WaitAsync(token);
-            SelectedArchive = target; _downloadedVersion = version;
-            DownloadedIdentity = (_identity ?? new PackIdentity()) with
+
+            if (!reused)
             {
-                Source = version.Source,
-                Version = clues.Version.Length > 0 ? clues.Version : version.Version,
-                MinecraftVersion = clues.MinecraftVersion,
-                CurseForgeId = version.Source == "curseforge" ? version.ProjectId : "",
-                ModrinthId = version.Source == "modrinth" ? version.ProjectId : "",
-                McmodId = ""
-            };
-            DownloadedIdentity = DownloadedIdentity with { Website = PackUpdateProject.DownloadPage(DownloadedIdentity) };
-            _status.Text = "下载和哈希校验完成：" + SelectedArchive + "\n可使用此包更新，也可以关闭窗口稍后导入。旧版本尚未改动。";
+                using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("PCL-MOON/2.15 (Minecraft launcher)");
+                var transfer = new PackTransfer(http);
+                var work = _work;
+                var progress = new Progress<double>(value =>
+                {
+                    if (!ReferenceEquals(_work, work)) return;
+                    _progress.Value = value;
+                    _status.Text = value >= 1 ? "下载完成，正在校验整合包格式……" : $"正在下载 {version.FileName} · {value:P0}";
+                });
+                Exception? last = null;
+                var downloaded = false;
+                foreach (var url in ModDownload.DlSourceModDownloadGet(version.Url).Distinct())
+                {
+                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        await transfer.DownloadAsync(url, target.FilePath, version.Hash, version.Algorithm, progress, token);
+                        downloaded = true; last = null; break;
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex) { last = ex; }
+                }
+                if (last is not null) throw last;
+                if (!downloaded || !File.Exists(target.FilePath)) throw new IOException("下载源未返回文件。");
+                try
+                {
+                    clues = await Task.Run(() => PackCluesReader.Read(target.FilePath, version.ProjectId, version.Source), token).WaitAsync(token);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch
+                {
+                    TryDeleteCorruptCacheFile(target.FilePath, target.ManagedRoot);
+                    throw;
+                }
+            }
+
+            if (!_closeRequested && !token.IsCancellationRequested && clues is not null)
+            {
+                SelectedArchive = target.FilePath;
+                ManagedArchiveRoot = target.ManagedRoot;
+                DownloadedIdentity = (_identity ?? new PackIdentity()) with
+                {
+                    Source = version.Source,
+                    Version = clues.Version.Length > 0 ? clues.Version : version.Version,
+                    MinecraftVersion = clues.MinecraftVersion,
+                    CurseForgeId = version.Source == "curseforge" ? version.ProjectId : "",
+                    ModrinthId = version.Source == "modrinth" ? version.ProjectId : "",
+                    McmodId = ""
+                };
+                DownloadedIdentity = DownloadedIdentity with { Website = PackUpdateProject.DownloadPage(DownloadedIdentity) };
+                _status.Text = "下载和校验完成，正在开始更新……";
+                readyToUpdate = true;
+            }
         }
         catch (OperationCanceledException) { _status.Text = "下载已取消或超时，未完成的临时文件已清理，可重试。"; }
-        catch (Exception ex) { Failed("下载失败，可重试或选择打开网站", ex); }
-        finally { EndWork(); }
+        catch (Exception ex)
+        {
+            SelectedArchive = null; DownloadedIdentity = null; ManagedArchiveRoot = null;
+            Failed("下载失败，可重试或选择打开网站", ex);
+        }
+        finally
+        {
+            shouldCloseWithSuccess = readyToUpdate && !_closeRequested && !token.IsCancellationRequested;
+            EndWork();
+            if (shouldCloseWithSuccess) DialogResult = true;
+        }
     }
 
-    private async void Update_Click(object sender, RoutedEventArgs e)
+    private static void TryDeleteCorruptCacheFile(string path, string managedRoot)
     {
-        if (_work is not null || SelectedArchive is null) return;
-        if (_netdiskMode)
-        {
-            if (_downloadedSha256 is null || !Equals(SelectedNetdiskFile, _downloadedNetdiskFile)) return;
-            _work = new CancellationTokenSource();
-            var tok = _work.Token;
-            UpdateControls();
-            try
-            {
-                _status.Text = "正在再次核对网盘下载文件……"; _progress.IsIndeterminate = true;
-                var hash = await ComputeSha256Async(SelectedArchive, tok);
-                if (!hash.Equals(_downloadedSha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("文件已发生变化，请重新下载。");
-                DialogResult = true;
-            }
-            catch (OperationCanceledException) { _status.Text = "核对已取消。"; }
-            catch (Exception ex) { SelectedArchive = null; DownloadedIdentity = null; _downloadedSha256 = null; Failed("无法使用此文件更新", ex); }
-            finally { EndWork(); }
-            return;
-        }
-
-        if (_downloadedVersion is null || SelectedVersion != _downloadedVersion) return;
-        _work = new CancellationTokenSource();
-        var token = _work.Token;
-        UpdateControls();
-        try
-        {
-            _status.Text = "正在再次核对下载文件……"; _progress.IsIndeterminate = true;
-            var path = SelectedArchive; var version = _downloadedVersion;
-            var hash = await Task.Run(async () =>
-            {
-                await using var input = File.OpenRead(path);
-                using var algorithm = IncrementalHash.CreateHash(version.Algorithm);
-                var buffer = new byte[131072]; int read;
-                while ((read = await input.ReadAsync(buffer, token)) > 0) algorithm.AppendData(buffer, 0, read);
-                return Convert.ToHexString(algorithm.GetHashAndReset());
-            }, token);
-            if (!hash.Equals(version.Hash, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("文件已发生变化，请重新下载。");
-            DialogResult = true;
-        }
-        catch (OperationCanceledException) { _status.Text = "核对已取消。"; }
-        catch (Exception ex) { SelectedArchive = null; DownloadedIdentity = null; Failed("无法使用此文件更新", ex); }
-        finally { EndWork(); }
+        PackUpdateArchiveCleanup.TryDeleteDownloadedArchive(path, isDownloadedArchive: true, managedRoot, maxAttempts: 2, retryDelayMs: 50);
     }
 
     private void OpenWebsite(object sender, RoutedEventArgs e)
@@ -874,9 +874,6 @@ internal sealed partial class PackUpdateDownloadWindow : Window
         _btnNetdiskUp.IsEnabled = idle && _netdiskPathStack.Count > 0;
         _btnNetdiskAuth.IsEnabled = idle && (_activeNetdiskLink is not null || NetdiskLinkParser.TryParse(_netdiskUrl.Text, out _));
         _download.IsEnabled = idle && (_netdiskMode ? SelectedNetdiskFile is not null : SelectedVersion is not null);
-        _update.IsEnabled = idle && SelectedArchive is not null && (_netdiskMode
-            ? _downloadedSha256 is not null && Equals(SelectedNetdiskFile, _downloadedNetdiskFile)
-            : Equals(SelectedVersion, _downloadedVersion));
         _cancel.IsEnabled = !idle;
         _website.IsEnabled = _netdiskMode
             ? _activeNetdiskLink is not null
